@@ -8,6 +8,7 @@ on:
       - "tools/calibrate-caps2.mjs"
       - "tools/CAPS2-CALIBRATION.md"
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
