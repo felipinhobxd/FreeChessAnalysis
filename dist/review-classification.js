@@ -57,5 +57,5 @@ export function classifyReviewMove({
     afterChance >= Math.max(30, beforeChance - 2);
   if (isCriticalMove) return 'great';
 
-  return classifyByLoss({ loss, exactBest: actual === bestMove, accepted });
+  return classifyByLoss({ loss, exactBest: actual === bestMove });
 }

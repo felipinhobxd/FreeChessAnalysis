@@ -16,7 +16,7 @@ test('classification thresholds have explicit boundaries and stable categories',
   assert.equal(classifyByLoss({ loss: 1.5, exactBest: true }), 'excellent');
   assert.equal(classifyByLoss({ loss: 30, exactBest: true }), 'blunder');
   assert.equal(classifyByLoss({ loss: 30, accepted: true }), 'blunder');
-  assert.deepEqual(LOSS_THRESHOLDS, { accepted: 1, excellent: 2, good: 5, inaccuracy: 10, mistake: 20 });
+  assert.deepEqual(LOSS_THRESHOLDS, { best: 1, excellent: 2, good: 5, inaccuracy: 10, mistake: 20 });
 });
 
 test('classification rejects invalid loss data rather than silently mislabeling', () => {
