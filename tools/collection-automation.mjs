@@ -145,10 +145,17 @@ async function plan() {
 
   // Track the two newest dataset artifacts. The older one is pruned only after
   // the current artifact has been uploaded successfully.
-  const previousArtifactRunId =
-    validRunId(previousState.artifactRunId) ||
-    validRunId(process.env.RESUME_RUN_ID);
-  const pruneRunId = validRunId(previousState.previousArtifactRunId);
+  const resumeRunId = validRunId(process.env.RESUME_RUN_ID);
+  const recordedArtifactRunId = validRunId(previousState.artifactRunId);
+  const stateMatchesResume = !recordedArtifactRunId ||
+    !resumeRunId ||
+    recordedArtifactRunId === resumeRunId;
+  const previousArtifactRunId = resumeRunId || recordedArtifactRunId;
+  // A failed batch can upload a checkpoint while retaining its parent's state.
+  // Do not prune anything unless the restored state identifies the resumed run.
+  const pruneRunId = stateMatchesResume
+    ? validRunId(previousState.previousArtifactRunId)
+    : '';
 
   const nextState = {
     schemaVersion: 1,
