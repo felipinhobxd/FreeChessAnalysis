@@ -44,7 +44,17 @@ This is **pseudonymization, not guaranteed anonymity**. A public game may still 
 
 The full dataset is suitable for fitting the **game-level accuracy** approximation and measuring differences across Bullet, Blitz, Rapid, rating bands, game length and result. It is not necessary or practical to run Stockfish depth 14 on all 500,000 games.
 
-For expensive engine-derived features and move-classification research, use a stratified sample across time class, rating, result and game length, with a separate player-disjoint holdout. Keep the engine-analysis cache separate from the raw accuracy dataset.
+Use the bounded research sampler rather than taking the first N records:
+
+~~~powershell
+npm run calibration:sample
+npm run calibration:analyze:sample
+npm run calibration:fit:sample
+~~~
+
+The default sample contains up to 1,500 games, selected with two streaming passes. It preserves the population's Bullet/Blitz/Rapid proportions, samples within rating, game-length and result strata, then allocates 70% of selected games to train and 30% to holdout. The same deterministic player-hash split used by the fitter is applied before selection; games whose two players fall into different partitions are excluded. Inverse-probability weights correct the stratum selection rates in the fit objective and reported errors.
+
+The raw `.calibration/caps2-games.json` file is read-only during sampling. Sample games, Stockfish scores, reports and experimental model output use separate files under `.calibration/`. The sample commands do not touch the production `dist/caps2-model.js` or the active 500k collection workflow. Keep the engine-analysis cache separate from the raw accuracy dataset.
 
 ## Separate labels and limits
 
