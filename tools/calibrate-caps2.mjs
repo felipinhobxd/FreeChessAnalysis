@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import { mkdir, readFile, writeFile, access } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
+import { readJson, writeJson } from './json-stream.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = process.cwd();
@@ -37,11 +38,6 @@ function parseArgs(tokens) {
 const numberArg = (name, fallback) => Number.isFinite(Number(args[name])) ? Number(args[name]) : fallback;
 const wait = ms => new Promise(resolveWait => setTimeout(resolveWait, ms));
 const exists = async path => { try { await access(path); return true; } catch { return false; } };
-const readJson = async path => JSON.parse(await readFile(path, 'utf8'));
-const writeJson = async (path, data) => {
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, JSON.stringify(data, null, 2) + '\n', 'utf8');
-};
 function shuffle(values) {
   const list = values.slice();
   for (let i = list.length - 1; i > 0; i--) {
@@ -118,23 +114,30 @@ async function collect() {
   await mkdir(DIR, { recursive: true });
   const previous = await exists(GAMES_FILE) ? await readJson(GAMES_FILE) : { games: [] };
   const alreadyPseudonymized = previous.playerKeyVersion === 1;
-  const previousGames = (previous.games || []).map(game => ({
-    ...game,
-    url: String(game.url || '').startsWith('g_') ? String(game.url) : gameToken(game.url || game.uuid),
-    white: {
-      ...game.white,
-      username: alreadyPseudonymized ? String(game.white?.username || '') : playerToken(game.white?.username),
-    },
-    black: {
-      ...game.black,
-      username: alreadyPseudonymized ? String(game.black?.username || '') : playerToken(game.black?.username),
-    },
-    pgn: sanitizedPgn(game.pgn),
-  }));
-  const games = new Map(previousGames.map(game => [String(game.url), game]));
+  const games = new Map();
+  // Normalize restored records in place. Mapping the complete dataset into a
+  // second array temporarily duplicated hundreds of thousands of PGNs in RAM.
+  for (const game of previous.games || []) {
+    game.url = String(game.url || '').startsWith('g_')
+      ? String(game.url)
+      : gameToken(game.url || game.uuid);
+    game.white = game.white || {};
+    game.black = game.black || {};
+    game.white.username = alreadyPseudonymized
+      ? String(game.white.username || '')
+      : playerToken(game.white.username);
+    game.black.username = alreadyPseudonymized
+      ? String(game.black.username || '')
+      : playerToken(game.black.username);
+    game.pgn = sanitizedPgn(game.pgn);
+    games.set(String(game.url), game);
+  }
   const seenPlayers = new Set((previous.scannedPlayers || []).map(name =>
     alreadyPseudonymized ? String(name) : playerToken(name)
   ));
+  // Release the source arrays after the map and set have taken ownership.
+  previous.games = [];
+  previous.scannedPlayers = [];
   let seeds = [];
   if (args['seed-file']) {
     const contents = await readFile(resolve(ROOT, String(args['seed-file'])), 'utf8');
@@ -213,7 +216,7 @@ async function collect() {
     } catch (error) {
       process.stderr.write('Skipped ' + username + ': ' + error.message + '\n');
     }
-    if (scanned % 10 === 0) {
+    if (scanned % 25 === 0) {
       process.stdout.write('Players scanned: ' + scanned + '/' + seeds.length + ' · reviewed games: ' + games.size + '\n');
       await writeJson(GAMES_FILE, {
         schema: 2, playerKeyVersion: 1, source: 'Chess.com Published Data API',
