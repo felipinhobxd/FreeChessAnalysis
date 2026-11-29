@@ -3,9 +3,8 @@ import { createReadStream } from 'node:fs';
 /** Yield objects from a top-level JSON array while keeping memory bounded. */
 export async function* streamJsonArray(path, key = 'games') {
   const iterator = createReadStream(path, { encoding: 'utf8' })[Symbol.asyncIterator]();
-  const escapedKey = String(key).replace(/[.*+?^${}()|[\\]\\\\]/g, '\\  const marker = new RegExp('"' + key + '"\\s*:\\s*\\[');');
-  // Ignore escaped quotes inside JSON string values while locating the root array.
-  const marker = new RegExp('(?<!\\\\)"' + escapedKey + '"\\\\s*:\\\\s*\\\\[');
+  // In JSON strings, embedded quotes are escaped and therefore preceded by "\".
+  const marker = new RegExp('(?<!\\\\)"' + String(key) + '"\\s*:\\s*\\[');
   let buffer = '';
   let offset = 0;
   let found = false;
@@ -18,7 +17,7 @@ export async function* streamJsonArray(path, key = 'games') {
       offset = match.index + match[0].length;
       found = true;
     } else {
-      buffer = buffer.slice(-Math.max(64, key.length + 16));
+      buffer = buffer.slice(-Math.max(64, String(key).length + 16));
     }
   }
   let collecting = false;
