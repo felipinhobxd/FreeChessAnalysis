@@ -41,7 +41,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-
   postgres:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -76,9 +75,15 @@ jobs:
             psql -v ON_ERROR_STOP=1 -f "$migration" || exit 1
           done
           psql -v ON_ERROR_STOP=1 -f tests/cloud-sync.integration.sql
+          psql -v ON_ERROR_STOP=1 -f tests/rls-auto-enable.integration.sql
           psql -v ON_ERROR_STOP=1 -f tests/community-review.integration.sql
           psql -v ON_ERROR_STOP=1 -f tests/community-game.integration.sql
           psql -v ON_ERROR_STOP=1 -f tests/community-request-rate.integration.sql
+
   mobile-review-real-benchmark:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'perf/mobile-review-benchmarks'
     uses: ./.github/workflows/mobile-review-benchmark.yml
+
+  caps2-calibration:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'platform-calibration-android-signing'
+    uses: ./.github/workflows/caps2-calibration.yml

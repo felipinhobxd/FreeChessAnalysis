@@ -62,3 +62,17 @@ test('cloud sync reports a rate limit even if the response is not JSON', async t
     new Response('Busy', { status: 429, headers: { 'Content-Type': 'text/plain' } }));
   await assert.rejects(syncArchive('a'.repeat(64)), /limitou as consultas/);
 });
+
+test('cloud archive creation limit explains that existing archives remain available', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({
+    message: 'Cloud archive creation limit reached',
+  }), { status: 429, headers: { 'Content-Type': 'application/json' } }));
+  await assert.rejects(syncArchive('a'.repeat(64), [study(1)]), /limite diário de criação.*arquivos existentes continuam disponíveis/i);
+});
+
+test('cloud archive creation fails clearly when the gateway origin cannot be verified', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({
+    message: 'Cloud archive origin unavailable',
+  }), { status: 503, headers: { 'Content-Type': 'application/json' } }));
+  await assert.rejects(syncArchive('a'.repeat(64), [study(1)]), /não foi possível verificar sua rede.*arquivos existentes continuam disponíveis/i);
+});
