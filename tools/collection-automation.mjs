@@ -130,7 +130,7 @@ async function summary() {
     '- By speed: ' + JSON.stringify(byTimeClass),
     '',
     'Resume with this run ID: **' + process.env.GITHUB_RUN_ID + '**',
-  ].join('\\n');
+  ].join('\n');
   await appendSummary(markdown);
   console.log(markdown);
 }
