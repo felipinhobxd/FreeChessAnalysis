@@ -9,6 +9,7 @@ import { mkdir, readFile, writeFile, access } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { readJson, writeJson } from './json-stream.mjs';
+import { playerSplit, ratingBand, gameLengthBand } from './calibration-split.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = process.cwd();
@@ -347,14 +348,16 @@ class UciEngine {
   }
 }
 async function analyze() {
-  const sample = await readJson(GAMES_FILE);
+  const gamesFile = resolve(ROOT, String(args['games-file'] || GAMES_FILE));
+  const analysisFile = resolve(ROOT, String(args['analysis-file'] || ANALYSIS_FILE));
+  const sample = await readJson(gamesFile);
   if (!sample.games?.length) throw new Error('No collected games found. Run the collect command first.');
   let Chess;
   try { ({ Chess } = await import('chess.js')); }
   catch { throw new Error('Install local calibration tools first with: npm install'); }
   const depth = Math.max(8, Math.min(30, numberArg('depth', 14)));
   const limit = Math.max(0, numberArg('limit', 0));
-  const existing = await exists(ANALYSIS_FILE) ? await readJson(ANALYSIS_FILE) : null;
+  const existing = await exists(analysisFile) ? await readJson(analysisFile) : null;
   const results = new Map((existing?.engine === ENGINE_LABEL && existing.depth === depth ? existing.games : []).map(game => [game.url, game]));
   const engine = new UciEngine();
   const identity = await engine.boot();
@@ -401,13 +404,15 @@ async function analyze() {
         }));
         results.set(game.url, {
           url: game.url, timeClass: game.timeClass, white: game.white, black: game.black,
-          moves: scoredMoves, depth, engine: ENGINE_LABEL
+          moves: scoredMoves, depth, engine: ENGINE_LABEL,
+          sampleWeight: Number.isFinite(game.sampleWeight) && game.sampleWeight > 0 ? game.sampleWeight : 1,
+          result: headers.Result || '*', plyCount: history.length
         });
       } catch (error) {
         process.stderr.write('Skipped game ' + game.url + ': ' + error.message + '\n');
       }
       if ((index + 1) % 10 === 0 || index + 1 === work.length) {
-        await writeJson(ANALYSIS_FILE, {
+        await writeJson(analysisFile, {
           schema: 1, source: 'Chess.com Published Data API',
           engine: ENGINE_LABEL, engineIdentity: identity, depth,
           analyzedAt: new Date().toISOString(), games: [...results.values()]
@@ -416,7 +421,7 @@ async function analyze() {
       }
     }
   } finally { engine.close(); }
-  console.log('Analysis cache: ' + ANALYSIS_FILE);
+  console.log('Analysis cache: ' + analysisFile);
   console.log('Cached scores are Stockfish annotations, not Chess.com per-move labels.');
 }
 function sigmoid(score, k) {
@@ -439,10 +444,6 @@ function aggregate(values, mode) {
   if (mode === 'mean') return average;
   const harmonic = values.length / values.reduce((sum, value) => sum + 1 / Math.max(1, value), 0);
   return mode === 'harmonic' ? harmonic : average * 0.8 + harmonic * 0.2;
-}
-function playerSplit(username) {
-  const hash = createHash('sha256').update(String(username).toLowerCase()).digest();
-  return hash[0] % 10 <= 6 ? 'train' : 'test';
 }
 function prepareSplits(games) {
   const train = [], test = [];
@@ -476,7 +477,9 @@ function collectErrors(games, params) {
     const predicted = sideAccuracy(game, side, params);
     if (predicted !== null) errors.push({
       error: predicted - game[side].accuracy, actual: game[side].accuracy,
-      timeClass: game.timeClass, rating: game[side].rating
+      timeClass: game.timeClass, rating: game[side].rating,
+      result: game.result || '*', plyCount: game.plyCount || 0,
+      weight: Number.isFinite(game.sampleWeight) && game.sampleWeight > 0 ? game.sampleWeight : 1
     });
   }
   return errors;
@@ -487,30 +490,64 @@ function median(values) {
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
-function metrics(games, params) {
-  const errors = collectErrors(games, params);
-  if (!errors.length) return { n: 0, mae: null };
-  const values = errors.map(row => row.error);
-  const mae = values.reduce((sum, value) => sum + Math.abs(value), 0) / values.length;
-  const rmse = Math.sqrt(values.reduce((sum, value) => sum + value * value, 0) / values.length);
-  const bias = values.reduce((sum, value) => sum + value, 0) / values.length;
-  const result = {
-    n: values.length, mae: Number(mae.toFixed(3)), rmse: Number(rmse.toFixed(3)),
-    medianAbsoluteError: Number(median(values.map(Math.abs)).toFixed(3)),
-    bias: Number(bias.toFixed(3)),
+function errorMetrics(rows) {
+  if (!rows.length) return null;
+  const weights = rows.map(row => Number.isFinite(row.weight) && row.weight > 0 ? row.weight : 1);
+  const weightTotal = weights.reduce((sum, weight) => sum + weight, 0);
+  const values = rows.map(row => row.error);
+  const weightedMean = values.reduce((sum, value, index) => sum + value * weights[index], 0) / weightTotal;
+  const weightedMae = values.reduce((sum, value, index) => sum + Math.abs(value) * weights[index], 0) / weightTotal;
+  const weightedRmse = Math.sqrt(values.reduce((sum, value, index) => sum + value * value * weights[index], 0) / weightTotal);
+  const sorted = rows.map((row, index) => ({ value: Math.abs(row.error), weight: weights[index] }))
+    .sort((a, b) => a.value - b.value);
+  let cumulative = 0;
+  let weightedMedianAbsoluteError = sorted.at(-1)?.value ?? 0;
+  for (const item of sorted) {
+    cumulative += item.weight;
+    if (cumulative >= weightTotal / 2) {
+      weightedMedianAbsoluteError = item.value;
+      break;
+    }
+  }
+  return {
+    n: values.length,
+    weightTotal: Number(weightTotal.toFixed(3)),
+    mae: Number(weightedMae.toFixed(3)),
+    rmse: Number(weightedRmse.toFixed(3)),
+    medianAbsoluteError: Number(weightedMedianAbsoluteError.toFixed(3)),
+    bias: Number(weightedMean.toFixed(3)),
     within1: values.filter(value => Math.abs(value) <= 1).length,
     within2: values.filter(value => Math.abs(value) <= 2).length,
-    within5: values.filter(value => Math.abs(value) <= 5).length
+    within5: values.filter(value => Math.abs(value) <= 5).length,
+    weightedWithin1: Number((weights.reduce((sum, weight, index) => sum + (Math.abs(values[index]) <= 1 ? weight : 0), 0)).toFixed(3)),
+    weightedWithin2: Number((weights.reduce((sum, weight, index) => sum + (Math.abs(values[index]) <= 2 ? weight : 0), 0)).toFixed(3)),
+    weightedWithin5: Number((weights.reduce((sum, weight, index) => sum + (Math.abs(values[index]) <= 5 ? weight : 0), 0)).toFixed(3))
   };
+}
+function metrics(games, params) {
+  const errors = collectErrors(games, params);
+  const result = errorMetrics(errors);
+  if (!result) return { n: 0, mae: null };
+
   for (const timeClass of ['bullet', 'blitz', 'rapid']) {
-    const subset = errors.filter(row => row.timeClass === timeClass).map(row => row.error);
-    if (subset.length) result[timeClass] = {
-      n: subset.length,
-      mae: Number((subset.reduce((sum, value) => sum + Math.abs(value), 0) / subset.length).toFixed(3)),
-      rmse: Number(Math.sqrt(subset.reduce((sum, value) => sum + value * value, 0) / subset.length).toFixed(3)),
-      bias: Number((subset.reduce((sum, value) => sum + value, 0) / subset.length).toFixed(3))
-    };
+    const subset = errors.filter(row => row.timeClass === timeClass);
+    if (subset.length) result[timeClass] = errorMetrics(subset);
   }
+
+  const ratingLabels = ['<800', '800-1199', '1200-1599', '1600-1999', '2000-2399', '2400+'];
+  result.ratingBands = Object.fromEntries(ratingLabels.map(label => [
+    label, errorMetrics(errors.filter(row => ratingBand(row.rating) === label))
+  ]).filter(([, value]) => value));
+
+  const lengthLabels = ['20-39', '40-59', '60-79', '80+'];
+  result.gameLengths = Object.fromEntries(lengthLabels.map(label => [
+    label, errorMetrics(errors.filter(row => gameLengthBand(row.plyCount) === label))
+  ]).filter(([, value]) => value));
+
+  const outcomeLabels = ['1-0', '0-1', '1/2-1/2', '*'];
+  result.outcomes = Object.fromEntries(outcomeLabels.map(label => [
+    label, errorMetrics(errors.filter(row => (row.result || '*') === label))
+  ]).filter(([, value]) => value));
   return result;
 }
 const PARAM_GRIDS = {
@@ -542,7 +579,8 @@ function fitTrain(train) {
   return best;
 }
 async function fit() {
-  const dataset = await readJson(ANALYSIS_FILE);
+  const analysisFile = resolve(ROOT, String(args['analysis-file'] || ANALYSIS_FILE));
+  const dataset = await readJson(analysisFile);
   if (dataset.engine !== ENGINE_LABEL || !dataset.games?.length) throw new Error('No compatible Stockfish analysis cache found. Run analyze first.');
   const splits = prepareSplits(dataset.games);
   const baseline = { winK: 0.00368208, decay: 0.055, offset: 0, floor: 0, aggregation: 'mean', forcedPolicy: 'include' };
