@@ -50,6 +50,8 @@ class JsonStreamParser {
 
   async readString() {
     await this.expect('"');
+    // The opening quote may be the last character in the current read chunk.
+    await this.ensureChunk();
     const parts = ['"'];
     let escaped = false;
     let segmentStart = this.offset;
