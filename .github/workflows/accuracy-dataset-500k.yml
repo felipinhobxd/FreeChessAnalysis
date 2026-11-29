@@ -115,7 +115,7 @@ jobs:
               '- By speed: ' + JSON.stringify(counts) + '\n\n' +
               'Resume with this run ID: **' + process.env.GITHUB_RUN_ID + '**\n';
             await appendFile(process.env.GITHUB_STEP_SUMMARY, summary);
-            NODE
+          NODE
           else
             echo "No dataset file was produced in this run." >> "$GITHUB_STEP_SUMMARY"
           fi
