@@ -10,6 +10,7 @@
  */
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const ROOT = process.cwd();
 const CALIBRATION_DIR = resolve(ROOT, '.calibration');
@@ -286,11 +287,12 @@ async function pruneOlderArtifact() {
   console.log(`Pruned superseded dataset artifact from run ${runId}; the two newest snapshots remain available.`);
 }
 
-const command = process.argv[2];
-if (command === 'baseline') await baseline();
-else if (command === 'plan') await plan();
-else if (command === 'dispatch') await dispatchNext();
-else if (command === 'prune') await pruneOlderArtifact();
-else if (command !== 'test-import') {
-  throw new Error('Usage: node tools/collection-automation.mjs <baseline|plan|dispatch|prune>');
+const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const command = process.argv[2];
+  if (command === 'baseline') await baseline();
+  else if (command === 'plan') await plan();
+  else if (command === 'dispatch') await dispatchNext();
+  else if (command === 'prune') await pruneOlderArtifact();
+  else throw new Error('Usage: node tools/collection-automation.mjs <baseline|plan|dispatch|prune>');
 }
