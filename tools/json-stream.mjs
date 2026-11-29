@@ -36,7 +36,7 @@ class JsonStreamParser {
   async skipWhitespace() {
     while (true) {
       const character = await this.peek();
-      if (character === null || !/\\s/.test(character)) return;
+      if (character === null || !/\s/.test(character)) return;
       await this.take();
     }
   }
@@ -44,7 +44,7 @@ class JsonStreamParser {
   async expect(expected) {
     const actual = await this.take();
     if (actual !== expected) {
-      throw new SyntaxError(`Expected "${expected}" while reading JSON, received ${JSON.stringify(actual)}.`);
+      throw new SyntaxError('Expected "' + expected + '" while reading JSON, received ' + JSON.stringify(actual) + '.');
     }
   }
 
@@ -58,7 +58,7 @@ class JsonStreamParser {
       parts.push(character);
       if (escaped) {
         escaped = false;
-      } else if (character === '\\\\') {
+      } else if (character === '\\') {
         escaped = true;
       } else if (character === '"') {
         return JSON.parse(parts.join(''));
@@ -70,7 +70,7 @@ class JsonStreamParser {
     const parts = [];
     while (true) {
       const character = await this.peek();
-      if (character === null || /[\\s,\\]}]/.test(character)) break;
+      if (character === null || /[\s,\]}]/.test(character)) break;
       parts.push(await this.take());
     }
     if (!parts.length) throw new SyntaxError('Expected a JSON value.');
@@ -170,11 +170,11 @@ function* serializeJson(value, depth = 0, arrayValue = false) {
       yield '[]';
       return;
     }
-    yield '[\\n';
+    yield '[\n';
     for (let index = 0; index < value.length; index++) {
       yield '  '.repeat(depth + 1);
       yield* serializeJson(value[index], depth + 1, true);
-      yield index + 1 < value.length ? ',\\n' : '\\n';
+      yield index + 1 < value.length ? ',\n' : '\n';
     }
     yield '  '.repeat(depth) + ']';
     return;
@@ -193,12 +193,12 @@ function* serializeJson(value, depth = 0, arrayValue = false) {
       yield '{}';
       return;
     }
-    yield '{\\n';
+    yield '{\n';
     for (let index = 0; index < entries.length; index++) {
       const [key, entryValue] = entries[index];
       yield '  '.repeat(depth + 1) + JSON.stringify(key) + ': ';
       yield* serializeJson(entryValue, depth + 1, false);
-      yield index + 1 < entries.length ? ',\\n' : '\\n';
+      yield index + 1 < entries.length ? ',\n' : '\n';
     }
     yield '  '.repeat(depth) + '}';
     return;
@@ -218,7 +218,7 @@ async function writeAll(handle, content) {
  */
 export async function writeJson(path, value) {
   await mkdir(dirname(path), { recursive: true });
-  const temporaryPath = `${path}.${process.pid}.${Date.now()}.tmp`;
+  const temporaryPath = path + '.' + process.pid + '.' + Date.now() + '.tmp';
   let handle;
   try {
     handle = await open(temporaryPath, 'w');
@@ -231,7 +231,7 @@ export async function writeJson(path, value) {
       }
     }
     if (buffer) await writeAll(handle, buffer);
-    await writeAll(handle, '\\n');
+    await writeAll(handle, '\n');
     await handle.sync();
     await handle.close();
     handle = null;
