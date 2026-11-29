@@ -84,6 +84,3 @@ jobs:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'perf/mobile-review-benchmarks'
     uses: ./.github/workflows/mobile-review-benchmark.yml
 
-  caps2-calibration:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'platform-calibration-android-signing'
-    uses: ./.github/workflows/caps2-calibration.yml

@@ -2,7 +2,6 @@ name: CAPS2-oriented accuracy calibration
 
 on:
   workflow_dispatch:
-  workflow_call:
 
 permissions:
   contents: read
