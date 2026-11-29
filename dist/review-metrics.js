@@ -127,10 +127,12 @@ export function gameTimeClass(headers = {}) {
 export function estimatePerformance(path, side, headers = {}) {
   const timeClass = gameTimeClass(headers);
   if (!timeClass) return { available: false, reason: 'time-control' };
-  if (!['blitz', 'rapid'].includes(timeClass)) return { available: false, reason: timeClass };
+  const pool = sourcePool(headers);
+  if (!['blitz', 'rapid'].includes(timeClass) && !(pool === 'chesscom' && timeClass === 'bullet')) {
+    return { available: false, reason: timeClass };
+  }
   if (path.slice(1).some(node => !node.coach)) return { available: false, reason: 'pending' };
   if (path.length < 25) return { available: false, reason: 'short' };
-  const pool = sourcePool(headers);
   const actual = recordedRating(headers[side === 'w' ? 'WhiteElo' : 'BlackElo']);
   if (!pool) return { available: false, reason: 'pool' };
   if (pool === 'chesscom') {
