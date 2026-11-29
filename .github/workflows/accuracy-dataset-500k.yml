@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       resume_run_id:
-        description: Previous successful workflow run ID (start with 46209062252)
+        description: Previous workflow run ID that contains the cumulative dataset artifact
         required: false
-        default: "46209062252"
+        default: "46214488624"
         type: string
       target_games:
         description: Total unique reviewed games to collect
@@ -29,14 +29,29 @@ on:
         default: "100"
         type: string
       max_scanned:
-        description: Maximum new accounts to scan in this run; resume with the resulting run ID
+        description: Maximum new accounts to scan in each batch
         required: true
         default: "250"
         type: string
+      auto_continue:
+        description: Automatically queue the next batch until a safety stop is reached
+        required: true
+        default: true
+        type: boolean
+      max_auto_runs:
+        description: Maximum batches in one automatic chain (1-1000)
+        required: true
+        default: 500
+        type: number
+      max_no_progress_runs:
+        description: Stop after this many consecutive batches with no new games or successfully scanned accounts (1-10)
+        required: true
+        default: 3
+        type: number
 
 permissions:
   contents: read
-  actions: read
+  actions: write
 
 concurrency:
   group: chesscom-reviewed-dataset-collection
@@ -48,6 +63,7 @@ jobs:
     timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -60,6 +76,10 @@ jobs:
           path: .calibration
           run-id: ${{ inputs.resume_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Capture the restored dataset baseline
+        id: baseline
+        run: node tools/collection-automation.mjs baseline
 
       - run: npm ci --include=dev
 
@@ -100,11 +120,50 @@ jobs:
             echo "No dataset file was produced in this run." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Upload cumulative reviewed-game dataset for the next run
+      - name: Plan the next batch and persist automation state
+        id: plan
+        if: success()
+        env:
+          PREVIOUS_GAMES: ${{ steps.baseline.outputs.games }}
+          PREVIOUS_PLAYERS: ${{ steps.baseline.outputs.players }}
+          RESUME_RUN_ID: ${{ inputs.resume_run_id }}
+          TARGET_GAMES: ${{ inputs.target_games }}
+          TARGET_PLAYERS: ${{ inputs.target_players }}
+          AUTO_CONTINUE: ${{ inputs.auto_continue }}
+          MAX_AUTO_RUNS: ${{ inputs.max_auto_runs }}
+          MAX_NO_PROGRESS_RUNS: ${{ inputs.max_no_progress_runs }}
+        run: node tools/collection-automation.mjs plan
+
+      - name: Upload cumulative dataset and continuation state
+        id: upload
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: caps2-games-dataset
-          path: .calibration/caps2-games.json
+          path: .calibration/
           if-no-files-found: warn
-          retention-days: 90
+          retention-days: 30
+          include-hidden-files: true
+
+      - name: Prune superseded dataset artifact
+        if: ${{ success() && steps.upload.outcome == 'success' && steps.plan.outputs.prune_run_id != '' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRUNE_RUN_ID: ${{ steps.plan.outputs.prune_run_id }}
+        run: node tools/collection-automation.mjs prune
+
+      - name: Queue the next batch automatically
+        if: ${{ success() && steps.plan.outputs.should_continue == 'true' && github.run_attempt == 1 }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          TARGET_GAMES: ${{ inputs.target_games }}
+          TARGET_PLAYERS: ${{ inputs.target_players }}
+          MONTHS: ${{ inputs.months }}
+          PER_PLAYER: ${{ inputs.per_player }}
+          MAX_SCANNED: ${{ inputs.max_scanned }}
+          MAX_AUTO_RUNS: ${{ inputs.max_auto_runs }}
+          MAX_NO_PROGRESS_RUNS: ${{ inputs.max_no_progress_runs }}
+        run: node tools/collection-automation.mjs dispatch
