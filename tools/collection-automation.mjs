@@ -200,7 +200,7 @@ async function plan() {
 
 async function dispatchNext() {
   const repository = process.env.GITHUB_REPOSITORY;
-  const token = process.env.GITHUB_TOKEN;
+  const token = process.env.GH_TOKEN;
   const ref = process.env.DEFAULT_BRANCH;
   const runId = validRunId(process.env.GITHUB_RUN_ID);
   if (!repository || !token || !ref || !runId) {
@@ -245,7 +245,7 @@ async function dispatchNext() {
 
 async function pruneOlderArtifact() {
   const repository = process.env.GITHUB_REPOSITORY;
-  const token = process.env.GITHUB_TOKEN;
+  const token = process.env.GH_TOKEN;
   const runId = validRunId(process.env.PRUNE_RUN_ID);
   const currentRunId = validRunId(process.env.GITHUB_RUN_ID);
   if (!runId) {
