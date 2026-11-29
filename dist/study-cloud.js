@@ -44,9 +44,15 @@ export async function syncArchive(code, entries = null) {
     signal: AbortSignal.timeout(15000),
     body: JSON.stringify({ p_code: code, p_entries: entries }),
   });
-  if (response.status === 429) throw new Error('O serviço limitou as consultas. Tente daqui a pouco.');
   if (!response.ok) {
     const payload = await response.json().catch(() => null);
+    if (response.status === 429 && payload?.message === 'Cloud archive creation limit reached') {
+      throw new Error('Você atingiu o limite diário de criação de novos arquivos de sincronização. Seus arquivos existentes continuam disponíveis; tente criar outro amanhã.');
+    }
+    if (response.status === 503 && payload?.message === 'Cloud archive origin unavailable') {
+      throw new Error('Não foi possível verificar sua rede para criar um novo arquivo de sincronização. Seus arquivos existentes continuam disponíveis.');
+    }
+    if (response.status === 429) throw new Error('O serviço limitou as consultas. Tente daqui a pouco.');
     if (payload?.message === 'Archive limit exceeded') throw new Error('O arquivo ainda excede o limite da nuvem. Suas partidas continuam neste navegador.');
     if (payload?.message === 'Sync storage limit reached') throw new Error('A capacidade global de sincronização está cheia. Arquivos sem uso por 180 dias são removidos quando necessário; tente novamente mais tarde.');
     if (payload?.message === 'Archive entry too large') throw new Error('Uma revisão é grande demais para a nuvem. Ela continua salva neste navegador.');
