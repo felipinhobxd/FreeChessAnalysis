@@ -1,6 +1,14 @@
 name: Mobile review performance benchmark
 
 on:
+  push:
+    branches: [perf/mobile-review-benchmarks]
+    paths:
+      - ".github/workflows/mobile-review-benchmark.yml"
+      - "dist/app.js"
+      - "dist/mobile-review.js"
+      - "tests/mobile-review-benchmark.integration.spec.mjs"
+      - "tests/mobile-review.integration.spec.mjs"
   workflow_dispatch:
 
 permissions:
