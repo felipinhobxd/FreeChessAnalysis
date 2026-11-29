@@ -6,7 +6,7 @@ on:
       resume_run_id:
         description: Previous workflow run ID that contains the cumulative dataset artifact
         required: false
-        default: "46214488624"
+        default: "46242063591"
         type: string
       target_games:
         description: Total unique reviewed games to collect
@@ -103,19 +103,7 @@ jobs:
         if: always()
         run: |
           if [ -f .calibration/caps2-games.json ]; then
-            node --input-type=module <<'NODE'
-            import { readFile, appendFile } from 'node:fs/promises';
-            const data = JSON.parse(await readFile('.calibration/caps2-games.json', 'utf8'));
-            const counts = Object.fromEntries(['bullet','blitz','rapid'].map(speed =>
-              [speed, data.games.filter(game => game.timeClass === speed).length]));
-            const summary =
-              '## Dataset progress\n\n' +
-              '- Unique reviewed games: **' + data.games.length.toLocaleString() + '**\n' +
-              '- Pseudonymized accounts scanned: **' + (data.scannedPlayers || []).length.toLocaleString() + '**\n' +
-              '- By speed: ' + JSON.stringify(counts) + '\n\n' +
-              'Resume with this run ID: **' + process.env.GITHUB_RUN_ID + '**\n';
-            await appendFile(process.env.GITHUB_STEP_SUMMARY, summary);
-          NODE
+            node tools/collection-automation.mjs summary
           else
             echo "No dataset file was produced in this run." >> "$GITHUB_STEP_SUMMARY"
           fi
