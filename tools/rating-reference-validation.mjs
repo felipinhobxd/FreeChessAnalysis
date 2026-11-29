@@ -51,7 +51,7 @@ export function interpolateExpectedQuality(bands, rating) {
  */
 export function validateRatingReference(trainRows, holdoutRows, trainBands) {
   const baselineBySpeed = {};
-  for (const speed of ['rapid', 'blitz']) {
+  for (const speed of ['bullet', 'blitz', 'rapid']) {
     baselineBySpeed[speed] = median(trainRows
       .filter(row => row.game?.timeClass === speed && Number.isFinite(row.evidence?.quality))
       .map(row => row.evidence.quality));
@@ -61,7 +61,7 @@ export function validateRatingReference(trainRows, holdoutRows, trainBands) {
     const speed = row.game?.timeClass;
     const quality = row.evidence?.quality;
     const rating = row.player?.rating;
-    if (!['rapid', 'blitz'].includes(speed) || !Number.isFinite(quality) ||
+    if (!['bullet', 'blitz', 'rapid'].includes(speed) || !Number.isFinite(quality) ||
         !Number.isFinite(rating) || !Number.isFinite(baselineBySpeed[speed])) return [];
     const predicted = interpolateExpectedQuality(trainBands[speed], rating);
     if (!Number.isFinite(predicted)) return [];
@@ -76,7 +76,7 @@ export function validateRatingReference(trainRows, holdoutRows, trainBands) {
   });
 
   const byTimeClass = {};
-  for (const speed of ['rapid', 'blitz']) {
+  for (const speed of ['bullet', 'blitz', 'rapid']) {
     const rows = scored.filter(row => row.speed === speed);
     byTimeClass[speed] = {
       model: summarize(rows.map(row => row.modelError)),
@@ -114,7 +114,7 @@ export function ratingReferenceAcceptance(validation, requirements = {}) {
     validation.trainingPlayers >= limits.minTrainingPlayers &&
     validation.holdoutSides >= limits.minHoldoutSides &&
     validation.holdoutPlayers >= limits.minHoldoutPlayers &&
-    ['rapid', 'blitz'].every(speed =>
+    ['bullet', 'blitz', 'rapid'].every(speed =>
       validation.byTimeClass[speed]?.model?.n >= limits.minHoldoutPerTimeClass &&
       Number.isFinite(validation.byTimeClass[speed]?.model?.mae) &&
       Number.isFinite(validation.byTimeClass[speed]?.baseline?.mae)
@@ -122,7 +122,7 @@ export function ratingReferenceAcceptance(validation, requirements = {}) {
   const overallImprovement = validation.overall.baseline.mae - validation.overall.model.mae;
   const improved = Number.isFinite(overallImprovement) &&
     overallImprovement >= limits.minMaeImprovement &&
-    ['rapid', 'blitz'].every(speed =>
+    ['bullet', 'blitz', 'rapid'].every(speed =>
       validation.byTimeClass[speed].model.mae <=
         validation.byTimeClass[speed].baseline.mae + limits.maxClassRegression
     );

@@ -30,8 +30,9 @@ export function classifyReviewMove({
   opening = false,
   alternatives = [],
   sacrifice = false,
+  timeClass = null,
 }) {
-  const winK = getAccuracyModel().winK;
+  const winK = getAccuracyModel(timeClass).winK;
   const sign = side === 'w' ? 1 : -1;
   const beforeWhite = winPercent(before, winK);
   const afterWhite = winPercent(after, winK);
