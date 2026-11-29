@@ -38,7 +38,35 @@ Analyze the collected games with the same Stockfish.js 19.0.1 Lite single-thread
 npm run calibration:analyze
 ~~~
 
-The analysis is cached after every ten games, so the command can be restarted. Scores are normalized to White's point of view before the mover's expected-score loss is computed, including checkmate scores. Increase depth only when you intend to recalibrate the production app at that same depth.
+### Recommended bounded, stratified research run
+
+Do **not** send the complete 500,000-game corpus through Stockfish. Select a reproducible sample first:
+
+~~~powershell
+npm run calibration:sample
+~~~
+
+The sampler reads the cumulative artifact twice as a stream and writes a separate `.calibration/caps2-stratified-sample.json`; it never edits `.calibration/caps2-games.json`. It stratifies by Bullet/Blitz/Rapid, the existing deterministic player-hash split, average player-rating band, game length and result. Cross-split games are excluded, so no player can cross from training to holdout. The sample targets 70% training games and 30% holdout games within each time class.
+
+The sample stores an inverse-probability `sampleWeight` for each selected game. The fitting objective and reported MAE/RMSE/bias use those weights to correct the unequal sampling rates. Reports also break down the holdout by time class, rating band, game length and result. This weighting is important: the intentionally larger holdout and minimum-per-stratum coverage must not silently turn into a different population mix.
+
+Analyze only that sample with the application's Stockfish 19 Lite single-threaded engine at depth 14:
+
+~~~powershell
+npm run calibration:analyze:sample
+~~~
+
+Fit and validate the research model into the separate `.calibration` directory:
+
+~~~powershell
+npm run calibration:fit:sample
+~~~
+
+This writes `.calibration/caps2-stratified-report.json` and `.calibration/caps2-stratified-model.js`. It does not replace `dist/caps2-model.js`. Review the weighted, player-disjoint holdout metrics before deciding whether a larger sample is worth the engine time. The sample defaults to 1,500 games; regenerate it with a new `--seed` to reproduce or compare another draw. Do not use `--limit` as a sampling method: it takes the first pending records and is not stratified.
+
+The analysis is cached after every ten games, so the command can be restarted. A sample fingerprint prevents a cache from a different sample being silently reused. Scores are normalized to White's point of view before the mover's expected-score loss is computed, including checkmate scores. Increase depth only when you intend to recalibrate the production app at that same depth.
+
+For the original full-dataset path, the existing `calibration:analyze` and `calibration:fit` commands remain available. Use them only when you intentionally want to analyze every game in the configured input file.
 
 Fit and validate:
 
