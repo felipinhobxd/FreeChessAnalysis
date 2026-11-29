@@ -6,7 +6,7 @@ on:
       resume_run_id:
         description: Previous workflow run ID that contains the cumulative dataset artifact
         required: false
-        default: "46214488624"
+        default: "46242063591"
         type: string
       target_games:
         description: Total unique reviewed games to collect
