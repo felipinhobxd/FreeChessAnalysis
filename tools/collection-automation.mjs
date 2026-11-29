@@ -8,7 +8,7 @@
  *   dispatch  - queue the next workflow_dispatch run
  *   prune     - delete an older artifact only after the replacement was uploaded
  */
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readJson } from './json-stream.mjs';
