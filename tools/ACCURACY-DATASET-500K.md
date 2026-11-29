@@ -8,16 +8,31 @@ The API does not provide a bulk download of every reviewed game. Player archives
 
 The collector samples all ISO country codes plus Chess.com-assigned regional codes, titled-player directories and leaderboards. It waits between requests, retries 429/5xx errors with backoff and deduplicates game records.
 
-## Start or resume collection
+## Start the automatic collection
 
-Open GitHub Actions → **Collect 500k Chess.com-reviewed games** → Run workflow.
+Open GitHub Actions → **Collect 500k Chess.com-reviewed games** → **Run workflow**.
 
-- The first run defaults to run ID `46209062252`, which contains the existing 2,500-game seed dataset.
-- Keep the target at 500000, archive lookback at 12 months and serial account limit at 250 for the first chunks.
-- After a successful run, copy the new run ID from the job summary into `resume_run_id` on the next manual run.
-- Repeat until the job summary reaches the target or the available public sample stops growing. Do not run multiple collectors in parallel.
+For the current collection sequence:
 
-Each run restores the prior cumulative artifact, resumes its pseudonymized account list, deduplicates game URLs, and uploads the updated artifact. Artifacts are retained for 90 days, so resume the sequence before the previous artifact expires.
+- The first automated run defaults to run ID `46214488624`, which is the in-progress manual batch started before automatic continuation was added. Start the new workflow only after that run has finished and produced its dataset artifact.
+- Keep `target_games=500000`, `target_players=100000`, `months=12`, `per_player=100` and `max_scanned=250`.
+- Leave `auto_continue=true`. The workflow will queue the next run itself after each successful batch, restoring the artifact from the immediately preceding run.
+- You only need to launch the sequence once. Do not start multiple collectors in parallel.
+
+The default safety limits are **500 automatic batches** and **3 consecutive batches without any increase in either accepted games or successfully scanned accounts**. The workflow also stops when it reaches the unique-game target or the configured player-account limit. Set `auto_continue=false` to run just one batch. The run summary explains exactly why the chain continued or stopped.
+
+A failed collection does **not** automatically start another batch. The workflow still attempts to upload the most recent recoverable dataset, and the job summary shows the run ID. Inspect the failure before manually resuming from an artifact that was successfully uploaded.
+
+## Resume or recover manually
+
+If the chain stops because it reaches a safety limit, or if a run fails:
+
+1. Open the last successful **Collect 500k Chess.com-reviewed games** run.
+2. Confirm that it contains the `caps2-games-dataset` artifact.
+3. Start the workflow again and set `resume_run_id` to that run ID.
+4. Keep the same target and collection settings. Increase `max_auto_runs` only when you intentionally want a longer chain.
+
+The artifact contains both the cumulative dataset and the automation state. The collector preserves its pseudonymized scanned-account set and deduplicates games across runs. The two newest dataset snapshots are retained; an older snapshot is pruned only after its replacement artifact has uploaded successfully. The latest artifact is retained for 30 days.
 
 ## Privacy and data handling
 
