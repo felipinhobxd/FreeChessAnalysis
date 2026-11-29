@@ -3,7 +3,9 @@ import { createReadStream } from 'node:fs';
 /** Yield objects from a top-level JSON array while keeping memory bounded. */
 export async function* streamJsonArray(path, key = 'games') {
   const iterator = createReadStream(path, { encoding: 'utf8' })[Symbol.asyncIterator]();
-  const marker = new RegExp('"' + key + '"\\s*:\\s*\\[');
+  const escapedKey = String(key).replace(/[.*+?^${}()|[\\]\\\\]/g, '\\  const marker = new RegExp('"' + key + '"\\s*:\\s*\\[');');
+  // Ignore escaped quotes inside JSON string values while locating the root array.
+  const marker = new RegExp('(?<!\\\\)"' + escapedKey + '"\\\\s*:\\\\s*\\\\[');
   let buffer = '';
   let offset = 0;
   let found = false;
