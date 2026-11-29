@@ -66,3 +66,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f tests/community-review.integration.sql
           psql -v ON_ERROR_STOP=1 -f tests/community-game.integration.sql
           psql -v ON_ERROR_STOP=1 -f tests/community-request-rate.integration.sql
+
+  caps2-calibration:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'platform-calibration-android-signing'
+    uses: ./.github/workflows/caps2-calibration.yml
