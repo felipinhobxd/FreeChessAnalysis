@@ -1,12 +1,6 @@
 name: CAPS2-oriented accuracy calibration
 
 on:
-  push:
-    branches: [platform-calibration-android-signing]
-    paths:
-      - ".github/workflows/caps2-calibration.yml"
-      - "tools/calibrate-caps2.mjs"
-      - "tools/CAPS2-CALIBRATION.md"
   workflow_dispatch:
   workflow_call:
 
