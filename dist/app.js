@@ -1,7 +1,7 @@
 import { parseGameLink, reviewHighlights, mergeStudies, validStudy } from './study-tools.js';
 import { gameFingerprint, listStudies, getStudy, putStudy } from './study-storage.js';
 import { syncArchive, newSyncCode, syncCodeKey, validCode, prepareSyncArchive } from './study-cloud.js';
-import { missedOpportunity, shortMateAfter, aspectEvidence, aspectGrade } from './review-evidence.js';
+import { missedOpportunity, goodPieceSacrifice, shortMateAfter, aspectEvidence, aspectGrade } from './review-evidence.js';
 import { syncSprites, resetSprites, liftSprite, moveLiftedSprite, releaseLiftedSprite } from './board-motion.js';
 import { Engine, analysisLimits } from './engine.js';
 import { isMobileReviewDevice, mobileReviewWorkerCount } from './mobile-review.js';
@@ -1927,14 +1927,10 @@ function reviewClass(node, before, after, previousBest, runnersUp, index) {
   const color = node.move.color === 'w' ? 1 : -1;
   const loss = Math.max(0, color * (winPercent(before) - winPercent(after)));
   const actual = uci(node.move);
-  const accepted = acceptedMove(node.coach, actual) || loss <= 1;
+  const accepted = acceptedMove(node.coach, actual);
   const opening = root.fen === new Chess().fen() && loss < 5 &&
     ((index === 1 && BOOK.has(actual)) || (index === 2 && BOOK_REPLY[uci(node.parent.move)]?.includes(actual)));
-  const opponentCapture = node.parent.move?.captured ? material[node.parent.move.captured] : 0;
-  const staticBoard = new Chess(node.fen);
-  const commitment = staticBoard.moves({ verbose: true }).some(reply =>
-    reply.to === node.move.to && reply.captured && material[reply.captured] >= 3 &&
-    material[reply.captured] - (node.move.captured ? material[node.move.captured] : 0) - opponentCapture >= 2);
+  const sacrifice = goodPieceSacrifice(Chess, node);
   return classifyReviewMove({
     side: node.move.color,
     before,
@@ -1945,7 +1941,7 @@ function reviewClass(node, before, after, previousBest, runnersUp, index) {
     chanceLost: node.chanceLost,
     opening,
     alternatives: runnersUp,
-    commitment,
+    sacrifice,
   });
 }
 function stopReview(resumeLive = true) {

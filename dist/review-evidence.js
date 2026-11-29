@@ -92,6 +92,37 @@ function discoveredQueenAttack(Chess, fen, move, side) {
   return null;
 }
 
+// Return true only when the actual move offers a minor/major piece and the
+// opponent's best post-move principal variation concretely captures that piece.
+export function goodPieceSacrifice(Chess, node) {
+  const move = node?.move;
+  const pv = node?.coach?.after?.pv;
+  if (!move || !Array.isArray(pv) || !pv.length ||
+      !['n', 'b', 'r', 'q'].includes(move.piece)) return false;
+
+  const side = move.color;
+  const board = new Chess(node.fen || move.after);
+  let trackedSquare = move.to;
+  const offered = board.get(trackedSquare);
+  if (!offered || offered.color !== side || offered.type !== move.piece) return false;
+
+  for (const uci of pv.slice(0, 8)) {
+    let reply;
+    try { reply = board.move(decode(uci)); } catch { break; }
+
+    if (reply.color !== side && reply.to === trackedSquare &&
+        reply.captured === move.piece) return true;
+
+    // Follow the offered piece if the side that moved it repositions it
+    // before the opponent takes it.
+    if (reply.color === side && reply.from === trackedSquare) {
+      trackedSquare = reply.to;
+    }
+    if (reply.san.endsWith('#')) break;
+  }
+  return false;
+}
+
 export function missedOpportunity(Chess, before, node) {
   const coach = node?.coach;
   if (!coach?.before || !coach.after || !node.move || node.forced) return null;
