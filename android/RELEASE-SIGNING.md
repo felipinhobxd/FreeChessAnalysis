@@ -13,7 +13,7 @@ Create these repository secrets in **Settings → Secrets and variables → Acti
 | `ANDROID_KEY_ALIAS` | `move-by-move` |
 | `ANDROID_KEY_PASSWORD` | Private-key password |
 
-The production Android workflow fails closed if any secret is missing. Pull-request builds can still use the temporary debug key for packaging tests, but only a push to `main` can publish a release and that path requires all four secrets.
+The production Android workflow fails closed if any secret is missing. Pull-request builds create a throwaway PKCS#12 key in the runner and exercise the same Gradle release-signing path without exposing the production key. Only a push to `main` can publish a release, and that path requires all four secrets.
 
 PowerShell can produce the Base64 value from the saved keystore:
 
