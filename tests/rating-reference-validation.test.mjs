@@ -18,8 +18,8 @@ function row(speed, rating, quality, name) {
 function reliableFixture() {
   const train = [];
   const holdout = [];
-  const bands = { rapid: [], blitz: [] };
-  for (const speed of ['rapid', 'blitz']) {
+  const bands = { bullet: [], rapid: [], blitz: [] };
+  for (const speed of ['bullet', 'rapid', 'blitz']) {
     bands[speed] = [[1000, 51, 2], [2000, 71, 2]];
     for (let index = 0; index < 130; index++) {
       const rating = index % 2 ? 2000 : 1000;
@@ -48,7 +48,8 @@ test('quality interpolation clamps outside the sample and interpolates inside it
 test('rating-reference validation scores held-out quality against a time-control baseline', () => {
   const fixture = reliableFixture();
   const report = validateRatingReference(fixture.train, fixture.holdout, fixture.bands);
-  assert.equal(report.holdoutSides, 120);
+  assert.equal(report.holdoutSides, 180);
+  assert.equal(report.byTimeClass.bullet.model.n, 60);
   assert.equal(report.byTimeClass.rapid.model.n, 60);
   assert.equal(report.byTimeClass.blitz.model.n, 60);
   assert.ok(report.overall.model.mae < report.overall.baseline.mae);
@@ -71,8 +72,8 @@ test('rating-reference publishing requires enough independent players and both s
 test('rating-reference publishing rejects curves that fail to beat the baseline', () => {
   const train = [];
   const holdout = [];
-  const bands = { rapid: [[1000, 50], [2000, 50]], blitz: [[1000, 50], [2000, 50]] };
-  for (const speed of ['rapid', 'blitz']) {
+  const bands = { bullet: [[1000, 50], [2000, 50]], rapid: [[1000, 50], [2000, 50]], blitz: [[1000, 50], [2000, 50]] };
+  for (const speed of ['bullet', 'rapid', 'blitz']) {
     for (let index = 0; index < 300; index++) {
       train.push(row(speed, 1000 + index % 2 * 1000, 60, speed + '-train-' + index));
     }
