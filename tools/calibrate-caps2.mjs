@@ -357,7 +357,17 @@ async function analyze() {
   catch { throw new Error('Install local calibration tools first with: npm install'); }
   const depth = Math.max(8, Math.min(30, numberArg('depth', 14)));
   const limit = Math.max(0, numberArg('limit', 0));
-  const sourceFingerprint = createHash('sha256').update(sample.games.map(game => String(game.url)).sort().join('\n')).digest('hex');
+  const fingerprint = createHash('sha256');
+  for (const game of sample.games.slice().sort((a, b) => String(a.url).localeCompare(String(b.url)))) {
+    fingerprint.update([
+      String(game.url), String(game.timeClass || ''), String(game.white?.username || ''),
+      String(game.white?.rating ?? ''), String(game.white?.accuracy ?? ''),
+      String(game.black?.username || ''), String(game.black?.rating ?? ''),
+      String(game.black?.accuracy ?? ''), String(game.sampleWeight ?? 1),
+      String(game.sampleStratum || ''), String(game.pgn || ''),
+    ].join('\0')).update('\n');
+  }
+  const sourceFingerprint = fingerprint.digest('hex');
   const existing = await exists(analysisFile) ? await readJson(analysisFile) : null;
   const cacheMatchesSource = existing?.sourceFingerprint === sourceFingerprint;
   const results = new Map((cacheMatchesSource && existing?.engine === ENGINE_LABEL && existing.depth === depth ? existing.games : []).map(game => [game.url, game]));
@@ -522,9 +532,9 @@ function errorMetrics(rows) {
     within1: values.filter(value => Math.abs(value) <= 1).length,
     within2: values.filter(value => Math.abs(value) <= 2).length,
     within5: values.filter(value => Math.abs(value) <= 5).length,
-    weightedWithin1: Number((weights.reduce((sum, weight, index) => sum + (Math.abs(values[index]) <= 1 ? weight : 0), 0)).toFixed(3)),
-    weightedWithin2: Number((weights.reduce((sum, weight, index) => sum + (Math.abs(values[index]) <= 2 ? weight : 0), 0)).toFixed(3)),
-    weightedWithin5: Number((weights.reduce((sum, weight, index) => sum + (Math.abs(values[index]) <= 5 ? weight : 0), 0)).toFixed(3))
+    weightedWithin1: Number((weights.reduce((sum, weight, index) => sum + (Math.abs(values[index]) <= 1 ? weight : 0), 0) / weightTotal).toFixed(4)),
+    weightedWithin2: Number((weights.reduce((sum, weight, index) => sum + (Math.abs(values[index]) <= 2 ? weight : 0), 0) / weightTotal).toFixed(4)),
+    weightedWithin5: Number((weights.reduce((sum, weight, index) => sum + (Math.abs(values[index]) <= 5 ? weight : 0), 0) / weightTotal).toFixed(4))
   };
 }
 function metrics(games, params) {
