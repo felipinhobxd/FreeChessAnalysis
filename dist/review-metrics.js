@@ -5,26 +5,34 @@ import { calibrationModel } from './caps2-model.js';
 import { chessComGameRating, ratingEvidence, recordedRating, sourcePool } from './game-rating.js';
 // Versioned key prevents an older provisional calibration saved by a browser
 // from overriding a newer, independently validated model shipped by the app.
-const ACCURACY_STORAGE_KEY = 'move-by-move/caps2-model-v2';
+const ACCURACY_STORAGE_KEY = 'move-by-move/caps2-model-v3';
 const DEFAULT_ACCURACY_MODEL = calibrationModel;
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const mean = values => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
 let cachedAccuracyModel = null;
 
-export function getAccuracyModel() {
-  if (cachedAccuracyModel) return cachedAccuracyModel;
-  try {
-    const saved = JSON.parse(localStorage.getItem(ACCURACY_STORAGE_KEY));
-    if (saved?.version === 1 && saved.status === 'calibrated' &&
-        Number.isFinite(saved.decay) && saved.decay >= 0.005 && saved.decay <= 0.3 &&
-        Number.isFinite(saved.winK) && saved.winK >= 0.0005 && saved.winK <= 0.01 &&
-        ['mean','harmonic','blend80'].includes(saved.aggregation)) {
-      cachedAccuracyModel = { ...DEFAULT_ACCURACY_MODEL, ...saved };
-      return cachedAccuracyModel;
-    }
-  } catch { /* Local calibration is optional. */ }
-  cachedAccuracyModel = DEFAULT_ACCURACY_MODEL;
-  return cachedAccuracyModel;
+function validAccuracyParams(params) {
+  return Boolean(params && Number.isFinite(params.decay) && params.decay >= 0.005 && params.decay <= 0.3 &&
+    Number.isFinite(params.winK) && params.winK >= 0.0005 && params.winK <= 0.01 &&
+    ['mean','harmonic','blend80'].includes(params.aggregation));
+}
+
+export function getAccuracyModel(timeClass = null) {
+  if (!cachedAccuracyModel) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(ACCURACY_STORAGE_KEY));
+      if (saved?.version === 1 && saved.status === 'calibrated' && validAccuracyParams(saved)) {
+        const byTimeClass = {};
+        for (const speed of ['bullet','blitz','rapid']) {
+          if (validAccuracyParams(saved.byTimeClass?.[speed])) byTimeClass[speed] = saved.byTimeClass[speed];
+        }
+        cachedAccuracyModel = { ...DEFAULT_ACCURACY_MODEL, ...saved, byTimeClass };
+      }
+    } catch { /* Local calibration is optional. */ }
+    if (!cachedAccuracyModel) cachedAccuracyModel = DEFAULT_ACCURACY_MODEL;
+  }
+  const specific = cachedAccuracyModel.byTimeClass?.[timeClass];
+  return specific ? { ...cachedAccuracyModel, ...specific, byTimeClass: cachedAccuracyModel.byTimeClass } : cachedAccuracyModel;
 }
 
 export function installAccuracyModel(model) {
@@ -34,12 +42,23 @@ export function installAccuracyModel(model) {
       !['mean','harmonic','blend80'].includes(model.aggregation)) {
     throw new TypeError('Invalid Move by Move calibration model.');
   }
+  const normalizeParams = params => ({
+    winK: params.winK,
+    decay: params.decay,
+    floor: clamp(Number(params.floor) || 0, 0, 60),
+    offset: clamp(Number(params.offset) || 0, -10, 10),
+    aggregation: params.aggregation,
+    forcedPolicy: params.forcedPolicy === 'exclude' ? 'exclude' : 'include',
+  });
+  const byTimeClass = {};
+  for (const speed of ['bullet','blitz','rapid']) {
+    if (model.byTimeClass?.[speed]) {
+      if (!validAccuracyParams(model.byTimeClass[speed])) throw new TypeError('Invalid ' + speed + ' calibration.');
+      byTimeClass[speed] = normalizeParams(model.byTimeClass[speed]);
+    }
+  }
   const normalized = {
-    version: 1, status: 'calibrated', winK: model.winK, decay: model.decay,
-    floor: clamp(Number(model.floor) || 0, 0, 60),
-    offset: clamp(Number(model.offset) || 0, -10, 10),
-    aggregation: model.aggregation,
-    forcedPolicy: model.forcedPolicy === 'exclude' ? 'exclude' : 'include',
+    version: 1, status: 'calibrated', ...normalizeParams(model), byTimeClass,
     trainedGames: Math.max(0, Math.floor(Number(model.trainedGames) || 0)),
     heldOutSides: Math.max(0, Math.floor(Number(model.heldOutSides) || 0)),
     heldOutMae: Number.isFinite(model.heldOutMae) ? model.heldOutMae : null,
@@ -59,19 +78,19 @@ function expectedScore(evaluation, side, k) {
   return 100 / (1 + Math.exp(-k * cp));
 }
 
-export function moveAccuracyFromWinLoss(loss) {
+export function moveAccuracyFromWinLoss(loss, timeClass = null) {
   if (!Number.isFinite(loss)) return null;
-  const model = getAccuracyModel();
+  const model = getAccuracyModel(timeClass);
   const raw = 103.1668100711649 * Math.exp(-model.decay * Math.max(0, loss)) - 3.166924740191411 + 1;
   return Math.round(clamp(raw + model.offset, model.floor, 100) * 10) / 10;
 }
 
-export function moveAccuracyBetween(before, after, side) {
+export function moveAccuracyBetween(before, after, side, timeClass = null) {
   if (!before || !after) return null;
-  const model = getAccuracyModel();
+  const model = getAccuracyModel(timeClass);
   const beforeChance = expectedScore(before, side, model.winK);
   const afterChance = expectedScore(after, side, model.winK);
-  return moveAccuracyFromWinLoss(Math.max(0, beforeChance - afterChance));
+  return moveAccuracyFromWinLoss(Math.max(0, beforeChance - afterChance), timeClass);
 }
 
 function aggregateScores(scores, aggregation) {
@@ -82,11 +101,12 @@ function aggregateScores(scores, aggregation) {
   return aggregation === 'harmonic' ? harmonic : arithmetic * 0.8 + harmonic * 0.2;
 }
 
-export function aggregateGameAccuracy(path, side) {
+export function aggregateGameAccuracy(path, side, timeClass = null) {
+  const model = getAccuracyModel(timeClass);
   const scores = path.slice(1)
-    .filter(node => node?.move?.color === side && Number.isFinite(node.accuracy) && !(getAccuracyModel().forcedPolicy === 'exclude' && node.forced))
+    .filter(node => node?.move?.color === side && Number.isFinite(node.accuracy) && !(model.forcedPolicy === 'exclude' && node.forced))
     .map(node => node.accuracy);
-  const result = aggregateScores(scores, getAccuracyModel().aggregation);
+  const result = aggregateScores(scores, model.aggregation);
   return result === null ? null : Math.round(result * 10) / 10;
 }
 
@@ -107,10 +127,12 @@ export function gameTimeClass(headers = {}) {
 export function estimatePerformance(path, side, headers = {}) {
   const timeClass = gameTimeClass(headers);
   if (!timeClass) return { available: false, reason: 'time-control' };
-  if (!['blitz', 'rapid'].includes(timeClass)) return { available: false, reason: timeClass };
+  const pool = sourcePool(headers);
+  if (!['blitz', 'rapid'].includes(timeClass) && !(pool === 'chesscom' && timeClass === 'bullet')) {
+    return { available: false, reason: timeClass };
+  }
   if (path.slice(1).some(node => !node.coach)) return { available: false, reason: 'pending' };
   if (path.length < 25) return { available: false, reason: 'short' };
-  const pool = sourcePool(headers);
   const actual = recordedRating(headers[side === 'w' ? 'WhiteElo' : 'BlackElo']);
   if (!pool) return { available: false, reason: 'pool' };
   if (pool === 'chesscom') {

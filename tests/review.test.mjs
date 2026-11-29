@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
 import { missedOpportunity, goodPieceSacrifice, shortMateAfter, aspectEvidence, aspectGrade } from '../dist/review-evidence.js';
-import { aggregateGameAccuracy, estimatePerformance, moveAccuracyBetween, phaseForPosition, gameTimeClass } from '../dist/review-metrics.js';
+import { aggregateGameAccuracy, estimatePerformance, moveAccuracyBetween, phaseForPosition, gameTimeClass, getAccuracyModel, installAccuracyModel } from '../dist/review-metrics.js';
 import { decisionProfile, predictBand, sideDecisions } from '../dist/decision-profile.js';
 import { performanceModel } from '../dist/performance-model.js';
 import { moveSound } from '../dist/board-ui.js';
@@ -367,4 +367,47 @@ test('review win probabilities use the currently selected accuracy calibration s
   const { winPercent } = await import('../dist/review-classification.js');
   const score = cp(120);
   assert.ok(winPercent(score, 0.001) < winPercent(score, 0.005));
+});
+
+
+test('Chess.com Bullet games are detected and no longer rejected as an unsupported speed', () => {
+  const headers = {
+    Link: 'https://www.chess.com/analysis/game/live/188055534032/review',
+    Site: 'Chess.com',
+    TimeControl: '60',
+  };
+  assert.equal(gameTimeClass(headers), 'bullet');
+  assert.equal(estimatePerformance([{}], 'w', headers).reason, 'short');
+});
+
+test('accuracy curves can be calibrated independently for Bullet, Blitz and Rapid', () => {
+  const original = getAccuracyModel();
+  const shared = {
+    winK: original.winK,
+    decay: original.decay,
+    floor: original.floor,
+    offset: original.offset,
+    aggregation: original.aggregation,
+    forcedPolicy: original.forcedPolicy,
+  };
+  const perSpeed = {
+    bullet: { ...shared, winK: 0.001, decay: 0.05 },
+    blitz: { ...shared, winK: 0.003, decay: 0.10 },
+    rapid: { ...shared, winK: 0.006, decay: 0.18 },
+  };
+  try {
+    installAccuracyModel({ version: 1, ...shared, byTimeClass: perSpeed });
+    assert.equal(getAccuracyModel('bullet').winK, 0.001);
+    assert.equal(getAccuracyModel('blitz').winK, 0.003);
+    assert.equal(getAccuracyModel('rapid').winK, 0.006);
+    const before = cp(200);
+    const after = cp(0);
+    const bullet = moveAccuracyBetween(before, after, 'w', 'bullet');
+    const blitz = moveAccuracyBetween(before, after, 'w', 'blitz');
+    const rapid = moveAccuracyBetween(before, after, 'w', 'rapid');
+    assert.notEqual(bullet, blitz);
+    assert.notEqual(blitz, rapid);
+  } finally {
+    installAccuracyModel({ version: 1, ...shared });
+  }
 });

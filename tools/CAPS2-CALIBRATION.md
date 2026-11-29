@@ -4,10 +4,10 @@ The Move by Move review cannot reproduce the private Chess.com CAPS2 implementat
 
 ## What the pipeline does
 
-1. **Collect** rated standard Chess.com Blitz/Rapid games with both players' published accuracy values and public PGNs. Games dated before 2023-01-01 are excluded to avoid mixing the previous accuracy regime. Collection is sequential, cached, resumable, and backs off on HTTP 429/5xx responses.
+1. **Collect** rated standard Chess.com Bullet/Blitz/Rapid games with both players' published accuracy values and public PGNs. Games dated before 2023-01-01 are excluded to avoid mixing the previous accuracy regime. Collection is sequential, cached, resumable, and backs off on HTTP 429/5xx responses.
 2. **Analyze** every position in each PGN with Stockfish 19 at a fixed depth. The cache records the engine score before and after every move, move color, and whether the move was forced. One thread is used for reproducibility.
 3. **Fit** the win-probability slope, per-move decay, offset, aggregation method, and forced-move policy. The optimizer fits on training players only.
-4. **Validate** against an untouched player-disjoint holdout. A game is included only when both players belong to the same split. This excludes cross-split games, guarantees that no player appears in both sets, and prevents the same game from leaking across train/test. The report includes MAE, RMSE, median absolute error, signed bias, ±1/±2/±5-point coverage, and Blitz/Rapid breakdowns.
+4. **Validate** against an untouched player-disjoint holdout. A game is included only when both players belong to the same split. This excludes cross-split games, guarantees that no player appears in both sets, and prevents the same game from leaking across train/test. The report includes MAE, RMSE, median absolute error, signed bias, ±1/±2/±5-point coverage, and Bullet/Blitz/Rapid breakdowns.
 5. **Publish** a new dist/caps2-model.js only if the holdout improves over the provisional baseline by at least 0.3 accuracy points and the minimum training/holdout sample requirements are met. Otherwise the provisional production model is retained.
 
 ## Run on Windows
@@ -18,7 +18,7 @@ Install the local research dependency once:
 npm install
 ~~~
 
-The calibration runner uses the Stockfish.js 19.0.1 Lite single-threaded build used by the application's default engine profile. It fixes the hash to the same 24 MB setting and uses a deterministic single engine process:
+The calibration runner uses the Stockfish.js 19.0.1 Lite single-threaded build used by the application's default engine profile. It fixes the hash to the same 24 MB setting and uses a deterministic single engine process. For the large public-data collection, see [ACCURACY-DATASET-500K.md](./ACCURACY-DATASET-500K.md).
 
 Collect a broad sample. The default command aims for 5,000 reviewed games and samples public player accounts across multiple Chess.com country directories and leaderboards:
 
@@ -53,7 +53,7 @@ The tool writes the report to dist/caps2-calibration-report.json. If the indepen
 - The Chess.com API supplies a single accuracy number for each side of a reviewed game, not official accuracy for each move. The engine-derived move scores are training features, not ground-truth Chess.com move labels.
 - Game Review availability creates selection bias: the public API does not include an accuracy field for every game.
 - Chess.com accuracy is a game-level percentage, so the fit optimizes agreement at the game level. Per-move categories remain separate heuristics.
-- Blitz and Rapid are kept separate in the rating reference. Bullet is not estimated from one game.
+- Bullet, Blitz and Rapid use separate accuracy curves. A Bullet performance-rating reference is published only after its own independent sample and holdout are sufficient.
 - The split deliberately excludes games where the two players land in different partitions. This reduces sample size but ensures player identities and game records do not cross the train/holdout boundary.
 - Use at least 1,000 training player-sides, 200 holdout player-sides, and 100 holdout players. Larger and more diverse samples are strongly preferred.
 - The reported holdout metrics are the quality test. Training error alone must never be presented as evidence of accuracy.

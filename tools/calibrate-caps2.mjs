@@ -56,6 +56,27 @@ function pgnPlyCount(pgn) {
   const fullMoves = (withoutComments.match(/\b\d+\.(?:\.\.)?/g) || []).length;
   return fullMoves * 2;
 }
+
+// Public player/game identifiers are pseudonymized before the research dataset
+// is written. Move sequences can still be matched against public games, so
+// pseudonymization is not a guarantee of anonymity.
+function playerToken(username) {
+  const normalized = String(username || '').trim().toLowerCase();
+  return 'p_' + createHash('sha256')
+    .update('move-by-move-public-player-v1:' + normalized)
+    .digest('hex');
+}
+function gameToken(url) {
+  return 'g_' + createHash('sha256')
+    .update('move-by-move-public-game-v1:' + String(url || ''))
+    .digest('hex');
+}
+function sanitizedPgn(pgn) {
+  const identifyingTag = /^\[(?:White|Black|WhiteElo|BlackElo|WhiteUrl|BlackUrl|WhiteCountry|BlackCountry|WhiteTitle|BlackTitle|Link|Annotator)\s+/i;
+  return String(pgn || '').split(/\r?\n/)
+    .filter(line => !identifyingTag.test(line.trim()))
+    .join('\n');
+}
 async function apiJson(url, state) {
   for (let attempt = 0; attempt < 6; attempt++) {
     const remaining = state.delay - (Date.now() - state.lastRequest);
@@ -92,24 +113,49 @@ async function collect() {
   const targetPlayers = Math.max(1, numberArg('players', 1200));
   const months = Math.max(1, Math.min(12, numberArg('months', 2)));
   const perPlayer = Math.max(1, numberArg('per-player', 18));
+  const maxScanned = Math.max(0, numberArg('max-scanned', 0));
   const state = { delay: Math.max(650, numberArg('delay-ms', 1000)), lastRequest: 0 };
   await mkdir(DIR, { recursive: true });
   const previous = await exists(GAMES_FILE) ? await readJson(GAMES_FILE) : { games: [] };
-  const games = new Map((previous.games || []).map(game => [String(game.url), game]));
-  const seenPlayers = new Set((previous.scannedPlayers || []).map(name => String(name).toLowerCase()));
+  const alreadyPseudonymized = previous.playerKeyVersion === 1;
+  const previousGames = (previous.games || []).map(game => ({
+    ...game,
+    url: String(game.url || '').startsWith('g_') ? String(game.url) : gameToken(game.url || game.uuid),
+    white: {
+      ...game.white,
+      username: alreadyPseudonymized ? String(game.white?.username || '') : playerToken(game.white?.username),
+    },
+    black: {
+      ...game.black,
+      username: alreadyPseudonymized ? String(game.black?.username || '') : playerToken(game.black?.username),
+    },
+    pgn: sanitizedPgn(game.pgn),
+  }));
+  const games = new Map(previousGames.map(game => [String(game.url), game]));
+  const seenPlayers = new Set((previous.scannedPlayers || []).map(name =>
+    alreadyPseudonymized ? String(name) : playerToken(name)
+  ));
   let seeds = [];
   if (args['seed-file']) {
     const contents = await readFile(resolve(ROOT, String(args['seed-file'])), 'utf8');
     seeds = contents.split(/\r?\n/).map(line => line.trim().split(/[,\s]+/)[0])
       .filter(name => /^[A-Za-z0-9_-]{1,30}$/.test(name));
   } else {
-    const countries = String(args.countries || 'US,IN,BR,GB,CA,DE,FR,ES,PH,TR,PL,AU,NL,SE,NO,IT,ID,MX,AR,ZA,UA,JP,KR').split(',');
+    const countries = String(args.countries || 'AW,AF,AO,AI,AX,AL,AD,AE,AR,AM,AS,AQ,TF,AG,AU,AT,AZ,BI,BE,BJ,BQ,BF,BD,BG,BH,BS,BA,BL,BY,BZ,BM,BO,BR,BB,BN,BT,BV,BW,CF,CA,CC,CH,CL,CN,CI,CM,CD,CG,CK,CO,KM,CV,CR,CU,CW,CX,KY,CY,CZ,DE,DJ,DM,DK,DO,DZ,EC,EG,ER,EH,ES,EE,ET,FI,FJ,FK,FR,FO,FM,GA,GB,GE,GG,GH,GI,GN,GP,GM,GW,GQ,GR,GD,GL,GT,GF,GU,GY,HK,HM,HN,HR,HT,HU,ID,IM,IN,IO,IE,IR,IQ,IS,IL,IT,JM,JE,JO,JP,KZ,KE,KG,KH,KI,KN,KR,KW,LA,LB,LR,LY,LC,LI,LK,LS,LT,LU,LV,MO,MF,MA,MC,MD,MG,MV,MX,MH,MK,ML,MT,MM,ME,MN,MP,MZ,MR,MS,MQ,MU,MW,MY,YT,NA,NC,NE,NF,NG,NI,NU,NL,NO,NP,NR,NZ,OM,PK,PA,PN,PE,PH,PW,PG,PL,PR,KP,PT,PY,PS,PF,QA,RE,RO,RU,RW,SA,SD,SN,SG,GS,SH,SJ,SB,SL,SV,SM,SO,PM,RS,SS,ST,SR,SK,SI,SE,SZ,SX,SC,SY,TC,TD,TG,TH,TJ,TK,TM,TL,TO,TT,TN,TR,TV,TW,TZ,UG,UA,UM,UY,US,UZ,VA,VC,VE,VG,VI,VN,VU,WF,WS,YE,ZA,ZM,ZW,XA,XB,XC,XE,XG,XK,XP,XS,XW,XX').split(',');
     for (const country of countries) {
       try {
         const response = await apiJson('https://api.chess.com/pub/country/' + country.trim().toUpperCase() + '/players', state);
         if (response?.players?.length) seeds.push(...shuffle(response.players).slice(0, Math.ceil(targetPlayers / countries.length * 1.5)));
       } catch (error) {
         process.stderr.write('Could not list country ' + country + ': ' + error.message + '\n');
+      }
+    }
+    for (const title of ['GM', 'WGM', 'IM', 'WIM', 'FM', 'WFM', 'NM', 'WNM', 'CM', 'WCM']) {
+      try {
+        const titled = await apiJson('https://api.chess.com/pub/titled/' + title, state);
+        if (Array.isArray(titled?.players)) seeds.push(...titled.players);
+      } catch (error) {
+        process.stderr.write('Titled-player seed skipped (' + title + '): ' + error.message + '\n');
       }
     }
     try {
@@ -126,7 +172,9 @@ async function collect() {
   let scanned = 0;
   for (const username of seeds) {
     if (games.size >= targetGames) break;
-    if (seenPlayers.has(username)) continue;
+    if (maxScanned && scanned >= maxScanned) break;
+    const playerKey = playerToken(username);
+    if (seenPlayers.has(playerKey)) continue;
     scanned++;
     try {
       const archives = await apiJson('https://api.chess.com/pub/player/' + encodeURIComponent(username) + '/games/archives', state);
@@ -139,7 +187,7 @@ async function collect() {
         for (const game of archive?.games || []) {
           if (games.size >= targetGames || addedByPlayer >= perPlayer) break;
           if (game.rules !== 'chess' || game.rated !== true || !game.pgn || !game.accuracies) continue;
-          if (!['blitz', 'rapid'].includes(game.time_class)) continue;
+          if (!['bullet', 'blitz', 'rapid'].includes(game.time_class)) continue;
           if (!Number.isFinite(game.end_time) || game.end_time < cutoff) continue;
           if (!game.white?.username || !game.black?.username) continue;
           if (!Number.isFinite(game.white.rating) || !Number.isFinite(game.black.rating)) continue;
@@ -147,42 +195,51 @@ async function collect() {
           if (pgnPlyCount(game.pgn) < 20) continue;
           const url = game.url || game.uuid;
           if (!url) continue;
-          const key = String(url);
+          const key = gameToken(url);
           if (games.has(key)) continue;
           games.set(key, {
             url: key, endTime: game.end_time, timeClass: game.time_class,
             timeControl: game.time_control || null,
-            white: { username: game.white.username.toLowerCase(), rating: game.white.rating, accuracy: game.accuracies.white },
-            black: { username: game.black.username.toLowerCase(), rating: game.black.rating, accuracy: game.accuracies.black },
-            pgn: game.pgn
+            white: { username: playerToken(game.white.username), rating: game.white.rating, accuracy: game.accuracies.white },
+            black: { username: playerToken(game.black.username), rating: game.black.rating, accuracy: game.accuracies.black },
+            pgn: sanitizedPgn(game.pgn)
           });
           addedByPlayer++;
         }
       }
       // Mark only successful archive reads as scanned. Failed/transient API
       // requests remain eligible for retry on the next resumed collection.
-      seenPlayers.add(username);
+      seenPlayers.add(playerKey);
     } catch (error) {
       process.stderr.write('Skipped ' + username + ': ' + error.message + '\n');
     }
     if (scanned % 10 === 0) {
       process.stdout.write('Players scanned: ' + scanned + '/' + seeds.length + ' · reviewed games: ' + games.size + '\n');
       await writeJson(GAMES_FILE, {
-        schema: 1, source: 'Chess.com Published Data API', accuracyEraStart: '2023-01-01',
-        collectedAt: new Date().toISOString(), games: [...games.values()], scannedPlayers: [...seenPlayers]
+        schema: 2, playerKeyVersion: 1, source: 'Chess.com Published Data API',
+        note: 'Public game-level accuracy labels; player and game URLs are pseudonymized and identifying PGN tags are removed.',
+        accuracyEraStart: '2023-01-01', collectedAt: new Date().toISOString(),
+        games: [...games.values()], scannedPlayers: [...seenPlayers]
       });
     }
   }
   const dataset = {
-    schema: 1, source: 'Chess.com Published Data API',
-    note: 'Only rated standard chess games with public game-level accuracies are included. The API does not expose official per-move CAPS2 scores.',
+    schema: 2, playerKeyVersion: 1, source: 'Chess.com Published Data API',
+    note: 'Only rated standard chess games with published game-level accuracies are included. Player and game URLs are pseudonymized and identifying PGN tags are removed. The API does not expose official per-move CAPS2 scores.',
     accuracyEraStart: '2023-01-01', collectedAt: new Date().toISOString(),
     games: [...games.values()], scannedPlayers: [...seenPlayers]
   };
   await writeJson(GAMES_FILE, dataset);
   console.log('Saved ' + dataset.games.length + ' distinct reviewed games to ' + GAMES_FILE);
+  const byTimeClass = Object.fromEntries(['bullet', 'blitz', 'rapid'].map(speed => [
+    speed, dataset.games.filter(game => game.timeClass === speed).length
+  ]));
   console.log('Players scanned this run: ' + scanned + '; unique accounts seen: ' + seenPlayers.size);
+  console.log('Game counts by time class: ' + JSON.stringify(byTimeClass));
   console.log('The API only exposes game-level accuracy for games where Chess.com has published that review value.');
+  if (maxScanned && scanned >= maxScanned && games.size < targetGames) {
+    console.log('Per-run player limit reached. Resume from this artifact in a later workflow run.');
+  }
 }
 class UciEngine {
   constructor() {
@@ -442,7 +499,7 @@ function metrics(games, params) {
     within2: values.filter(value => Math.abs(value) <= 2).length,
     within5: values.filter(value => Math.abs(value) <= 5).length
   };
-  for (const timeClass of ['blitz', 'rapid']) {
+  for (const timeClass of ['bullet', 'blitz', 'rapid']) {
     const subset = errors.filter(row => row.timeClass === timeClass).map(row => row.error);
     if (subset.length) result[timeClass] = {
       n: subset.length,
@@ -492,11 +549,43 @@ async function fit() {
   console.log('Cross-split games excluded: ' + splits.crossSplitGames);
   const fitted = fitTrain(splits.train);
   const trainedMetrics = metrics(splits.train, fitted.params), testMetrics = metrics(splits.test, fitted.params);
+  const timeClasses = ['bullet', 'blitz', 'rapid'];
+  const classModels = {};
+  for (const speed of timeClasses) {
+    const classTrain = splits.train.filter(game => game.timeClass === speed);
+    const classHoldout = splits.test.filter(game => game.timeClass === speed);
+    if (!classTrain.length || !classHoldout.length) {
+      classModels[speed] = null;
+      continue;
+    }
+    const candidate = fitTrain(classTrain);
+    classModels[speed] = {
+      parameters: candidate.params,
+      train: metrics(classTrain, candidate.params),
+      holdout: metrics(classHoldout, candidate.params),
+      baselineTrain: metrics(classTrain, baseline),
+      baselineHoldout: metrics(classHoldout, baseline),
+      trainPlayers: new Set(classTrain.flatMap(game => [game.white.username.toLowerCase(), game.black.username.toLowerCase()])).size,
+      holdoutPlayers: new Set(classHoldout.flatMap(game => [game.white.username.toLowerCase(), game.black.username.toLowerCase()])).size
+    };
+  }
+  const minClassTrainSides = numberArg('min-timeclass-train-sides', 150);
+  const minClassHoldoutSides = numberArg('min-timeclass-holdout-sides', 60);
+  const enoughPerClass = timeClasses.every(speed => {
+    const item = classModels[speed];
+    return item && item.train.n >= minClassTrainSides && item.holdout.n >= minClassHoldoutSides &&
+      item.trainPlayers >= 30 && item.holdoutPlayers >= 20;
+  });
   const enoughData = trainedMetrics.n >= numberArg('min-train-sides', 1000) &&
     testMetrics.n >= numberArg('min-test-sides', 200) &&
-    splits.testPlayers.size >= numberArg('min-test-players', 100);
-  const improved = Number.isFinite(testMetrics.mae) && Number.isFinite(baselineTest.mae) &&
+    splits.testPlayers.size >= numberArg('min-test-players', 100) && enoughPerClass;
+  const overallImproved = Number.isFinite(testMetrics.mae) && Number.isFinite(baselineTest.mae) &&
     testMetrics.mae <= baselineTest.mae - numberArg('min-improvement', 0.3);
+  const perClassNonRegression = timeClasses.every(speed => {
+    const item = classModels[speed];
+    return item && item.holdout.mae <= item.baselineHoldout.mae + numberArg('max-timeclass-regression', 0.5);
+  });
+  const improved = overallImproved && perClassNonRegression;
   const accepted = enoughData && improved;
   const report = {
     schema: 1, createdAt: new Date().toISOString(),
@@ -508,17 +597,24 @@ async function fit() {
     trainPlayers: splits.trainPlayers.size, holdoutPlayers: splits.testPlayers.size,
     baseline: { parameters: baseline, train: baselineTrain, holdout: baselineTest },
     fitted: { parameters: fitted.params, train: trainedMetrics, holdout: testMetrics },
+    byTimeClass: classModels,
     acceptance: {
-      accepted, enoughData, improved,
+      accepted, enoughData, improved, overallImproved, perClassNonRegression,
       requirements: {
         trainPlayerSides: numberArg('min-train-sides', 1000),
         holdoutPlayerSides: numberArg('min-test-sides', 200),
         holdoutPlayers: numberArg('min-test-players', 100),
-        holdoutMaeImprovement: numberArg('min-improvement', 0.3)
+        minTimeClassTrainSides: minClassTrainSides,
+        minTimeClassHoldoutSides: minClassHoldoutSides,
+        minTrainPlayersPerTimeClass: 30,
+        minHoldoutPlayersPerTimeClass: 20,
+        requiredTimeClasses: timeClasses,
+        holdoutMaeImprovement: numberArg('min-improvement', 0.3),
+        maxTimeClassRegression: numberArg('max-timeclass-regression', 0.5)
       },
-      reason: accepted ? 'The fitted model improves the untouched player-disjoint holdout and meets sample thresholds.'
-        : !enoughData ? 'Not enough independent player/game observations. Collect more games before publishing a calibrated model.'
-          : 'The fitted model did not improve the player-disjoint holdout enough. The provisional model was retained.'
+      reason: accepted ? 'Per-time-control models improve the untouched player-disjoint holdout and meet sample thresholds.'
+        : !enoughData ? 'Not enough independent observations in every required speed. Collect more Bullet, Blitz and Rapid games.'
+          : 'The fitted model did not improve overall and every time-control holdout. The provisional model was retained.'
     }
   };
   await writeJson(REPORT_FILE, report);
@@ -531,7 +627,14 @@ async function fit() {
       aggregation: fitted.params.aggregation, forcedPolicy: fitted.params.forcedPolicy,
       trainedGames: splits.train.length, heldOutGames: splits.test.length,
       heldOutSides: testMetrics.n, heldOutMae: testMetrics.mae,
-      baselineHeldOutMae: baselineTest.mae, engine: dataset.engine, depth: dataset.depth
+      baselineHeldOutMae: baselineTest.mae,
+      byTimeClass: Object.fromEntries(timeClasses.map(speed => [speed, classModels[speed] ? {
+        ...classModels[speed].parameters,
+        heldOutSides: classModels[speed].holdout.n,
+        heldOutMae: classModels[speed].holdout.mae,
+        baselineHeldOutMae: classModels[speed].baselineHoldout.mae
+      } : null])),
+      engine: dataset.engine, depth: dataset.depth
     };
     const source = '// Generated by tools/calibrate-caps2.mjs. Review the report before publishing.\n' +
       'export const calibrationModel = Object.freeze(' + JSON.stringify(model, null, 2) + ');\n';

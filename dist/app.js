@@ -16,8 +16,9 @@ import { exportStudyPgn } from './study-export.js';
 import { initLanguage, setLanguage, getLanguage, translate } from './i18n.js';
 import { recordedRating } from './game-rating.js';
 import { classifyReviewMove, winPercent } from './review-classification.js';
+import { isOpeningPosition } from './opening-book.js';
 import { REVIEW_CHART_MARKERS, chartMarkerPoints, chartSelectionFor } from './review-chart.js';
-import { aggregateGameAccuracy, estimatePerformance, moveAccuracyBetween, phaseForPosition } from './review-metrics.js';
+import { aggregateGameAccuracy, estimatePerformance, moveAccuracyBetween, phaseForPosition, gameTimeClass, getAccuracyModel } from './review-metrics.js';
 
 const $ = id => document.getElementById(id);
 const languageState = initLanguage();
@@ -1085,7 +1086,7 @@ function gradeMove(node, choices, best, index) {
   const before = choices[0];
   node.coach = {before,after:node.evaluation,best,choices};
   node.forced = new Chess(node.parent.fen).moves().length <= 1;
-  node.accuracy = moveAccuracyBetween(before,node.evaluation,node.move.color);
+  node.accuracy = moveAccuracyBetween(before,node.evaluation,node.move.color,gameTimeClass(gameHeaders));
   node.aspects = null;
   node.chanceLost = missedOpportunity(Chess,node.parent,node);
   node.classification = reviewClass(node,before,node.evaluation,best,choices,index);
@@ -1193,8 +1194,9 @@ function renderReport() {
   }
   $('white-accuracy-label').textContent = displayName('w');
   $('black-accuracy-label').textContent = displayName('b');
-  const whiteGameAccuracy = aggregateGameAccuracy(path, 'w', winPercent);
-  const blackGameAccuracy = aggregateGameAccuracy(path, 'b', winPercent);
+  const reviewTimeClass = gameTimeClass(gameHeaders);
+  const whiteGameAccuracy = aggregateGameAccuracy(path, 'w', reviewTimeClass);
+  const blackGameAccuracy = aggregateGameAccuracy(path, 'b', reviewTimeClass);
   const percent = new Intl.NumberFormat(getLanguage(), { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
   $('white-acc').textContent = whiteGameAccuracy === null ? '—' : percent.format(whiteGameAccuracy / 100);
   $('black-acc').textContent = blackGameAccuracy === null ? '—' : percent.format(blackGameAccuracy / 100);
@@ -1924,12 +1926,14 @@ async function runLive(position, showInReport = false) {
 }
 
 function reviewClass(node, before, after, previousBest, runnersUp, index) {
+  const timeClass = gameTimeClass(gameHeaders);
+  const winK = getAccuracyModel(timeClass).winK;
   const color = node.move.color === 'w' ? 1 : -1;
-  const loss = Math.max(0, color * (winPercent(before) - winPercent(after)));
+  const loss = Math.max(0, color * (winPercent(before, winK) - winPercent(after, winK)));
   const actual = uci(node.move);
   const accepted = acceptedMove(node.coach, actual);
   const opening = root.fen === new Chess().fen() && loss < 5 &&
-    ((index === 1 && BOOK.has(actual)) || (index === 2 && BOOK_REPLY[uci(node.parent.move)]?.includes(actual)));
+    isOpeningPosition(node.fen);
   const sacrifice = goodPieceSacrifice(Chess, node);
   return classifyReviewMove({
     side: node.move.color,
@@ -1942,6 +1946,7 @@ function reviewClass(node, before, after, previousBest, runnersUp, index) {
     opening,
     alternatives: runnersUp,
     sacrifice,
+    timeClass,
   });
 }
 function stopReview(resumeLive = true) {

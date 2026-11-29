@@ -11,7 +11,7 @@ const isFixture = game => fixtureId && String(game.url).endsWith('/' + fixtureId
 const fixture = games.find(isFixture);
 const players = game => [game.white.username, game.black.username].map(name => String(name).trim().toLowerCase());
 const fixturePlayers = new Set(fixture ? players(fixture) : []);
-const supported = new Set(['rapid', 'blitz']);
+const supported = new Set(['bullet', 'blitz', 'rapid']);
 const eligible = games.filter(game => supported.has(game.timeClass) && Array.isArray(game.moves) &&
   game.moves.length >= 24 && typeof game.white?.username === 'string' &&
   typeof game.black?.username === 'string' && Number.isFinite(game.white?.rating) &&
@@ -128,8 +128,9 @@ const report = {
     heldOut: {
       all: auditAdjustments(heldOutAdjustments),
       under800: auditAdjustments(heldOutAdjustments.filter(row => row.anchor < 800)),
-      rapid: auditAdjustments(heldOutAdjustments.filter(row => row.speed === 'rapid')),
+      bullet: auditAdjustments(heldOutAdjustments.filter(row => row.speed === 'bullet')),
       blitz: auditAdjustments(heldOutAdjustments.filter(row => row.speed === 'blitz')),
+      rapid: auditAdjustments(heldOutAdjustments.filter(row => row.speed === 'rapid')),
     },
   },
   fixture: fixtureRows.map(({ game, player, evidence }) => ({
