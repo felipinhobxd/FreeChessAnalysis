@@ -92,6 +92,7 @@ async function collect() {
   const targetPlayers = Math.max(1, numberArg('players', 1200));
   const months = Math.max(1, Math.min(12, numberArg('months', 2)));
   const perPlayer = Math.max(1, numberArg('per-player', 18));
+  const maxScanned = Math.max(0, numberArg('max-scanned', 0));
   const state = { delay: Math.max(650, numberArg('delay-ms', 1000)), lastRequest: 0 };
   await mkdir(DIR, { recursive: true });
   const previous = await exists(GAMES_FILE) ? await readJson(GAMES_FILE) : { games: [] };
@@ -126,6 +127,7 @@ async function collect() {
   let scanned = 0;
   for (const username of seeds) {
     if (games.size >= targetGames) break;
+    if (maxScanned && scanned >= maxScanned) break;
     if (seenPlayers.has(username)) continue;
     scanned++;
     try {
@@ -139,7 +141,7 @@ async function collect() {
         for (const game of archive?.games || []) {
           if (games.size >= targetGames || addedByPlayer >= perPlayer) break;
           if (game.rules !== 'chess' || game.rated !== true || !game.pgn || !game.accuracies) continue;
-          if (!['blitz', 'rapid'].includes(game.time_class)) continue;
+          if (!['bullet', 'blitz', 'rapid'].includes(game.time_class)) continue;
           if (!Number.isFinite(game.end_time) || game.end_time < cutoff) continue;
           if (!game.white?.username || !game.black?.username) continue;
           if (!Number.isFinite(game.white.rating) || !Number.isFinite(game.black.rating)) continue;
@@ -181,8 +183,15 @@ async function collect() {
   };
   await writeJson(GAMES_FILE, dataset);
   console.log('Saved ' + dataset.games.length + ' distinct reviewed games to ' + GAMES_FILE);
+  const byTimeClass = Object.fromEntries(['bullet', 'blitz', 'rapid'].map(speed => [
+    speed, dataset.games.filter(game => game.timeClass === speed).length
+  ]));
   console.log('Players scanned this run: ' + scanned + '; unique accounts seen: ' + seenPlayers.size);
+  console.log('Game counts by time class: ' + JSON.stringify(byTimeClass));
   console.log('The API only exposes game-level accuracy for games where Chess.com has published that review value.');
+  if (maxScanned && scanned >= maxScanned && games.size < targetGames) {
+    console.log('Per-run player limit reached. Resume from this artifact in a later workflow run.');
+  }
 }
 class UciEngine {
   constructor() {
@@ -442,7 +451,7 @@ function metrics(games, params) {
     within2: values.filter(value => Math.abs(value) <= 2).length,
     within5: values.filter(value => Math.abs(value) <= 5).length
   };
-  for (const timeClass of ['blitz', 'rapid']) {
+  for (const timeClass of ['bullet', 'blitz', 'rapid']) {
     const subset = errors.filter(row => row.timeClass === timeClass).map(row => row.error);
     if (subset.length) result[timeClass] = {
       n: subset.length,
@@ -492,11 +501,43 @@ async function fit() {
   console.log('Cross-split games excluded: ' + splits.crossSplitGames);
   const fitted = fitTrain(splits.train);
   const trainedMetrics = metrics(splits.train, fitted.params), testMetrics = metrics(splits.test, fitted.params);
+  const timeClasses = ['bullet', 'blitz', 'rapid'];
+  const classModels = {};
+  for (const speed of timeClasses) {
+    const classTrain = splits.train.filter(game => game.timeClass === speed);
+    const classHoldout = splits.test.filter(game => game.timeClass === speed);
+    if (!classTrain.length || !classHoldout.length) {
+      classModels[speed] = null;
+      continue;
+    }
+    const candidate = fitTrain(classTrain);
+    classModels[speed] = {
+      parameters: candidate.params,
+      train: metrics(classTrain, candidate.params),
+      holdout: metrics(classHoldout, candidate.params),
+      baselineTrain: metrics(classTrain, baseline),
+      baselineHoldout: metrics(classHoldout, baseline),
+      trainPlayers: new Set(classTrain.flatMap(game => [game.white.username.toLowerCase(), game.black.username.toLowerCase()])).size,
+      holdoutPlayers: new Set(classHoldout.flatMap(game => [game.white.username.toLowerCase(), game.black.username.toLowerCase()])).size
+    };
+  }
+  const minClassTrainSides = numberArg('min-timeclass-train-sides', 150);
+  const minClassHoldoutSides = numberArg('min-timeclass-holdout-sides', 60);
+  const enoughPerClass = timeClasses.every(speed => {
+    const item = classModels[speed];
+    return item && item.train.n >= minClassTrainSides && item.holdout.n >= minClassHoldoutSides &&
+      item.trainPlayers >= 30 && item.holdoutPlayers >= 20;
+  });
   const enoughData = trainedMetrics.n >= numberArg('min-train-sides', 1000) &&
     testMetrics.n >= numberArg('min-test-sides', 200) &&
-    splits.testPlayers.size >= numberArg('min-test-players', 100);
-  const improved = Number.isFinite(testMetrics.mae) && Number.isFinite(baselineTest.mae) &&
+    splits.testPlayers.size >= numberArg('min-test-players', 100) && enoughPerClass;
+  const overallImproved = Number.isFinite(testMetrics.mae) && Number.isFinite(baselineTest.mae) &&
     testMetrics.mae <= baselineTest.mae - numberArg('min-improvement', 0.3);
+  const perClassNonRegression = timeClasses.every(speed => {
+    const item = classModels[speed];
+    return item && item.holdout.mae <= item.baselineHoldout.mae + numberArg('max-timeclass-regression', 0.5);
+  });
+  const improved = overallImproved && perClassNonRegression;
   const accepted = enoughData && improved;
   const report = {
     schema: 1, createdAt: new Date().toISOString(),
@@ -508,17 +549,24 @@ async function fit() {
     trainPlayers: splits.trainPlayers.size, holdoutPlayers: splits.testPlayers.size,
     baseline: { parameters: baseline, train: baselineTrain, holdout: baselineTest },
     fitted: { parameters: fitted.params, train: trainedMetrics, holdout: testMetrics },
+    byTimeClass: classModels,
     acceptance: {
-      accepted, enoughData, improved,
+      accepted, enoughData, improved, overallImproved, perClassNonRegression,
       requirements: {
         trainPlayerSides: numberArg('min-train-sides', 1000),
         holdoutPlayerSides: numberArg('min-test-sides', 200),
         holdoutPlayers: numberArg('min-test-players', 100),
-        holdoutMaeImprovement: numberArg('min-improvement', 0.3)
+        minTimeClassTrainSides: minClassTrainSides,
+        minTimeClassHoldoutSides: minClassHoldoutSides,
+        minTrainPlayersPerTimeClass: 30,
+        minHoldoutPlayersPerTimeClass: 20,
+        requiredTimeClasses: timeClasses,
+        holdoutMaeImprovement: numberArg('min-improvement', 0.3),
+        maxTimeClassRegression: numberArg('max-timeclass-regression', 0.5)
       },
-      reason: accepted ? 'The fitted model improves the untouched player-disjoint holdout and meets sample thresholds.'
-        : !enoughData ? 'Not enough independent player/game observations. Collect more games before publishing a calibrated model.'
-          : 'The fitted model did not improve the player-disjoint holdout enough. The provisional model was retained.'
+      reason: accepted ? 'Per-time-control models improve the untouched player-disjoint holdout and meet sample thresholds.'
+        : !enoughData ? 'Not enough independent observations in every required speed. Collect more Bullet, Blitz and Rapid games.'
+          : 'The fitted model did not improve overall and every time-control holdout. The provisional model was retained.'
     }
   };
   await writeJson(REPORT_FILE, report);
@@ -531,7 +579,14 @@ async function fit() {
       aggregation: fitted.params.aggregation, forcedPolicy: fitted.params.forcedPolicy,
       trainedGames: splits.train.length, heldOutGames: splits.test.length,
       heldOutSides: testMetrics.n, heldOutMae: testMetrics.mae,
-      baselineHeldOutMae: baselineTest.mae, engine: dataset.engine, depth: dataset.depth
+      baselineHeldOutMae: baselineTest.mae,
+      byTimeClass: Object.fromEntries(timeClasses.map(speed => [speed, classModels[speed] ? {
+        ...classModels[speed].parameters,
+        heldOutSides: classModels[speed].holdout.n,
+        heldOutMae: classModels[speed].holdout.mae,
+        baselineHeldOutMae: classModels[speed].baselineHoldout.mae
+      } : null])),
+      engine: dataset.engine, depth: dataset.depth
     };
     const source = '// Generated by tools/calibrate-caps2.mjs. Review the report before publishing.\n' +
       'export const calibrationModel = Object.freeze(' + JSON.stringify(model, null, 2) + ');\n';
