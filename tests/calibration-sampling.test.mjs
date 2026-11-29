@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { streamJsonArray } from '../tools/stream-json-array.mjs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { allocateProportional, allocateWeighted, gameLengthBand, playerSplit, pgnPlyCount, ratingBand, resultFromPgn } from '../tools/calibration-split.mjs';
 
 test('player split is deterministic and stable for pseudonymized keys', () => {
@@ -47,4 +51,22 @@ test('weighted split allocation targets a larger holdout and respects caps', () 
   const capped = allocateWeighted([{ key: 'train', count: 1000 }, { key: 'test', count: 10 }], 200, { train: 0.70, test: 0.30 });
   assert.equal(capped.get('test'), 10);
   assert.equal([...capped.values()].reduce((sum, value) => sum + value, 0), 200);
+});
+
+test('stream reader skips escaped games markers and parses records across chunks', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'caps2-stream-test-'));
+  const path = join(directory, 'fixture.json');
+  const decoy = 'prefix '.repeat(9000) + 'literal text "games": [ inside a JSON string';
+  const expected = [
+    { id: 'first', pgn: '1. e4 {comment with ] and } e5', nested: [1, { value: 'quoted "text"' }] },
+    { id: 'second', text: 'escaped backslash \\ and bracket ] and brace }' },
+  ];
+  try {
+    await writeFile(path, JSON.stringify({ note: decoy, metadata: { ignored: true }, games: expected }), 'utf8');
+    const actual = [];
+    for await (const item of streamJsonArray(path, 'games')) actual.push(item);
+    assert.deepEqual(actual, expected);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
