@@ -11,6 +11,7 @@
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readJson } from './json-stream.mjs';
 
 const ROOT = process.cwd();
 const CALIBRATION_DIR = resolve(ROOT, '.calibration');
@@ -32,7 +33,7 @@ function validRunId(value) {
 
 async function readJsonOr(path, fallback) {
   try {
-    return JSON.parse(await readFile(path, 'utf8'));
+    return await readJson(path);
   } catch (error) {
     if (error?.code === 'ENOENT') return fallback;
     throw error;
@@ -109,6 +110,29 @@ export function decideCollectionContinuation({
     maxAutoRuns: runLimit,
     maxNoProgressRuns: noProgressLimit,
   };
+}
+
+async function summary() {
+  const data = await readJsonOr(DATASET_FILE, { games: [], scannedPlayers: [] });
+  const counts = {
+    games: Array.isArray(data.games) ? data.games.length : 0,
+    players: Array.isArray(data.scannedPlayers) ? data.scannedPlayers.length : 0,
+  };
+  const byTimeClass = Object.fromEntries(['bullet', 'blitz', 'rapid'].map(speed => [
+    speed,
+    (data.games || []).filter(game => game.timeClass === speed).length,
+  ]));
+  const markdown = [
+    '## Dataset progress',
+    '',
+    '- Unique reviewed games: **' + counts.games.toLocaleString('en-US') + '**',
+    '- Pseudonymized accounts scanned: **' + counts.players.toLocaleString('en-US') + '**',
+    '- By speed: ' + JSON.stringify(byTimeClass),
+    '',
+    'Resume with this run ID: **' + process.env.GITHUB_RUN_ID + '**',
+  ].join('\\n');
+  await appendSummary(markdown);
+  console.log(markdown);
 }
 
 async function baseline() {
@@ -299,7 +323,8 @@ if (isMain) {
   const command = process.argv[2];
   if (command === 'baseline') await baseline();
   else if (command === 'plan') await plan();
+  else if (command === 'summary') await summary();
   else if (command === 'dispatch') await dispatchNext();
   else if (command === 'prune') await pruneOlderArtifact();
-  else throw new Error('Usage: node tools/collection-automation.mjs <baseline|plan|dispatch|prune>');
+  else throw new Error('Usage: node tools/collection-automation.mjs <baseline|plan|summary|dispatch|prune>');
 }
