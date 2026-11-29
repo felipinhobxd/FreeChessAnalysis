@@ -16,6 +16,7 @@ import { exportStudyPgn } from './study-export.js';
 import { initLanguage, setLanguage, getLanguage, translate } from './i18n.js';
 import { recordedRating } from './game-rating.js';
 import { classifyReviewMove, winPercent } from './review-classification.js';
+import { isOpeningPosition } from './opening-book.js';
 import { REVIEW_CHART_MARKERS, chartMarkerPoints, chartSelectionFor } from './review-chart.js';
 import { aggregateGameAccuracy, estimatePerformance, moveAccuracyBetween, phaseForPosition, gameTimeClass, getAccuracyModel } from './review-metrics.js';
 
@@ -1932,7 +1933,7 @@ function reviewClass(node, before, after, previousBest, runnersUp, index) {
   const actual = uci(node.move);
   const accepted = acceptedMove(node.coach, actual);
   const opening = root.fen === new Chess().fen() && loss < 5 &&
-    ((index === 1 && BOOK.has(actual)) || (index === 2 && BOOK_REPLY[uci(node.parent.move)]?.includes(actual)));
+    isOpeningPosition(node.fen);
   const sacrifice = goodPieceSacrifice(Chess, node);
   return classifyReviewMove({
     side: node.move.color,

@@ -1,0 +1,110 @@
+name: Collect 500k Chess.com-reviewed games
+
+on:
+  workflow_dispatch:
+    inputs:
+      resume_run_id:
+        description: Previous successful workflow run ID (start with 46209062252)
+        required: false
+        default: "46209062252"
+        type: string
+      target_games:
+        description: Total unique reviewed games to collect
+        required: true
+        default: "500000"
+        type: string
+      target_players:
+        description: Public player accounts to sample as seeds
+        required: true
+        default: "100000"
+        type: string
+      months:
+        description: Most recent monthly archives to inspect per account (1-12)
+        required: true
+        default: "12"
+        type: string
+      per_player:
+        description: Maximum newly accepted games per account
+        required: true
+        default: "100"
+        type: string
+      max_scanned:
+        description: Maximum new accounts to scan in this run; resume with the resulting run ID
+        required: true
+        default: "250"
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: chesscom-reviewed-dataset-collection
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Restore the previous cumulative dataset
+        if: \${{ inputs.resume_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: caps2-games-dataset
+          path: .calibration
+          run-id: \${{ inputs.resume_run_id }}
+          github-token: \${{ secrets.GITHUB_TOKEN }}
+
+      - run: npm ci --include=dev
+
+      - name: Collect another serial chunk of public reviewed games
+        env:
+          TARGET_GAMES: \${{ inputs.target_games }}
+          TARGET_PLAYERS: \${{ inputs.target_players }}
+          MONTHS: \${{ inputs.months }}
+          PER_PLAYER: \${{ inputs.per_player }}
+          MAX_SCANNED: \${{ inputs.max_scanned }}
+        run: >-
+          node tools/calibrate-caps2.mjs collect
+          --games "$TARGET_GAMES"
+          --players "$TARGET_PLAYERS"
+          --months "$MONTHS"
+          --per-player "$PER_PLAYER"
+          --max-scanned "$MAX_SCANNED"
+          --delay-ms 650
+
+      - name: Summarize collection progress
+        if: always()
+        run: |
+          if [ -f .calibration/caps2-games.json ]; then
+            node --input-type=module <<'NODE'
+            import { readFile, appendFile } from 'node:fs/promises';
+            const data = JSON.parse(await readFile('.calibration/caps2-games.json', 'utf8'));
+            const counts = Object.fromEntries(['bullet','blitz','rapid'].map(speed =>
+              [speed, data.games.filter(game => game.timeClass === speed).length]));
+            const summary =
+              '## Dataset progress\n\n' +
+              '- Unique reviewed games: **' + data.games.length.toLocaleString() + '**\n' +
+              '- Pseudonymized accounts scanned: **' + (data.scannedPlayers || []).length.toLocaleString() + '**\n' +
+              '- By speed: ' + JSON.stringify(counts) + '\n\n' +
+              'Resume with this run ID: **' + process.env.GITHUB_RUN_ID + '**\n';
+            await appendFile(process.env.GITHUB_STEP_SUMMARY, summary);
+            NODE
+          else
+            echo "No dataset file was produced in this run." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload cumulative reviewed-game dataset for the next run
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: caps2-games-dataset
+          path: .calibration/caps2-games.json
+          if-no-files-found: warn
+          retention-days: 90

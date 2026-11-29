@@ -56,6 +56,27 @@ function pgnPlyCount(pgn) {
   const fullMoves = (withoutComments.match(/\b\d+\.(?:\.\.)?/g) || []).length;
   return fullMoves * 2;
 }
+
+// Public player/game identifiers are pseudonymized before the research dataset
+// is written. Move sequences can still be matched against public games, so
+// pseudonymization is not a guarantee of anonymity.
+function playerToken(username) {
+  const normalized = String(username || '').trim().toLowerCase();
+  return 'p_' + createHash('sha256')
+    .update('move-by-move-public-player-v1\\0' + normalized)
+    .digest('hex');
+}
+function gameToken(url) {
+  return 'g_' + createHash('sha256')
+    .update('move-by-move-public-game-v1\\0' + String(url || ''))
+    .digest('hex');
+}
+function sanitizedPgn(pgn) {
+  const identifyingTag = /^\\[(?:White|Black|WhiteElo|BlackElo|WhiteUrl|BlackUrl|WhiteCountry|BlackCountry|WhiteTitle|BlackTitle|Link|Annotator)\\s+/i;
+  return String(pgn || '').split(/\\r?\\n/)
+    .filter(line => !identifyingTag.test(line.trim()))
+    .join('\\n');
+}
 async function apiJson(url, state) {
   for (let attempt = 0; attempt < 6; attempt++) {
     const remaining = state.delay - (Date.now() - state.lastRequest);
@@ -96,8 +117,24 @@ async function collect() {
   const state = { delay: Math.max(650, numberArg('delay-ms', 1000)), lastRequest: 0 };
   await mkdir(DIR, { recursive: true });
   const previous = await exists(GAMES_FILE) ? await readJson(GAMES_FILE) : { games: [] };
-  const games = new Map((previous.games || []).map(game => [String(game.url), game]));
-  const seenPlayers = new Set((previous.scannedPlayers || []).map(name => String(name).toLowerCase()));
+  const alreadyPseudonymized = previous.playerKeyVersion === 1;
+  const previousGames = (previous.games || []).map(game => ({
+    ...game,
+    url: String(game.url || '').startsWith('g_') ? String(game.url) : gameToken(game.url || game.uuid),
+    white: {
+      ...game.white,
+      username: alreadyPseudonymized ? String(game.white?.username || '') : playerToken(game.white?.username),
+    },
+    black: {
+      ...game.black,
+      username: alreadyPseudonymized ? String(game.black?.username || '') : playerToken(game.black?.username),
+    },
+    pgn: sanitizedPgn(game.pgn),
+  }));
+  const games = new Map(previousGames.map(game => [String(game.url), game]));
+  const seenPlayers = new Set((previous.scannedPlayers || []).map(name =>
+    alreadyPseudonymized ? String(name) : playerToken(name)
+  ));
   let seeds = [];
   if (args['seed-file']) {
     const contents = await readFile(resolve(ROOT, String(args['seed-file'])), 'utf8');
@@ -136,7 +173,8 @@ async function collect() {
   for (const username of seeds) {
     if (games.size >= targetGames) break;
     if (maxScanned && scanned >= maxScanned) break;
-    if (seenPlayers.has(username)) continue;
+    const playerKey = playerToken(username);
+    if (seenPlayers.has(playerKey)) continue;
     scanned++;
     try {
       const archives = await apiJson('https://api.chess.com/pub/player/' + encodeURIComponent(username) + '/games/archives', state);
@@ -157,35 +195,37 @@ async function collect() {
           if (pgnPlyCount(game.pgn) < 20) continue;
           const url = game.url || game.uuid;
           if (!url) continue;
-          const key = String(url);
+          const key = gameToken(url);
           if (games.has(key)) continue;
           games.set(key, {
             url: key, endTime: game.end_time, timeClass: game.time_class,
             timeControl: game.time_control || null,
-            white: { username: game.white.username.toLowerCase(), rating: game.white.rating, accuracy: game.accuracies.white },
-            black: { username: game.black.username.toLowerCase(), rating: game.black.rating, accuracy: game.accuracies.black },
-            pgn: game.pgn
+            white: { username: playerToken(game.white.username), rating: game.white.rating, accuracy: game.accuracies.white },
+            black: { username: playerToken(game.black.username), rating: game.black.rating, accuracy: game.accuracies.black },
+            pgn: sanitizedPgn(game.pgn)
           });
           addedByPlayer++;
         }
       }
       // Mark only successful archive reads as scanned. Failed/transient API
       // requests remain eligible for retry on the next resumed collection.
-      seenPlayers.add(username);
+      seenPlayers.add(playerKey);
     } catch (error) {
       process.stderr.write('Skipped ' + username + ': ' + error.message + '\n');
     }
     if (scanned % 10 === 0) {
       process.stdout.write('Players scanned: ' + scanned + '/' + seeds.length + ' · reviewed games: ' + games.size + '\n');
       await writeJson(GAMES_FILE, {
-        schema: 1, source: 'Chess.com Published Data API', accuracyEraStart: '2023-01-01',
-        collectedAt: new Date().toISOString(), games: [...games.values()], scannedPlayers: [...seenPlayers]
+        schema: 2, playerKeyVersion: 1, source: 'Chess.com Published Data API',
+        note: 'Public game-level accuracy labels; player and game URLs are pseudonymized and identifying PGN tags are removed.',
+        accuracyEraStart: '2023-01-01', collectedAt: new Date().toISOString(),
+        games: [...games.values()], scannedPlayers: [...seenPlayers]
       });
     }
   }
   const dataset = {
-    schema: 1, source: 'Chess.com Published Data API',
-    note: 'Only rated standard chess games with public game-level accuracies are included. The API does not expose official per-move CAPS2 scores.',
+    schema: 2, playerKeyVersion: 1, source: 'Chess.com Published Data API',
+    note: 'Only rated standard chess games with published game-level accuracies are included. Player and game URLs are pseudonymized and identifying PGN tags are removed. The API does not expose official per-move CAPS2 scores.',
     accuracyEraStart: '2023-01-01', collectedAt: new Date().toISOString(),
     games: [...games.values()], scannedPlayers: [...seenPlayers]
   };
