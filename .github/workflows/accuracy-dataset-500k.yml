@@ -53,23 +53,23 @@ jobs:
           node-version: 24
 
       - name: Restore the previous cumulative dataset
-        if: \${{ inputs.resume_run_id != '' }}
+        if: ${{ inputs.resume_run_id != '' }}
         uses: actions/download-artifact@v4
         with:
           name: caps2-games-dataset
           path: .calibration
-          run-id: \${{ inputs.resume_run_id }}
-          github-token: \${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ inputs.resume_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - run: npm ci --include=dev
 
       - name: Collect another serial chunk of public reviewed games
         env:
-          TARGET_GAMES: \${{ inputs.target_games }}
-          TARGET_PLAYERS: \${{ inputs.target_players }}
-          MONTHS: \${{ inputs.months }}
-          PER_PLAYER: \${{ inputs.per_player }}
-          MAX_SCANNED: \${{ inputs.max_scanned }}
+          TARGET_GAMES: ${{ inputs.target_games }}
+          TARGET_PLAYERS: ${{ inputs.target_players }}
+          MONTHS: ${{ inputs.months }}
+          PER_PLAYER: ${{ inputs.per_player }}
+          MAX_SCANNED: ${{ inputs.max_scanned }}
         run: >-
           node tools/calibrate-caps2.mjs collect
           --games "$TARGET_GAMES"

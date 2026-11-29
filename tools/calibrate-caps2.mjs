@@ -63,19 +63,19 @@ function pgnPlyCount(pgn) {
 function playerToken(username) {
   const normalized = String(username || '').trim().toLowerCase();
   return 'p_' + createHash('sha256')
-    .update('move-by-move-public-player-v1\\0' + normalized)
+    .update('move-by-move-public-player-v1:' + normalized)
     .digest('hex');
 }
 function gameToken(url) {
   return 'g_' + createHash('sha256')
-    .update('move-by-move-public-game-v1\\0' + String(url || ''))
+    .update('move-by-move-public-game-v1:' + String(url || ''))
     .digest('hex');
 }
 function sanitizedPgn(pgn) {
-  const identifyingTag = /^\\[(?:White|Black|WhiteElo|BlackElo|WhiteUrl|BlackUrl|WhiteCountry|BlackCountry|WhiteTitle|BlackTitle|Link|Annotator)\\s+/i;
-  return String(pgn || '').split(/\\r?\\n/)
+  const identifyingTag = /^\[(?:White|Black|WhiteElo|BlackElo|WhiteUrl|BlackUrl|WhiteCountry|BlackCountry|WhiteTitle|BlackTitle|Link|Annotator)\s+/i;
+  return String(pgn || '').split(/\r?\n/)
     .filter(line => !identifyingTag.test(line.trim()))
-    .join('\\n');
+    .join('\n');
 }
 async function apiJson(url, state) {
   for (let attempt = 0; attempt < 6; attempt++) {
@@ -155,7 +155,7 @@ async function collect() {
         const titled = await apiJson('https://api.chess.com/pub/titled/' + title, state);
         if (Array.isArray(titled?.players)) seeds.push(...titled.players);
       } catch (error) {
-        process.stderr.write('Titled-player seed skipped (' + title + '): ' + error.message + '\\n');
+        process.stderr.write('Titled-player seed skipped (' + title + '): ' + error.message + '\n');
       }
     }
     try {
