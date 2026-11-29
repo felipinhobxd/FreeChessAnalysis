@@ -138,23 +138,53 @@ async function measureFullReview(browser, fixture, logicalProcessors) {
   }
 }
 
+function median(values) {
+  const sorted = values.slice().sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2
+    ? sorted[middle]
+    : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
 test('benchmark full-depth mobile review with one versus two Lite workers', async ({ browser }) => {
   test.setTimeout(1_350_000);
-  const fixture = createDeterministicGame(8);
-  const singleWorker = await measureFullReview(browser, fixture, 4);
-  const dualWorker = await measureFullReview(browser, fixture, 8);
+  const fixture = createDeterministicGame(40);
+  const singleSamples = [];
+  const dualSamples = [];
 
-  expect(singleWorker.enginesUsed).toBe(1);
-  expect(dualWorker.enginesUsed).toBe(2);
-  expect(dualWorker.completedSearches).toBe(singleWorker.completedSearches);
+  // Alternate matched runs, using fresh contexts but the same game and
+  // environment. Three rounds make the median less sensitive to one noisy run.
+  for (let round = 0; round < 3; round++) {
+    const single = await measureFullReview(browser, fixture, 4);
+    const dual = await measureFullReview(browser, fixture, 8);
+    expect(single.enginesUsed).toBe(1);
+    expect(dual.enginesUsed).toBe(2);
+    expect(dual.completedSearches).toBe(single.completedSearches);
+    singleSamples.push(single);
+    dualSamples.push(dual);
+  }
 
+  const singleMedianMs = median(singleSamples.map(sample => sample.elapsedMs));
+  const dualMedianMs = median(dualSamples.map(sample => sample.elapsedMs));
   const report = {
     generatedAt: new Date().toISOString(),
-    environment: { ...ENVIRONMENT, fixturePlies: fixture.plies },
-    singleWorker,
-    dualWorker,
-    speedup: Number((singleWorker.elapsedMs / dualWorker.elapsedMs).toFixed(2)),
-    timeSavedPercent: Number((100 * (1 - dualWorker.elapsedMs / singleWorker.elapsedMs)).toFixed(1)),
+    environment: { ...ENVIRONMENT, fixturePlies: fixture.plies, matchedRounds: 3 },
+    singleWorker: {
+      medianElapsedMs: singleMedianMs,
+      medianSeconds: Number((singleMedianMs / 1000).toFixed(2)),
+      enginesUsed: 1,
+      completedSearches: singleSamples[0].completedSearches,
+      samples: singleSamples,
+    },
+    dualWorker: {
+      medianElapsedMs: dualMedianMs,
+      medianSeconds: Number((dualMedianMs / 1000).toFixed(2)),
+      enginesUsed: 2,
+      completedSearches: dualSamples[0].completedSearches,
+      samples: dualSamples,
+    },
+    speedup: Number((singleMedianMs / dualMedianMs).toFixed(2)),
+    timeSavedPercent: Number((100 * (1 - dualMedianMs / singleMedianMs)).toFixed(1)),
   };
   await mkdir('artifacts', { recursive: true });
   await writeFile(REPORT, JSON.stringify(report, null, 2));
