@@ -1,0 +1,97 @@
+name: CAPS2-oriented accuracy calibration
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: caps2-calibration-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --include=dev
+      - name: Collect reviewed public Chess.com games
+        run: node tools/calibrate-caps2.mjs collect --games 2500 --players 1500 --months 3 --per-player 10 --delay-ms 650
+      - name: Upload public source dataset
+        uses: actions/upload-artifact@v4
+        with:
+          name: caps2-games-dataset
+          path: .calibration/caps2-games.json
+          if-no-files-found: error
+          retention-days: 30
+
+  analyze:
+    needs: collect
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --include=dev
+      - name: Download collected game dataset
+        uses: actions/download-artifact@v4
+        with:
+          name: caps2-games-dataset
+          path: .calibration
+      - name: Analyze this player-stable dataset shard with Stockfish 19 Lite depth 14
+        run: >-
+          node tools/calibrate-caps2.mjs analyze
+          --depth 14
+          --shard-index ${{ matrix.shard }}
+          --shard-count 8
+          --analysis-file .calibration/caps2-analysis-${{ matrix.shard }}.json
+      - name: Upload analyzed shard
+        uses: actions/upload-artifact@v4
+        with:
+          name: caps2-analysis-${{ matrix.shard }}
+          path: .calibration/caps2-analysis-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 30
+
+  fit:
+    needs: analyze
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --include=dev
+      - name: Download all analyzed Stockfish shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: caps2-analysis-*
+          path: .calibration
+          merge-multiple: true
+      - name: Merge position annotations without duplicate games
+        run: node tools/calibrate-caps2.mjs merge --shard-count 8
+      - name: Fit and validate against untouched players
+        run: node tools/calibrate-caps2.mjs fit
+      - name: Upload calibration report and candidate model
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: caps2-calibration-report-${{ github.run_id }}
+          path: |
+            dist/caps2-calibration-report.json
+            dist/caps2-model.js
+            .calibration/caps2-analysis.json
+          if-no-files-found: warn
+          retention-days: 30

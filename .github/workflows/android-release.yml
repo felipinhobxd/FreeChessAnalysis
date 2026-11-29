@@ -80,6 +80,52 @@ jobs:
           fi
           echo "value=$APP_VERSION" >> "$GITHUB_OUTPUT"
 
+      - name: Configure temporary PKCS#12 signing for pull-request validation
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          KEYSTORE_PATH="$RUNNER_TEMP/move-by-move-ci.p12"
+          KEYSTORE_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$KEYSTORE_PASSWORD"
+          keytool -genkeypair -noprompt -storetype PKCS12 \
+            -keystore "$KEYSTORE_PATH" -storepass "$KEYSTORE_PASSWORD" \
+            -keypass "$KEYSTORE_PASSWORD" -alias move-by-move \
+            -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Move by Move CI"
+          chmod 600 "$KEYSTORE_PATH"
+          {
+            echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH"
+            echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "ANDROID_KEY_ALIAS=move-by-move"
+            echo "ANDROID_KEY_PASSWORD=$KEYSTORE_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Configure persistent production signing
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "Missing required GitHub Actions secret: $name" >&2
+              exit 1
+            fi
+          done
+          KEYSTORE_PATH="$RUNNER_TEMP/move-by-move-release.p12"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          keytool -list -storetype PKCS12 -keystore "$KEYSTORE_PATH" \
+            -alias "$ANDROID_KEY_ALIAS" -storepass "$ANDROID_KEYSTORE_PASSWORD" >/dev/null
+          {
+            echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH"
+            echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
+            echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS"
+            echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
       - name: Build release APK
         run: gradle --no-daemon --stacktrace :app:assembleRelease
         working-directory: android
@@ -138,6 +184,6 @@ jobs:
 
             **Installation:** Download the APK below, allow your browser or file manager to install apps from this source, and open Move by Move.
 
-            **Signing note:** This sideload build uses the GitHub runner's temporary debug signing key. Because that key is not persistent between workflow runs, future APKs may not install as in-place updates over this build. Configure a private, persistent release keystore in GitHub Actions secrets before relying on seamless app updates.
+            **Signing:** Production APKs are signed with the persistent Move by Move release keystore. The initial v1.1.1 download used a temporary debug key, so users upgrading from v1.1.1 must uninstall that old build before installing v1.1.2. Future releases can then update in place, provided the private keystore and its password are kept safe.
 
             This is a direct-download APK, not a Google Play release.

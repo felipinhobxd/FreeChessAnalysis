@@ -12,6 +12,26 @@ if (appVersionCode < 1) {
     throw new GradleException('The Android version code must be greater than zero.')
 }
 
+// PR builds can still package and smoke-test with the temporary debug key.
+// Production releases are required by the workflow to provide all four
+// persistent signing values through GitHub Actions secrets.
+def releaseKeystorePath = System.getenv('ANDROID_KEYSTORE_PATH')
+def releaseStorePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
+def releaseKeyAlias = System.getenv('ANDROID_KEY_ALIAS')
+def releaseKeyPassword = System.getenv('ANDROID_KEY_PASSWORD')
+def releaseSigningValues = [
+    releaseKeystorePath, releaseStorePassword, releaseKeyAlias, releaseKeyPassword
+]
+def hasAnyReleaseSigningValue = releaseSigningValues.any { it != null && !it.trim().isEmpty() }
+def hasAllReleaseSigningValues = releaseSigningValues.every { it != null && !it.trim().isEmpty() }
+if (hasAnyReleaseSigningValue && !hasAllReleaseSigningValues) {
+    throw new GradleException('Persistent Android signing is partially configured. Set ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD together.')
+}
+def usePersistentReleaseSigning = hasAllReleaseSigningValues
+if (usePersistentReleaseSigning && !rootProject.file(releaseKeystorePath).isFile()) {
+    throw new GradleException('ANDROID_KEYSTORE_PATH does not point to an existing keystore file.')
+}
+
 android {
     namespace 'com.movebymove.android'
     compileSdk 35
@@ -24,12 +44,22 @@ android {
         versionName appVersion
     }
 
+    signingConfigs {
+        if (usePersistentReleaseSigning) {
+            release {
+                storeFile rootProject.file(releaseKeystorePath)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // Temporary sideload signing for the first public build.
-            // Configure a private, persistent release keystore before future
-            // updates that should install over an existing APK.
-            signingConfig signingConfigs.debug
+            // The production workflow rejects missing secrets on main pushes.
+            // The debug key is only a safe fallback for non-release PR builds.
+            signingConfig usePersistentReleaseSigning ? signingConfigs.release : signingConfigs.debug
             minifyEnabled false
         }
     }

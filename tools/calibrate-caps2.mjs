@@ -13,15 +13,6 @@ import { readJson, writeJson } from './json-stream.mjs';
 const require = createRequire(import.meta.url);
 const ROOT = process.cwd();
 const DIR = resolve(ROOT, '.calibration');
-const GAMES_FILE = resolve(DIR, 'caps2-games.json');
-const ANALYSIS_FILE = resolve(DIR, 'caps2-analysis.json');
-const ENGINE_LABEL = 'Stockfish 19 Lite single-threaded (npm 19.0.1)';
-const REPORT_FILE = resolve(ROOT, 'dist', 'caps2-calibration-report.json');
-const MODEL_FILE = resolve(ROOT, 'dist', 'caps2-model.js');
-const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-const USER_AGENT = 'MoveByMove-CAPS2-Research/1.0 (public game-accuracy calibration)';
-const args = parseArgs(process.argv.slice(3));
-const command = process.argv[2];
 
 function parseArgs(tokens) {
   const out = {};
@@ -35,6 +26,15 @@ function parseArgs(tokens) {
   }
   return out;
 }
+const command = process.argv[2];
+const args = parseArgs(process.argv.slice(3));
+const GAMES_FILE = resolve(ROOT, String(args['games-file'] || '.calibration/caps2-games.json'));
+const ANALYSIS_FILE = resolve(ROOT, String(args['analysis-file'] || '.calibration/caps2-analysis.json'));
+const ENGINE_LABEL = 'Stockfish 19 Lite single-threaded (npm 19.0.1)';
+const REPORT_FILE = resolve(ROOT, 'dist', 'caps2-calibration-report.json');
+const MODEL_FILE = resolve(ROOT, 'dist', 'caps2-model.js');
+const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+const USER_AGENT = 'MoveByMove-CAPS2-Research/1.0 (public game-accuracy calibration)';
 const numberArg = (name, fallback) => Number.isFinite(Number(args[name])) ? Number(args[name]) : fallback;
 const wait = ms => new Promise(resolveWait => setTimeout(resolveWait, ms));
 const exists = async path => { try { await access(path); return true; } catch { return false; } };
@@ -354,13 +354,19 @@ async function analyze() {
   catch { throw new Error('Install local calibration tools first with: npm install'); }
   const depth = Math.max(8, Math.min(30, numberArg('depth', 14)));
   const limit = Math.max(0, numberArg('limit', 0));
+  const shardCount = Math.max(1, Math.floor(numberArg('shard-count', 1)));
+  const shardIndex = Math.floor(numberArg('shard-index', 0));
+  if (shardIndex < 0 || shardIndex >= shardCount) {
+    throw new Error('--shard-index must be between 0 and --shard-count - 1.');
+  }
+  const selectedGames = sample.games.filter((_, index) => index % shardCount === shardIndex);
   const existing = await exists(ANALYSIS_FILE) ? await readJson(ANALYSIS_FILE) : null;
   const results = new Map((existing?.engine === ENGINE_LABEL && existing.depth === depth ? existing.games : []).map(game => [game.url, game]));
   const engine = new UciEngine();
   const identity = await engine.boot();
-  const pending = sample.games.filter(game => !results.has(game.url));
+  const pending = selectedGames.filter(game => !results.has(game.url));
   const work = limit ? pending.slice(0, limit) : pending;
-  console.log('Stockfish: ' + identity + ' · depth ' + depth + ' · remaining games ' + work.length);
+  console.log('Stockfish: ' + identity + ' · depth ' + depth + ' · shard ' + (shardIndex + 1) + '/' + shardCount + ' · remaining games ' + work.length);
   try {
     for (let index = 0; index < work.length; index++) {
       const game = work[index];
@@ -416,6 +422,14 @@ async function analyze() {
       }
     }
   } finally { engine.close(); }
+  // Always materialize an empty shard too, so the merge stage can distinguish
+  // an intentionally empty partition from a failed or missing worker.
+  await writeJson(ANALYSIS_FILE, {
+    schema: 1, source: 'Chess.com Published Data API',
+    engine: ENGINE_LABEL, engineIdentity: identity, depth,
+    analyzedAt: new Date().toISOString(), shard: { index: shardIndex, count: shardCount },
+    games: [...results.values()]
+  });
   console.log('Analysis cache: ' + ANALYSIS_FILE);
   console.log('Cached scores are Stockfish annotations, not Chess.com per-move labels.');
 }
@@ -541,6 +555,35 @@ function fitTrain(train) {
   }
   return best;
 }
+async function merge() {
+  const shardCount = Math.max(1, Math.floor(numberArg('shard-count', 8)));
+  const games = new Map();
+  let metadata = null;
+
+  for (let index = 0; index < shardCount; index++) {
+    const file = resolve(DIR, 'caps2-analysis-' + index + '.json');
+    if (!await exists(file)) throw new Error('Missing calibration shard: ' + file);
+    const shard = await readJson(file);
+    if (shard.engine !== ENGINE_LABEL || !Number.isFinite(shard.depth)) {
+      throw new Error('Incompatible engine/depth metadata in shard ' + index + '.');
+    }
+    if (metadata && (metadata.engine !== shard.engine || metadata.depth !== shard.depth)) {
+      throw new Error('Calibration shards use different engine builds or depths.');
+    }
+    metadata ||= shard;
+    for (const game of shard.games || []) games.set(String(game.url), game);
+  }
+
+  if (!metadata) throw new Error('No calibration shards were found.');
+  await writeJson(ANALYSIS_FILE, {
+    ...metadata,
+    mergedShards: shardCount,
+    mergedAt: new Date().toISOString(),
+    games: [...games.values()]
+  });
+  console.log('Merged ' + shardCount + ' Stockfish shards · ' + games.size + ' unique games.');
+  console.log('Analysis cache: ' + ANALYSIS_FILE);
+}
 async function fit() {
   const dataset = await readJson(ANALYSIS_FILE);
   if (dataset.engine !== ENGINE_LABEL || !dataset.games?.length) throw new Error('No compatible Stockfish analysis cache found. Run analyze first.');
@@ -651,7 +694,8 @@ async function fit() {
 }
 if (command === 'collect') await collect();
 else if (command === 'analyze') await analyze();
+else if (command === 'merge') await merge();
 else if (command === 'fit') await fit();
 else {
-  console.log('Usage:\n  node tools/calibrate-caps2.mjs collect --games 5000 --players 1200\n  node tools/calibrate-caps2.mjs analyze --depth 14\n  node tools/calibrate-caps2.mjs fit');
+  console.log('Usage:\n  node tools/calibrate-caps2.mjs collect --games 2500 --players 1500\n  node tools/calibrate-caps2.mjs analyze --depth 14 --shard-index 0 --shard-count 8 --analysis-file .calibration/caps2-analysis-0.json\n  node tools/calibrate-caps2.mjs merge --shard-count 8\n  node tools/calibrate-caps2.mjs fit');
 }

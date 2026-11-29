@@ -10,3 +10,9 @@ node_modules/
 # Downloaded/generated Android native executables and ABI compatibility markers.
 /android/app/src/main/jniLibs/*/libstockfish.so
 /android/app/src/main/jniLibs/*/libmovebymove_abi_stub.so
+
+# Private Android release-signing material must never enter Git.
+*.jks
+*.keystore
+*.p12
+android-release-secrets/
