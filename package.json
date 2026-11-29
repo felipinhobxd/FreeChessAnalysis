@@ -7,7 +7,7 @@
     "node": "24.x"
   },
   "scripts": {
-    "start": "node serve.mjs",
+    "start": "node tools/build-opening-book.mjs && node serve.mjs",
     "build": "node tools/copy-vendor.mjs && npm run check && npm test",
     "check": "node tools/check-syntax.mjs",
     "calibration:collect": "node tools/calibrate-caps2.mjs collect --games 5000 --players 1200",
