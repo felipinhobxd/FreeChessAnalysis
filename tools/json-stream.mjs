@@ -227,9 +227,15 @@ function* serializeJson(value, depth = 0, arrayValue = false) {
   yield arrayValue ? 'null' : 'null';
 }
 
-async function writeAll(handle, content) {
-  // FileHandle.writeFile waits until the complete chunk has been written.
-  await handle.writeFile(content, { encoding: 'utf8' });
+async function writeAll(handle, content, position) {
+  const bytes = Buffer.from(content, 'utf8');
+  let offset = 0;
+  while (offset < bytes.length) {
+    const result = await handle.write(bytes, offset, bytes.length - offset, position + offset);
+    if (!result.bytesWritten) throw new Error('Could not write the complete JSON checkpoint.');
+    offset += result.bytesWritten;
+  }
+  return position + bytes.length;
 }
 
 /**
@@ -243,15 +249,16 @@ export async function writeJson(path, value) {
   try {
     handle = await open(temporaryPath, 'w');
     let buffer = '';
+    let position = 0;
     for (const chunk of serializeJson(value)) {
       buffer += chunk;
       if (buffer.length >= 64 * 1024) {
-        await writeAll(handle, buffer);
+        position = await writeAll(handle, buffer, position);
         buffer = '';
       }
     }
-    if (buffer) await writeAll(handle, buffer);
-    await writeAll(handle, '\n');
+    if (buffer) position = await writeAll(handle, buffer, position);
+    await writeAll(handle, '\n', position);
     await handle.sync();
     await handle.close();
     handle = null;
