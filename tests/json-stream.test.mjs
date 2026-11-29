@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readJson, writeJson } from '../tools/json-stream.mjs';
@@ -49,11 +49,22 @@ test('streaming JSON handles a large array without a whole-file stringify', asyn
   }
 });
 
+test('streaming JSON handles a string that starts at a read-chunk boundary', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'freechess-json-boundary-'));
+  const file = join(directory, 'boundary.json');
+  try {
+    // The default read stream chunk is 64 KiB; put the opening quote at byte 65,535.
+    await writeFile(file, ' '.repeat(64 * 1024 - 1) + '"boundary value"', 'utf8');
+    assert.equal(await readJson(file), 'boundary value');
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test('streaming JSON reports malformed input', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'freechess-json-invalid-'));
   const file = join(directory, 'invalid.json');
   try {
-    const { writeFile } = await import('node:fs/promises');
     await writeFile(file, '{"games":[1,2,]}', 'utf8');
     await assert.rejects(readJson(file), SyntaxError);
   } finally {
