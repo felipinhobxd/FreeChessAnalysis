@@ -79,3 +79,6 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f tests/community-review.integration.sql
           psql -v ON_ERROR_STOP=1 -f tests/community-game.integration.sql
           psql -v ON_ERROR_STOP=1 -f tests/community-request-rate.integration.sql
+  mobile-review-real-benchmark:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'perf/mobile-review-benchmarks'
+    uses: ./.github/workflows/mobile-review-benchmark.yml
