@@ -9,7 +9,7 @@ class JsonStreamParser {
     this.offset = 0;
   }
 
-  async fill() {
+  async ensureChunk() {
     while (this.offset >= this.chunk.length) {
       const next = await this.iterator.next();
       if (next.done) {
@@ -24,54 +24,66 @@ class JsonStreamParser {
   }
 
   async peek() {
-    return await this.fill() ? this.chunk[this.offset] : null;
-  }
-
-  async take() {
-    const character = await this.peek();
-    if (character !== null) this.offset++;
-    return character;
+    return await this.ensureChunk() ? this.chunk[this.offset] : null;
   }
 
   async skipWhitespace() {
-    while (true) {
-      const character = await this.peek();
-      if (character === null || !/\s/.test(character)) return;
-      await this.take();
+    while (await this.ensureChunk()) {
+      let index = this.offset;
+      while (index < this.chunk.length) {
+        const code = this.chunk.charCodeAt(index);
+        if (code !== 32 && code !== 9 && code !== 10 && code !== 13) break;
+        index++;
+      }
+      this.offset = index;
+      if (index < this.chunk.length) return;
     }
   }
 
   async expect(expected) {
-    const actual = await this.take();
+    const actual = await this.peek();
     if (actual !== expected) {
       throw new SyntaxError('Expected "' + expected + '" while reading JSON, received ' + JSON.stringify(actual) + '.');
     }
+    this.offset++;
   }
 
   async readString() {
     await this.expect('"');
     const parts = ['"'];
     let escaped = false;
-    while (true) {
-      const character = await this.take();
-      if (character === null) throw new SyntaxError('Unterminated JSON string.');
-      parts.push(character);
-      if (escaped) {
-        escaped = false;
-      } else if (character === '\\') {
-        escaped = true;
-      } else if (character === '"') {
-        return JSON.parse(parts.join(''));
+    let segmentStart = this.offset;
+
+    while (await this.ensureChunk()) {
+      let index = this.offset;
+      while (index < this.chunk.length) {
+        const code = this.chunk.charCodeAt(index);
+        if (escaped) {
+          escaped = false;
+        } else if (code === 92) {
+          escaped = true;
+        } else if (code === 34) {
+          parts.push(this.chunk.slice(segmentStart, index + 1));
+          this.offset = index + 1;
+          return JSON.parse(parts.join(''));
+        }
+        index++;
       }
+      parts.push(this.chunk.slice(segmentStart));
+      this.offset = this.chunk.length;
+      segmentStart = 0;
     }
+    throw new SyntaxError('Unterminated JSON string.');
   }
 
   async readPrimitive() {
     const parts = [];
-    while (true) {
-      const character = await this.peek();
-      if (character === null || /[\s,\]}]/.test(character)) break;
-      parts.push(await this.take());
+    while (await this.ensureChunk()) {
+      let index = this.offset;
+      while (index < this.chunk.length && !/[\s,\]}]/.test(this.chunk[index])) index++;
+      if (index > this.offset) parts.push(this.chunk.slice(this.offset, index));
+      this.offset = index;
+      if (index < this.chunk.length) break;
     }
     if (!parts.length) throw new SyntaxError('Expected a JSON value.');
     return JSON.parse(parts.join(''));
@@ -83,11 +95,11 @@ class JsonStreamParser {
     if (character === '"') return this.readString();
 
     if (character === '{') {
-      await this.take();
+      this.offset++;
       const result = {};
       await this.skipWhitespace();
       if (await this.peek() === '}') {
-        await this.take();
+        this.offset++;
         return result;
       }
       while (true) {
@@ -98,26 +110,34 @@ class JsonStreamParser {
         await this.expect(':');
         result[key] = await this.readValue();
         await this.skipWhitespace();
-        const separator = await this.take();
-        if (separator === '}') return result;
+        const separator = await this.peek();
+        if (separator === '}') {
+          this.offset++;
+          return result;
+        }
         if (separator !== ',') throw new SyntaxError('Expected "," or "}" in JSON object.');
+        this.offset++;
       }
     }
 
     if (character === '[') {
-      await this.take();
+      this.offset++;
       const result = [];
       await this.skipWhitespace();
       if (await this.peek() === ']') {
-        await this.take();
+        this.offset++;
         return result;
       }
       while (true) {
         result.push(await this.readValue());
         await this.skipWhitespace();
-        const separator = await this.take();
-        if (separator === ']') return result;
+        const separator = await this.peek();
+        if (separator === ']') {
+          this.offset++;
+          return result;
+        }
         if (separator !== ',') throw new SyntaxError('Expected "," or "]" in JSON array.');
+        this.offset++;
       }
     }
 
