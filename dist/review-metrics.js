@@ -3,20 +3,28 @@ import {performanceModel as rapid} from './performance-model.js';
 import {performanceModel as blitz} from './blitz-model.js';
 import { calibrationModel } from './caps2-model.js';
 import { chessComGameRating, ratingEvidence, recordedRating, sourcePool } from './game-rating.js';
-const ACCURACY_STORAGE_KEY = 'move-by-move/caps2-model';
+// Versioned key prevents an older provisional calibration saved by a browser
+// from overriding a newer, independently validated model shipped by the app.
+const ACCURACY_STORAGE_KEY = 'move-by-move/caps2-model-v2';
 const DEFAULT_ACCURACY_MODEL = calibrationModel;
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const mean = values => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+let cachedAccuracyModel = null;
 
 export function getAccuracyModel() {
+  if (cachedAccuracyModel) return cachedAccuracyModel;
   try {
     const saved = JSON.parse(localStorage.getItem(ACCURACY_STORAGE_KEY));
-    if (saved?.version === 1 && Number.isFinite(saved.decay) &&
-        Number.isFinite(saved.winK) && ['mean','harmonic','blend80'].includes(saved.aggregation)) {
-      return { ...DEFAULT_ACCURACY_MODEL, ...saved };
+    if (saved?.version === 1 && saved.status === 'calibrated' &&
+        Number.isFinite(saved.decay) && saved.decay >= 0.005 && saved.decay <= 0.3 &&
+        Number.isFinite(saved.winK) && saved.winK >= 0.0005 && saved.winK <= 0.01 &&
+        ['mean','harmonic','blend80'].includes(saved.aggregation)) {
+      cachedAccuracyModel = { ...DEFAULT_ACCURACY_MODEL, ...saved };
+      return cachedAccuracyModel;
     }
   } catch { /* Local calibration is optional. */ }
-  return DEFAULT_ACCURACY_MODEL;
+  cachedAccuracyModel = DEFAULT_ACCURACY_MODEL;
+  return cachedAccuracyModel;
 }
 
 export function installAccuracyModel(model) {
@@ -37,6 +45,7 @@ export function installAccuracyModel(model) {
     heldOutMae: Number.isFinite(model.heldOutMae) ? model.heldOutMae : null,
     engine: model.engine || 'Stockfish 19'
   };
+  cachedAccuracyModel = normalized;
   try { localStorage.setItem(ACCURACY_STORAGE_KEY, JSON.stringify(normalized)); } catch {}
   return normalized;
 }

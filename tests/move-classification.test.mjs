@@ -12,8 +12,10 @@ test('classification thresholds have explicit boundaries and stable categories',
   for (const [loss, expected] of cases) {
     assert.equal(classifyByLoss({ loss }), expected, 'loss='+loss);
   }
-  assert.equal(classifyByLoss({ loss: 50, exactBest: true }), 'best');
-  assert.equal(classifyByLoss({ loss: 30, accepted: true }), 'excellent');
+  assert.equal(classifyByLoss({ loss: 0.5, exactBest: true }), 'best');
+  assert.equal(classifyByLoss({ loss: 1.5, exactBest: true }), 'excellent');
+  assert.equal(classifyByLoss({ loss: 30, exactBest: true }), 'blunder');
+  assert.equal(classifyByLoss({ loss: 30, accepted: true }), 'blunder');
   assert.deepEqual(LOSS_THRESHOLDS, { accepted: 1, excellent: 2, good: 5, inaccuracy: 10, mistake: 20 });
 });
 

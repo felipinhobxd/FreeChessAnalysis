@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
-import { missedOpportunity, shortMateAfter, aspectEvidence, aspectGrade } from '../dist/review-evidence.js';
+import { missedOpportunity, goodPieceSacrifice, shortMateAfter, aspectEvidence, aspectGrade } from '../dist/review-evidence.js';
 import { aggregateGameAccuracy, estimatePerformance, moveAccuracyBetween, phaseForPosition, gameTimeClass } from '../dist/review-metrics.js';
 import { decisionProfile, predictBand, sideDecisions } from '../dist/decision-profile.js';
 import { performanceModel } from '../dist/performance-model.js';
@@ -269,11 +269,19 @@ test('review classification preserves precedence and compares only same-depth Mu
   assert.equal(classifyReviewMove({ ...base, chanceLost: true, opening: true }), 'chance-lost');
   assert.equal(classifyReviewMove({ ...base, opening: true }), 'theory');
   assert.equal(classifyReviewMove({
-    ...base, actual: 'd2d4', accepted: true, commitment: true, alternatives: equalLines,
+    ...base, actual: 'd2d4', accepted: true, sacrifice: true, alternatives: equalLines,
   }), 'brilliant');
   assert.equal(classifyReviewMove({
     ...base, actual: 'd2d4', accepted: true, alternatives: equalLines,
   }), 'great');
+  assert.notEqual(classifyReviewMove({
+    ...base, actual: 'd2d4', accepted: true, sacrifice: true,
+    before: cp(700), after: cp(700), alternatives: equalLines,
+  }), 'brilliant');
+  assert.notEqual(classifyReviewMove({
+    ...base, actual: 'd2d4', accepted: true, sacrifice: true,
+    before: cp(0), after: cp(-500), alternatives: equalLines,
+  }), 'brilliant');
   assert.equal(classifyReviewMove({
     ...base, actual: 'd2d4', accepted: false,
     alternatives: [cp(120, 16), cp(-120, 14)],
@@ -331,4 +339,32 @@ test('performance feature extraction skips the first two plies and keeps each si
   ];
   assert.deepEqual(sideDecisions(path, 'w').map(item => item.san), ['Nf3', 'Bb5']);
   assert.deepEqual(sideDecisions(path, 'b').map(item => item.san), ['Nc6']);
+});
+
+
+test('brilliant evidence requires the offered piece to be captured in the opponent PV', () => {
+  const fen = '7k/8/4p3/8/8/2N5/8/K7 w - - 0 1';
+  const board = new Chess(fen);
+  const move = board.move('Nd5');
+  const node = {
+    move,
+    fen: move.after,
+    coach: { after: { pv: ['e6d5'] } },
+  };
+  assert.equal(goodPieceSacrifice(Chess, node), true);
+
+  const declined = { ...node, coach: { after: { pv: ['h8g7'] } } };
+  assert.equal(goodPieceSacrifice(Chess, declined), false);
+
+  const pawnFen = '7k/8/8/4P3/8/8/8/K7 w - - 0 1';
+  const pawnBoard = new Chess(pawnFen);
+  const pawnMove = pawnBoard.move('e6');
+  const pawnNode = { move: pawnMove, fen: pawnMove.after, coach: { after: { pv: [] } } };
+  assert.equal(goodPieceSacrifice(Chess, pawnNode), false);
+});
+
+test('review win probabilities use the currently selected accuracy calibration slope', async () => {
+  const { winPercent } = await import('../dist/review-classification.js');
+  const score = cp(120);
+  assert.ok(winPercent(score, 0.001) < winPercent(score, 0.005));
 });
