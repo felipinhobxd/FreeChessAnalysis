@@ -6,7 +6,7 @@
  */
 import { createRequire } from 'node:module';
 import { mkdir, readFile, writeFile, access } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { readJson, writeJson } from './json-stream.mjs';
 
