@@ -29,13 +29,26 @@ const fixtures = [
   { id: 'missed-discovered-attack-on-queen', positive: true, fen: 'q6k/8/8/8/N7/8/8/R3K3 w - - 0 1', played: 'Kf2', before: cp(550,['a4c5','h8g8','a1a8'],14), after: cp(-400,[],14), expected: 'attack' },
   { id: 'missed-absolute-pin', positive: true, fen: 'k7/n7/8/8/N7/8/8/R3K3 w - - 0 1', played: 'Kd2', before: cp(550,['a4c5','a8b8','a1a7'],14), after: cp(-400,[],14), expected: 'attack' },
   { id: 'missed-skewer', positive: true, fen: 'r6k/q7/8/8/N7/8/8/R3K3 w - - 0 1', played: 'Kd2', before: cp(550,['a4c5','h8g8','a1a7'],14), after: cp(-400,[],14), expected: 'attack' },
+  { id: 'remove-sole-defender', positive: true, fen: '3q3k/p1b5/8/1N6/8/8/7P/3R2K1 w - - 0 1', played: 'h3', before: cp(550,['b5c7','a7a6','d1d8'],14), after: cp(-400,[],14), expected: 'attack', expectedMotif: 'remove-defender' },
+  { id: 'tactic-emerges-later-in-pv', positive: true, fen: 'k1r5/p7/8/3N4/8/8/8/4K3 w - - 0 1', played: 'Kd2', before: cp(550,['e1f2','a7a6','d5b6'],14), after: cp(-400,[],14), expected: 'attack', expectedMotif: 'fork' },
+  { id: 'pre-existing-pin-is-not-new', positive: false, fen: 'k7/n6p/8/8/8/8/7P/R3K3 w - - 0 1', played: 'Kd2', before: cp(550,['h2h3','h7h6'],14), after: cp(-400,[],14) },
 ];
 
 const results = fixtures.map(fixture => {
   const node = makeNode(fixture.fen, fixture.played, fixture.before, fixture.after, fixture.alternatives || []);
   const detected = missedOpportunity(Chess, node.parent, node);
-  const pass = fixture.positive ? detected?.kind === fixture.expected : detected === null;
-  return { id: fixture.id, positive: fixture.positive, expected: fixture.expected || 'none', detected: detected?.kind || 'none', pass };
+  const pass = fixture.positive
+    ? detected?.kind === fixture.expected && (!fixture.expectedMotif || detected?.motif === fixture.expectedMotif)
+    : detected === null;
+  return {
+    id: fixture.id,
+    positive: fixture.positive,
+    expected: fixture.expected || 'none',
+    expectedMotif: fixture.expectedMotif || null,
+    detected: detected?.kind || 'none',
+    detectedMotif: detected?.motif || null,
+    pass,
+  };
 });
 const tp = results.filter(r => r.positive && r.pass).length;
 const fp = results.filter(r => !r.positive && !r.pass).length;
