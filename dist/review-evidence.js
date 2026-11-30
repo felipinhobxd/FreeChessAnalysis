@@ -377,6 +377,78 @@ function deflectedDefenderInLine(Chess, moves, side) {
 }
 
 
+
+// Attraction is only reported when our forcing move either checks the king
+// or newly attacks the target, the opponent moves that same valuable piece
+// onto a newly attacked square, and the next legal move captures it there.
+function attractedPieceCapturedInLine(Chess, moves, side) {
+  const enemy = side === 'w' ? 'b' : 'w';
+  const eligible = new Set(['n', 'b', 'r', 'q']);
+
+  for (let index = 0; index + 2 < moves.length; index += 1) {
+    const lure = moves[index];
+    const reply = moves[index + 1];
+    const capture = moves[index + 2];
+    if (lure?.color !== side || !lure.before || !lure.after ||
+        reply?.color !== enemy || !reply.from || !reply.to || reply.from === reply.to ||
+        capture?.color !== side || !capture.before || !capture.captured) continue;
+
+    let before;
+    let afterLure;
+    let afterReply;
+    try {
+      before = new Chess(lure.before);
+      afterLure = new Chess(lure.after);
+      afterReply = new Chess(capture.before);
+    } catch {
+      continue;
+    }
+
+    const target = before.get(reply.from);
+    const targetAfterLure = afterLure.get(reply.from);
+    if (!target || target.color !== enemy || !eligible.has(target.type) ||
+        target.type !== reply.piece ||
+        targetAfterLure?.color !== enemy || targetAfterLure.type !== target.type) continue;
+    if (afterLure.get(reply.to)) continue;
+
+    const previousDestinationAttackers = new Set(before.attackers(reply.to, side));
+    const newlyAttackedDestination = afterLure.attackers(reply.to, side)
+      .some(square => !previousDestinationAttackers.has(square));
+    if (!newlyAttackedDestination) continue;
+
+    const previousTargetAttackers = new Set(before.attackers(reply.from, side));
+    const newlyAttackedTarget = afterLure.attackers(reply.from, side)
+      .some(square => !previousTargetAttackers.has(square));
+    const forcingLure = lure.san?.endsWith('+') || lure.san?.endsWith('#') || newlyAttackedTarget;
+    if (!forcingLure) continue;
+
+    const attractedPiece = afterReply.get(reply.to);
+    if (!attractedPiece || attractedPiece.color !== enemy || attractedPiece.type !== target.type) continue;
+    if (afterReply.turn() !== side || capture.to !== reply.to || capture.captured !== target.type) continue;
+
+    let verifiedCapture;
+    try {
+      verifiedCapture = afterReply.move({
+        from: capture.from,
+        to: capture.to,
+        ...(capture.promotion ? { promotion: capture.promotion } : {}),
+      });
+    } catch {
+      verifiedCapture = null;
+    }
+    if (!verifiedCapture || verifiedCapture.captured !== target.type) continue;
+
+    return {
+      target: { square: reply.to, piece: target.type },
+      from: reply.from,
+      lureSan: lure.san,
+      replySan: reply.san,
+      linePly: index + 1,
+    };
+  }
+  return null;
+}
+
 // A trapped-piece motif requires board proof, not only a PV capture:
 // after our move the attacked enemy piece has legal moves, but every legal
 // escape can be captured immediately by a legal reply. The PV must then leave
@@ -540,6 +612,21 @@ export function missedOpportunity(Chess, before, node) {
           ') da ' + TACTICAL_PIECE_NAMES[deflection.target.piece] + ' em ' +
           deflection.target.square + '. Após o defensor se afastar para ' + deflection.replyTo +
           ', a sequência capturava a peça.'
+      };
+    }
+
+    const attraction = attractedPieceCapturedInLine(Chess, candidate.moves, side);
+    if (attraction) {
+      return {
+        ...base,
+        kind: 'attack',
+        motif: 'attraction',
+        targets: [attraction.target],
+        linePly: attraction.linePly,
+        reason: attraction.lureSan + ' atraía o ' +
+          TACTICAL_PIECE_NAMES[attraction.target.piece] + ' de ' + attraction.from +
+          ' para ' + attraction.target.square + '. Após ' + attraction.replySan +
+          ', a peça foi capturada na casa recém-atacada.'
       };
     }
 
