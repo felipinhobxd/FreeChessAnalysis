@@ -18,7 +18,7 @@ Install the local research dependency once:
 npm install
 ~~~
 
-The calibration runner uses the same Stockfish.js 19.0.1 Lite single-threaded build and 24 MB hash setting as the application's default engine profile. The analysis command starts a bounded pool of independent Stockfish child processes. By default, it uses one worker fewer than the CPUs available to Node.js (five workers on a six-core/six-thread Ryzen 5 3500); each process runs one single-threaded engine, so the engine build and per-position depth remain unchanged. Override the pool size with `--workers 1`, `--workers 4`, `--workers 5`, or `--workers 6`. The worker pool dynamically assigns games and writes each completed game to a resumable NDJSON journal before updating the final atomic analysis cache. A fatal worker failure stops new assignments while preserving completed games. For the large public-data collection, see [ACCURACY-DATASET-500K.md](./ACCURACY-DATASET-500K.md).
+The calibration runner uses the same Stockfish.js 19.0.1 Lite single-threaded build and 24 MB hash setting as the application's default engine profile. The analysis command starts a bounded pool of independent Stockfish child processes. By default, it uses one worker fewer than the CPUs available to Node.js (five workers on a six-core/six-thread Ryzen 5 3500). For maximum throughput on that CPU, explicitly set `--workers 6`; each child runs one single-threaded engine. This saturates all six CPU cores and may make Windows less responsive while the run is active. The engine build, 24 MB Hash setting and per-position depth remain unchanged. The worker pool dynamically assigns games and writes each completed game to a resumable NDJSON journal before updating the final atomic analysis cache. A fatal worker failure stops new assignments while preserving completed games. For the large public-data collection, see [ACCURACY-DATASET-500K.md](./ACCURACY-DATASET-500K.md).
 
 Collect a broad sample. The default command aims for 5,000 reviewed games and samples public player accounts across multiple Chess.com country directories and leaderboards:
 
@@ -65,7 +65,7 @@ Fit and validate the research model into the separate `.calibration` directory:
 npm run calibration:fit:sample
 ~~~
 
-This writes `.calibration/caps2-stratified-report.json` and `.calibration/caps2-stratified-model.js`. It does not replace `dist/caps2-model.js`. Review the weighted, player-disjoint holdout metrics before deciding whether a larger sample is worth the engine time. The sample defaults to 2,000 games; regenerate it with a new `--seed` to reproduce or compare another draw. Do not use `--limit` as a sampling method: it takes the first pending records and is not stratified.
+This writes `.calibration/caps2-stratified-report.json` and `.calibration/caps2-stratified-model.js`. It does not replace `dist/caps2-model.js`. Review the weighted, player-disjoint holdout metrics before deciding whether a larger sample is worth the engine time. The legacy sample defaults to 2,000 games. For the dedicated 10,000-game experiment, use the `calibration:sample:10k`, `calibration:analyze:10k`, and `calibration:fit:10k` scripts below. Its player-level partitions are 60% train, 20% validation, and 20% untouched final test. Do not use `--limit` as a sampling method: it takes the first pending records and is not stratified.
 
 The analysis is cached after every ten games, so the command can be restarted. A sample fingerprint prevents a cache from a different sample being silently reused. Scores are normalized to White's point of view before the mover's expected-score loss is computed, including checkmate scores. Increase depth only when you intend to recalibrate the production app at that same depth.
 
@@ -78,6 +78,22 @@ npm run calibration:fit
 ~~~
 
 The tool writes the report to dist/caps2-calibration-report.json. If the independent holdout does not improve enough, the existing provisional model stays active. Review the report before committing the updated dist/caps2-model.js and dist/caps2-calibration-report.json.
+
+### Dedicated 10,000-game experiment
+
+The 10k path writes separate files and does not overwrite the previous 2k sample, analysis, report, or model. It reads the existing 500k cumulative source as a stream and leaves that source unchanged.
+
+~~~powershell
+npm run calibration:sample:10k
+npm run calibration:analyze:10k -- --workers 6
+npm run calibration:fit:10k
+~~~
+
+The sampler assigns each player deterministically to exactly one of three partitions (60/20/20). A game is kept only if both players belong to the same partition; cross-partition games are excluded. It then samples across time class, partition, rating band, game length and result, retaining inverse-probability weights. Expected sample counts are approximately 6,000 train, 2,000 validation and 2,000 final-test games, subject to available eligible data and integer stratum quotas.
+
+The fitter optimizes parameters on training games, uses validation metrics to choose among optimizer starts, and evaluates the selected model exactly once on the untouched player-disjoint final test. The wider search grid covers winK 0.00100-0.00700 and decay 0.020-0.200; boundary warnings are recorded if the selected value reaches a grid edge. The final-test split is not used for parameter selection.
+
+For a six-core/six-thread Ryzen 5 3500, `--workers 6` runs six independent single-threaded Stockfish processes and is the maximum supported worker count. It will keep all CPU cores busy; close heavy applications and expect the PC to be less responsive during analysis. The RX 570 is not used by this Stockfish CPU analysis.
 
 ## Data and interpretation limits
 

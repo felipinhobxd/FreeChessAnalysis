@@ -12,10 +12,13 @@
     "check": "node tools/check-syntax.mjs",
     "calibration:collect": "node tools/calibrate-caps2.mjs collect --games 5000 --players 1200",
     "calibration:sample": "node tools/select-caps2-sample.mjs --games 2000",
+    "calibration:sample:10k": "node tools/select-caps2-sample.mjs --games 10000 --seed caps2-10k-v1 --output .calibration/caps2-10k-stratified-sample.json",
     "calibration:analyze": "node tools/calibrate-caps2.mjs analyze --depth 14",
     "calibration:analyze:sample": "node tools/calibrate-caps2.mjs analyze --depth 14 --games-file .calibration/caps2-stratified-sample.json --analysis-file .calibration/caps2-stratified-analysis.json",
+    "calibration:analyze:10k": "node tools/calibrate-caps2.mjs analyze --depth 14 --games-file .calibration/caps2-10k-stratified-sample.json --analysis-file .calibration/caps2-10k-stratified-analysis.json",
     "calibration:fit": "node tools/calibrate-caps2.mjs fit",
     "calibration:fit:sample": "node tools/calibrate-caps2.mjs fit --analysis-file .calibration/caps2-stratified-analysis.json --report-file .calibration/caps2-stratified-report.json --model-file .calibration/caps2-stratified-model.js",
+    "calibration:fit:10k": "node tools/calibrate-caps2.mjs fit --analysis-file .calibration/caps2-10k-stratified-analysis.json --report-file .calibration/caps2-10k-stratified-report.json --model-file .calibration/caps2-10k-stratified-model.js",
     "test": "node tools/build-opening-book.mjs && node --test",
     "test:e2e": "playwright test"
   },

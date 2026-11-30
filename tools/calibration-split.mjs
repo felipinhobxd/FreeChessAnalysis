@@ -1,6 +1,19 @@
 import { createHash } from 'node:crypto';
 
-/** Keep this split identical across sample selection and calibration fitting. */
+/**
+ * Stable three-way, player-disjoint research partition.
+ * The assignment is deterministic and case-insensitive.
+ */
+export function playerPartition(username) {
+  const normalized = String(username ?? '').trim().toLowerCase();
+  if (!normalized) return null;
+  const fraction = createHash('sha256').update(normalized).digest().readUInt32BE(0) / 0x100000000;
+  if (fraction < 0.60) return 'train';
+  if (fraction < 0.80) return 'validation';
+  return 'test';
+}
+
+/** Legacy 70/30 split retained for older research artifacts. */
 export function playerSplit(username) {
   const hash = createHash('sha256').update(String(username).toLowerCase()).digest();
   return hash[0] % 10 <= 6 ? 'train' : 'test';

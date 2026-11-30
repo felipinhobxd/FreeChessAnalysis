@@ -8,7 +8,7 @@ import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { streamJsonArray } from './stream-json-array.mjs';
 import {
-  allocateProportional, allocateWeighted, gameLengthBand, playerSplit,
+  allocateProportional, allocateWeighted, gameLengthBand, playerPartition,
   pgnPlyCount, ratingBand, resultFromPgn,
 } from './calibration-split.mjs';
 
@@ -17,7 +17,8 @@ const input = resolve(process.cwd(), String(args.input || '.calibration/caps2-ga
 const output = resolve(process.cwd(), String(args.output || '.calibration/caps2-stratified-sample.json'));
 const targetGames = Math.max(1, Math.min(20000, Math.floor(Number(args.games) || 2000)));
 const seed = String(args.seed || 'caps2-stratified-v1');
-const splitWeights = { train: 0.70, test: 0.30 };
+const splitWeights = { train: 0.60, validation: 0.20, test: 0.20 };
+const partitions = Object.keys(splitWeights);
 const timeClasses = ['bullet', 'blitz', 'rapid'];
 
 function parseArgs(tokens) {
@@ -40,8 +41,8 @@ function describe(game) {
   if (!white?.username || !black?.username ||
       !Number.isFinite(white.rating) || !Number.isFinite(black.rating) ||
       !Number.isFinite(white.accuracy) || !Number.isFinite(black.accuracy)) return null;
-  const whiteSplit = playerSplit(white.username);
-  const blackSplit = playerSplit(black.username);
+  const whiteSplit = playerPartition(white.username);
+  const blackSplit = playerPartition(black.username);
   if (whiteSplit !== blackSplit) return null;
   const plies = pgnPlyCount(game.pgn);
   if (plies < 20) return null;
@@ -78,7 +79,7 @@ async function main() {
       invalidExcluded++;
       continue;
     }
-    if (playerSplit(game.white.username) !== playerSplit(game.black.username)) {
+    if (playerPartition(game.white.username) !== playerPartition(game.black.username)) {
       crossSplitExcluded++;
       continue;
     }
@@ -107,12 +108,12 @@ async function main() {
   }
 
   for (const speed of timeClasses) {
-    const splitCounts = ['train', 'test'].map(split => ({
+    const splitCounts = partitions.map(split => ({
       key: split,
       count: populationByClassSplit.get(speed + '|' + split) || 0,
     }));
     const splitQuota = allocateWeighted(splitCounts, classQuota.get(speed) || 0, splitWeights);
-    for (const split of ['train', 'test']) {
+    for (const split of partitions) {
       const group = speed + '|' + split;
       const entries = [...bucketCounts.entries()]
         .filter(([key]) => key.startsWith(group + '|'))
@@ -156,7 +157,7 @@ async function main() {
 
   const selected = [];
   const selectedByClass = Object.fromEntries(timeClasses.map(speed => [speed, 0]));
-  const selectedBySplit = { train: 0, test: 0 };
+  const selectedBySplit = Object.fromEntries(partitions.map(split => [split, 0]));
   const quotaSummary = [];
   for (const [key, count] of [...bucketCounts.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     const quota = quotaByBucket.get(key) || 0;
@@ -192,8 +193,8 @@ async function main() {
     excludedCrossSplitGames: crossSplitExcluded,
     excludedInvalidOrShortGames: invalidExcluded,
     scannedGames: scanned,
-    trainTestPolicy: 'same player-hash split only; target 70% train / 30% holdout; cross-split games excluded',
-    strata: ['timeClass', 'playerSplit', 'averagePlayerRatingBand', 'gameLength', 'result'],
+    trainValidationTestPolicy: 'same deterministic player partition only; target 60% train / 20% validation / 20% final test; cross-partition games excluded',
+    strata: ['timeClass', 'playerPartition', 'averagePlayerRatingBand', 'gameLength', 'result'],
     inverseProbabilityWeights: 'sampleWeight = eligible games in stratum / selected games in stratum',
     sourceClassCounts: Object.fromEntries(classCounts),
     selectedClassCounts: selectedByClass,

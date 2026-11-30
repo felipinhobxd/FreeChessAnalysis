@@ -14,7 +14,7 @@ import { dirname, resolve } from 'node:path';
 import { resolveWorkerCount, runWorkerPool } from './calibration-workers.mjs';
 import { createHash } from 'node:crypto';
 import { readJson, writeJson } from './json-stream.mjs';
-import { playerSplit, ratingBand, gameLengthBand } from './calibration-split.mjs';
+import { playerPartition, ratingBand, gameLengthBand } from './calibration-split.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = process.cwd();
@@ -690,20 +690,28 @@ function aggregate(values, mode) {
   return mode === 'harmonic' ? harmonic : average * 0.8 + harmonic * 0.2;
 }
 function prepareSplits(games) {
-  const train = [], test = [];
-  const trainPlayers = new Set(), testPlayers = new Set();
-  let crossSplitGames = 0;
+  const train = [], validation = [], test = [];
+  const trainPlayers = new Set(), validationPlayers = new Set(), testPlayers = new Set();
+  let crossPartitionGames = 0;
   for (const game of games) {
     if (!game.white?.username || !game.black?.username) continue;
-    const whiteSplit = playerSplit(game.white.username), blackSplit = playerSplit(game.black.username);
-    if (whiteSplit !== blackSplit) { crossSplitGames++; continue; }
-    const target = whiteSplit === 'train' ? train : test;
+    const whitePartition = playerPartition(game.white.username);
+    const blackPartition = playerPartition(game.black.username);
+    if (!whitePartition || whitePartition !== blackPartition) {
+      crossPartitionGames++;
+      continue;
+    }
+    const target = whitePartition === 'train' ? train
+      : whitePartition === 'validation' ? validation : test;
+    const players = whitePartition === 'train' ? trainPlayers
+      : whitePartition === 'validation' ? validationPlayers : testPlayers;
     target.push(game);
-    const players = whiteSplit === 'train' ? trainPlayers : testPlayers;
     players.add(game.white.username.toLowerCase());
     players.add(game.black.username.toLowerCase());
   }
-  return { train, test, trainPlayers, testPlayers, crossSplitGames };
+  return {
+    train, validation, test, trainPlayers, validationPlayers, testPlayers, crossPartitionGames
+  };
 }
 function sideAccuracy(game, side, params) {
   const player = game[side];
@@ -795,11 +803,22 @@ function metrics(games, params) {
   return result;
 }
 const PARAM_GRIDS = {
-  winK: Array.from({ length: 8 }, (_, i) => Number((0.0015 + i * 0.0005).toFixed(5))),
-  decay: Array.from({ length: 15 }, (_, i) => Number((0.03 + i * 0.005).toFixed(3))),
-  offset: [-4, -2, 0, 2, 4]
+  winK: Array.from({ length: 25 }, (_, i) => Number((0.001 + i * 0.00025).toFixed(5))),
+  decay: Array.from({ length: 37 }, (_, i) => Number((0.02 + i * 0.005).toFixed(3))),
+  offset: [-8, -6, -4, -2, 0, 2, 4, 6, 8]
 };
-function fitTrain(train) {
+function optimizerBoundaryWarnings(params) {
+  return Object.entries(PARAM_GRIDS).flatMap(([field, values]) => {
+    const value = params[field];
+    if (value === values[0]) return [{ field, value, boundary: 'minimum', gridMin: values[0], gridMax: values.at(-1) }];
+    if (value === values.at(-1)) return [{ field, value, boundary: 'maximum', gridMin: values[0], gridMax: values.at(-1) }];
+    return [];
+  });
+}
+function fitTrain(train, validation) {
+  if (!train.length || !validation.length) {
+    throw new Error('Training and validation partitions must both contain games.');
+  }
   const starts = [];
   for (const aggregation of ['mean', 'blend80', 'harmonic']) for (const forcedPolicy of ['include', 'exclude']) {
     starts.push({ winK: 0.00368208, decay: 0.055, offset: 0, floor: 0, aggregation, forcedPolicy });
@@ -813,12 +832,24 @@ function fitTrain(train) {
       for (const field of ['winK', 'decay', 'offset']) for (const value of PARAM_GRIDS[field]) {
         const trial = { ...current, [field]: value };
         const score = metrics(train, trial).mae;
-        if (score < currentMae - 1e-7) { current = trial; currentMae = score; improved = true; }
+        if (score < currentMae - 1e-7) {
+          current = trial;
+          currentMae = score;
+          improved = true;
+        }
       }
       if (!improved) break;
     }
-    if (!best || currentMae < best.mae) best = { params: current, mae: currentMae };
-    process.stdout.write('Fitted candidate ' + (candidateIndex + 1) + '/' + starts.length + ' · training MAE ' + currentMae.toFixed(3) + '\n');
+    const validationMae = metrics(validation, current).mae;
+    if (!best || validationMae < best.validationMae - 1e-7 ||
+        (Math.abs(validationMae - best.validationMae) <= 1e-7 && currentMae < best.trainMae)) {
+      best = { params: current, trainMae: currentMae, validationMae };
+    }
+    process.stdout.write(
+      'Fitted candidate ' + (candidateIndex + 1) + '/' + starts.length +
+      ' · training MAE ' + currentMae.toFixed(3) +
+      ' · validation MAE ' + validationMae.toFixed(3) + '\n'
+    );
   }
   return best;
 }
@@ -827,110 +858,199 @@ async function fit() {
   const reportFile = resolve(ROOT, String(args['report-file'] || REPORT_FILE));
   const modelFile = resolve(ROOT, String(args['model-file'] || MODEL_FILE));
   const dataset = await readJson(analysisFile);
-  if (dataset.engine !== ENGINE_LABEL || !dataset.games?.length) throw new Error('No compatible Stockfish analysis cache found. Run analyze first.');
+  if (dataset.engine !== ENGINE_LABEL || !dataset.games?.length) {
+    throw new Error('No compatible Stockfish analysis cache found. Run analyze first.');
+  }
   const splits = prepareSplits(dataset.games);
-  const baseline = { winK: 0.00368208, decay: 0.055, offset: 0, floor: 0, aggregation: 'mean', forcedPolicy: 'include' };
-  if (!splits.train.length || !splits.test.length) throw new Error('The player-disjoint split is empty. Collect more unique public accounts and games.');
-  const baselineTrain = metrics(splits.train, baseline), baselineTest = metrics(splits.test, baseline);
-  console.log('Player-disjoint split: train ' + splits.train.length + ' games / ' + splits.trainPlayers.size + ' players; test ' + splits.test.length + ' games / ' + splits.testPlayers.size + ' players.');
-  console.log('Cross-split games excluded: ' + splits.crossSplitGames);
-  const fitted = fitTrain(splits.train);
-  const trainedMetrics = metrics(splits.train, fitted.params), testMetrics = metrics(splits.test, fitted.params);
+  const baseline = {
+    winK: 0.00368208, decay: 0.055, offset: 0, floor: 0,
+    aggregation: 'mean', forcedPolicy: 'include'
+  };
+  if (!splits.train.length || !splits.validation.length || !splits.test.length) {
+    throw new Error('Train, validation or final-test partition is empty. Select more games.');
+  }
+  const baselineTrain = metrics(splits.train, baseline);
+  const baselineValidation = metrics(splits.validation, baseline);
+  const baselineTest = metrics(splits.test, baseline);
+  console.log(
+    'Player-disjoint split: train ' + splits.train.length + ' games / ' + splits.trainPlayers.size +
+    ' players; validation ' + splits.validation.length + ' games / ' + splits.validationPlayers.size +
+    ' players; final test ' + splits.test.length + ' games / ' + splits.testPlayers.size + ' players.'
+  );
+  console.log('Cross-partition games excluded: ' + splits.crossPartitionGames);
+
+  // Parameters are optimized on training only. Validation chooses the best
+  // optimizer start. The final test is not passed to any optimizer function.
+  const fitted = fitTrain(splits.train, splits.validation);
+  const trainedMetrics = metrics(splits.train, fitted.params);
+  const validationMetrics = metrics(splits.validation, fitted.params);
+  const testMetrics = metrics(splits.test, fitted.params);
+
   const timeClasses = ['bullet', 'blitz', 'rapid'];
   const classModels = {};
   for (const speed of timeClasses) {
     const classTrain = splits.train.filter(game => game.timeClass === speed);
-    const classHoldout = splits.test.filter(game => game.timeClass === speed);
-    if (!classTrain.length || !classHoldout.length) {
+    const classValidation = splits.validation.filter(game => game.timeClass === speed);
+    const classTest = splits.test.filter(game => game.timeClass === speed);
+    if (!classTrain.length || !classValidation.length || !classTest.length) {
       classModels[speed] = null;
       continue;
     }
-    const candidate = fitTrain(classTrain);
+    const candidate = fitTrain(classTrain, classValidation);
     classModels[speed] = {
       parameters: candidate.params,
       train: metrics(classTrain, candidate.params),
-      holdout: metrics(classHoldout, candidate.params),
+      validation: metrics(classValidation, candidate.params),
+      test: metrics(classTest, candidate.params),
       baselineTrain: metrics(classTrain, baseline),
-      baselineHoldout: metrics(classHoldout, baseline),
-      trainPlayers: new Set(classTrain.flatMap(game => [game.white.username.toLowerCase(), game.black.username.toLowerCase()])).size,
-      holdoutPlayers: new Set(classHoldout.flatMap(game => [game.white.username.toLowerCase(), game.black.username.toLowerCase()])).size
+      baselineValidation: metrics(classValidation, baseline),
+      baselineTest: metrics(classTest, baseline),
+      trainPlayers: splits.trainPlayers.size,
+      validationPlayers: splits.validationPlayers.size,
+      testPlayers: splits.testPlayers.size,
+      optimizerBoundaryWarnings: optimizerBoundaryWarnings(candidate.params)
     };
   }
+
   const minClassTrainSides = numberArg('min-timeclass-train-sides', 150);
-  const minClassHoldoutSides = numberArg('min-timeclass-holdout-sides', 60);
+  const minClassValidationSides = numberArg('min-timeclass-validation-sides', 100);
+  const minClassTestSides = numberArg('min-timeclass-test-sides', 100);
   const enoughPerClass = timeClasses.every(speed => {
     const item = classModels[speed];
-    return item && item.train.n >= minClassTrainSides && item.holdout.n >= minClassHoldoutSides &&
-      item.trainPlayers >= 30 && item.holdoutPlayers >= 20;
+    if (!item) return false;
+    const trainPlayers = new Set(splits.train.filter(game => game.timeClass === speed)
+      .flatMap(game => [game.white.username.toLowerCase(), game.black.username.toLowerCase()])).size;
+    const validationPlayers = new Set(splits.validation.filter(game => game.timeClass === speed)
+      .flatMap(game => [game.white.username.toLowerCase(), game.black.username.toLowerCase()])).size;
+    const testPlayers = new Set(splits.test.filter(game => game.timeClass === speed)
+      .flatMap(game => [game.white.username.toLowerCase(), game.black.username.toLowerCase()])).size;
+    item.trainPlayers = trainPlayers;
+    item.validationPlayers = validationPlayers;
+    item.testPlayers = testPlayers;
+    return item.train.n >= minClassTrainSides &&
+      item.validation.n >= minClassValidationSides &&
+      item.test.n >= minClassTestSides &&
+      trainPlayers >= 30 && validationPlayers >= 20 && testPlayers >= 20;
   });
-  const enoughData = trainedMetrics.n >= numberArg('min-train-sides', 1000) &&
-    testMetrics.n >= numberArg('min-test-sides', 200) &&
-    splits.testPlayers.size >= numberArg('min-test-players', 100) && enoughPerClass;
-  const overallImproved = Number.isFinite(testMetrics.mae) && Number.isFinite(baselineTest.mae) &&
+  const enoughData =
+    trainedMetrics.n >= numberArg('min-train-sides', 1000) &&
+    validationMetrics.n >= numberArg('min-validation-sides', 300) &&
+    testMetrics.n >= numberArg('min-test-sides', 300) &&
+    splits.validationPlayers.size >= numberArg('min-validation-players', 100) &&
+    splits.testPlayers.size >= numberArg('min-test-players', 100) &&
+    enoughPerClass;
+  const overallImproved = Number.isFinite(testMetrics.mae) &&
+    Number.isFinite(baselineTest.mae) &&
     testMetrics.mae <= baselineTest.mae - numberArg('min-improvement', 0.3);
   const perClassNonRegression = timeClasses.every(speed => {
     const item = classModels[speed];
-    return item && item.holdout.mae <= item.baselineHoldout.mae + numberArg('max-timeclass-regression', 0.5);
+    return item && item.test.mae <= item.baselineTest.mae + numberArg('max-timeclass-regression', 0.5);
   });
   const improved = overallImproved && perClassNonRegression;
   const accepted = enoughData && improved;
+  const boundaryWarnings = optimizerBoundaryWarnings(fitted.params);
   const report = {
-    schema: 1, createdAt: new Date().toISOString(),
+    schema: 2,
+    createdAt: new Date().toISOString(),
     target: 'Chess.com published game-level accuracy (CAPS2-era games)',
     disclaimer: 'CAPS2 is proprietary. This is a supervised approximation, not the private Chess.com formula or official per-move labels.',
-    engine: dataset.engine, depth: dataset.depth, sourceGames: dataset.games.length,
-    split: 'SHA-256 player split (70% train / 30% holdout); only games whose two players share the same split are included. No player or game appears in both sets.',
-    excludedCrossSplitGames: splits.crossSplitGames,
-    trainPlayers: splits.trainPlayers.size, holdoutPlayers: splits.testPlayers.size,
-    baseline: { parameters: baseline, train: baselineTrain, holdout: baselineTest },
-    fitted: { parameters: fitted.params, train: trainedMetrics, holdout: testMetrics },
+    engine: dataset.engine,
+    depth: dataset.depth,
+    sourceGames: dataset.games.length,
+    split: 'SHA-256 player partition (60% train / 20% validation / 20% untouched final test); games whose two players land in different partitions are excluded. No player can appear in more than one partition.',
+    excludedCrossPartitionGames: splits.crossPartitionGames,
+    trainPlayers: splits.trainPlayers.size,
+    validationPlayers: splits.validationPlayers.size,
+    testPlayers: splits.testPlayers.size,
+    optimizer: {
+      method: 'coordinate descent on train partition; validation selects the best optimizer start; final test is never used for parameter selection',
+      grid: {
+        winK: { min: PARAM_GRIDS.winK[0], max: PARAM_GRIDS.winK.at(-1), step: 0.00025 },
+        decay: { min: PARAM_GRIDS.decay[0], max: PARAM_GRIDS.decay.at(-1), step: 0.005 },
+        offset: PARAM_GRIDS.offset
+      },
+      boundaryWarnings
+    },
+    baseline: {
+      parameters: baseline,
+      train: baselineTrain,
+      validation: baselineValidation,
+      test: baselineTest
+    },
+    fitted: {
+      parameters: fitted.params,
+      train: trainedMetrics,
+      validation: validationMetrics,
+      test: testMetrics
+    },
     byTimeClass: classModels,
     acceptance: {
       accepted, enoughData, improved, overallImproved, perClassNonRegression,
+      evaluatedOn: 'untouched player-disjoint final test',
       requirements: {
         trainPlayerSides: numberArg('min-train-sides', 1000),
-        holdoutPlayerSides: numberArg('min-test-sides', 200),
-        holdoutPlayers: numberArg('min-test-players', 100),
+        validationPlayerSides: numberArg('min-validation-sides', 300),
+        finalTestPlayerSides: numberArg('min-test-sides', 300),
+        validationPlayers: numberArg('min-validation-players', 100),
+        finalTestPlayers: numberArg('min-test-players', 100),
         minTimeClassTrainSides: minClassTrainSides,
-        minTimeClassHoldoutSides: minClassHoldoutSides,
+        minTimeClassValidationSides: minClassValidationSides,
+        minTimeClassTestSides: minClassTestSides,
         minTrainPlayersPerTimeClass: 30,
-        minHoldoutPlayersPerTimeClass: 20,
+        minValidationPlayersPerTimeClass: 20,
+        minTestPlayersPerTimeClass: 20,
         requiredTimeClasses: timeClasses,
-        holdoutMaeImprovement: numberArg('min-improvement', 0.3),
+        finalTestMaeImprovement: numberArg('min-improvement', 0.3),
         maxTimeClassRegression: numberArg('max-timeclass-regression', 0.5)
       },
-      reason: accepted ? 'Per-time-control models improve the untouched player-disjoint holdout and meet sample thresholds.'
-        : !enoughData ? 'Not enough independent observations in every required speed. Collect more Bullet, Blitz and Rapid games.'
-          : 'The fitted model did not improve overall and every time-control holdout. The provisional model was retained.'
+      reason: accepted
+        ? 'The model improves the untouched player-disjoint final test overall and in every time control, with sufficient independent observations.'
+        : !enoughData
+          ? 'Insufficient player-disjoint train, validation or final-test observations in one or more time controls.'
+          : 'The fitted model did not meet the final-test improvement and per-time-class non-regression criteria.'
     }
   };
   await writeJson(reportFile, report);
+
   if (accepted || args.force === true) {
     const model = {
-      version: 1, status: accepted ? 'calibrated' : 'experimental',
+      version: 1,
+      status: accepted ? 'calibrated' : 'experimental',
       source: 'Chess.com Published Data API · player-disjoint calibration',
-      winK: fitted.params.winK, decay: fitted.params.decay,
-      floor: fitted.params.floor, offset: fitted.params.offset,
-      aggregation: fitted.params.aggregation, forcedPolicy: fitted.params.forcedPolicy,
-      trainedGames: splits.train.length, heldOutGames: splits.test.length,
-      heldOutSides: testMetrics.n, heldOutMae: testMetrics.mae,
+      winK: fitted.params.winK,
+      decay: fitted.params.decay,
+      floor: fitted.params.floor,
+      offset: fitted.params.offset,
+      aggregation: fitted.params.aggregation,
+      forcedPolicy: fitted.params.forcedPolicy,
+      trainedGames: splits.train.length,
+      validationGames: splits.validation.length,
+      heldOutGames: splits.test.length,
+      heldOutSides: testMetrics.n,
+      heldOutMae: testMetrics.mae,
       baselineHeldOutMae: baselineTest.mae,
+      optimizerBoundaryWarnings: boundaryWarnings,
       byTimeClass: Object.fromEntries(timeClasses.map(speed => [speed, classModels[speed] ? {
         ...classModels[speed].parameters,
-        heldOutSides: classModels[speed].holdout.n,
-        heldOutMae: classModels[speed].holdout.mae,
-        baselineHeldOutMae: classModels[speed].baselineHoldout.mae
+        heldOutSides: classModels[speed].test.n,
+        heldOutMae: classModels[speed].test.mae,
+        baselineHeldOutMae: classModels[speed].baselineTest.mae
       } : null])),
-      engine: dataset.engine, depth: dataset.depth
+      engine: dataset.engine,
+      depth: dataset.depth
     };
-    const source = '// Generated by tools/calibrate-caps2.mjs. Review the report before publishing.\n' +
+    const modelSource =
+      '// Generated by tools/calibrate-caps2.mjs. Review the report before publishing.\n' +
       'export const calibrationModel = Object.freeze(' + JSON.stringify(model, null, 2) + ');\n';
-    await writeFile(modelFile, source, 'utf8');
+    await writeFile(modelFile, modelSource, 'utf8');
     console.log('Wrote ' + modelFile + ' (' + model.status + ').');
   } else {
-    console.log('Kept the provisional production model. See ' + reportFile + ' for held-out metrics.');
+    console.log('Kept the provisional production model. See ' + reportFile + ' for final-test metrics.');
   }
-  console.log('Baseline holdout MAE: ' + (baselineTest.mae ?? 'n/a') + '; fitted holdout MAE: ' + (testMetrics.mae ?? 'n/a'));
+  console.log(
+    'Baseline final-test MAE: ' + (baselineTest.mae ?? 'n/a') +
+    '; fitted final-test MAE: ' + (testMetrics.mae ?? 'n/a')
+  );
   console.log('Report: ' + reportFile);
 }
 if (command === 'collect') await collect();
