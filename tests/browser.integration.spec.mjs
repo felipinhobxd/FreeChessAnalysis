@@ -413,10 +413,10 @@ test('community puzzle library loads a local Lichess catalog shard and solves wi
       source: 'Lichess public puzzle database',
       license: 'CC0',
       total: 50000,
-      shards: [{ key: '1400-1799', minRating: 1400, maxRating: 1799, count: 1, file: 'puzzles-1400-1799.json' }],
+      shards: [{ key: '1800-2199', minRating: 1800, maxRating: 2199, count: 1, file: 'puzzles-1800-2199.json' }],
     }),
   }));
-  await page.route('**/puzzle-catalog/puzzles-1400-1799.json', route => route.fulfill({
+  await page.route('**/puzzle-catalog/puzzles-1800-2199.json', route => route.fulfill({
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({
@@ -433,7 +433,7 @@ test('community puzzle library loads a local Lichess catalog shard and solves wi
 
   await page.locator('#tab-puzzles').click();
   await page.locator('#puzzle-mode-community').click();
-  await page.locator('#community-puzzle-rating').selectOption('1400-1799');
+  await page.locator('#community-puzzle-rating').selectOption('1800-2199');
   await page.locator('#community-puzzle-theme').selectOption('hangingPiece');
   await page.locator('#community-puzzle-next').click();
 
