@@ -251,7 +251,7 @@ test('endgame insights identify passed pawns and king activity without generic l
 
 
 test('review classification preserves precedence and compares only same-depth MultiPV', async () => {
-  const { classifyReviewMove, multiPvMargin, winPercent } =
+  const { classifyReviewMove, multiPvMargin, winPercent, brilliantDecisionEvidence } =
     await import('../dist/review-classification.js');
   const cp = (white, depth = 16) => ({ type: 'cp', white, value: white, depth });
   const mate = (white, value, depth = 16) => ({ type: 'mate', white, value, depth });
@@ -269,19 +269,40 @@ test('review classification preserves precedence and compares only same-depth Mu
   assert.equal(classifyReviewMove(base), 'best');
   assert.equal(classifyReviewMove({ ...base, chanceLost: true, opening: true }), 'chance-lost');
   assert.equal(classifyReviewMove({ ...base, opening: true }), 'theory');
-  assert.equal(classifyReviewMove({
-    ...base, actual: 'd2d4', accepted: true, sacrifice: true, alternatives: equalLines,
-  }), 'brilliant');
+  const sacrificeEvidence = {
+    qualifies: true, netMaterialCost: 3, reason: 'voluntary-piece-offer',
+  };
+  const brilliantBefore = cp(0);
+  brilliantBefore.pv = ['d2d4'];
+  const brilliantRunnerUp = cp(-20);
+  brilliantRunnerUp.pv = ['e2e4'];
+  const brilliantInput = {
+    ...base, before: brilliantBefore, actual: 'd2d4', bestMove: 'd2d4',
+    accepted: true, sacrifice: true, sacrificeEvidence,
+    alternatives: [brilliantRunnerUp],
+  };
+  assert.equal(classifyReviewMove(brilliantInput), 'brilliant');
+  const brilliantEvidence = brilliantDecisionEvidence({
+    side: 'w', before: brilliantBefore, after: cp(0), actual: 'd2d4',
+    accepted: true, loss: 0, alternatives: [brilliantRunnerUp], sacrificeEvidence,
+  });
+  assert.equal(brilliantEvidence.qualifies, true);
+  assert.equal(brilliantEvidence.humanFindingDifficulty, 'not-measured');
+  assert.equal(brilliantEvidence.viableAlternatives, 1);
   assert.equal(classifyReviewMove({
     ...base, actual: 'd2d4', accepted: true, alternatives: equalLines,
   }), 'great');
+  const winningBefore = cp(700);
+  winningBefore.pv = ['d2d4'];
+  const stillWinningAlternative = cp(600);
+  stillWinningAlternative.pv = ['e2e4'];
   assert.notEqual(classifyReviewMove({
     ...base, actual: 'd2d4', accepted: true, sacrifice: true,
-    before: cp(700), after: cp(700), alternatives: equalLines,
+    sacrificeEvidence, before: winningBefore, after: cp(700),
+    alternatives: [stillWinningAlternative],
   }), 'brilliant');
   assert.notEqual(classifyReviewMove({
-    ...base, actual: 'd2d4', accepted: true, sacrifice: true,
-    before: cp(0), after: cp(-500), alternatives: equalLines,
+    ...brilliantInput, after: cp(-500),
   }), 'brilliant');
   assert.equal(classifyReviewMove({
     ...base, actual: 'd2d4', accepted: false,
@@ -343,19 +364,17 @@ test('performance feature extraction skips the first two plies and keeps each si
 });
 
 
-test('brilliant evidence requires the offered piece to be captured in the opponent PV', () => {
+test('piece-offer detection does not depend on the opponent accepting the offer in its PV', () => {
   const fen = '7k/8/4p3/8/8/2N5/8/K7 w - - 0 1';
   const board = new Chess(fen);
   const move = board.move('Nd5');
   const node = {
+    parent: { fen },
     move,
     fen: move.after,
-    coach: { after: { pv: ['e6d5'] } },
+    coach: { after: { pv: ['h8g7'] } },
   };
   assert.equal(goodPieceSacrifice(Chess, node), true);
-
-  const declined = { ...node, coach: { after: { pv: ['h8g7'] } } };
-  assert.equal(goodPieceSacrifice(Chess, declined), false);
 
   const pawnFen = '7k/8/8/4P3/8/8/8/K7 w - - 0 1';
   const pawnBoard = new Chess(pawnFen);
