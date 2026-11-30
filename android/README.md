@@ -24,7 +24,7 @@ The **Full** profile continues to prefer the official Stockfish 19 ARM64 univers
 
 ### Economy
 
-The **Economy** profile uses the single-threaded Lite build with a smaller Hash and reduced search limits. This mode is intended for devices where lower memory and heat use matters more than full analysis depth.
+The **Economy** profile uses the single-threaded Lite build with a smaller Hash and reduced search limits. This mode is intended for devices where lower memory and heat use matters more than full analysis depth. For a full game review, the standard Lite profile keeps the requested depth and MultiPV while distributing the search across the native engine threads.
 
 The site itself remains independent of Android code. An internet connection is still required to load the website and download WebAssembly fallbacks. Local studies and preferences live in the app's WebView storage and are separate from Chrome's browser storage.
 
