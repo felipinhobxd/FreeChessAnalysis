@@ -13,8 +13,9 @@
     "calibration:collect": "node tools/calibrate-caps2.mjs collect --games 5000 --players 1200",
     "calibration:analyze": "node tools/calibrate-caps2.mjs analyze --depth 14",
     "calibration:fit": "node tools/calibrate-caps2.mjs fit",
-    "test": "node tools/build-opening-book.mjs && node --test",
-    "test:e2e": "playwright test"
+    "test": "node tools/build-opening-book.mjs && node --test && npm run test:missed-opportunities",
+    "test:e2e": "playwright test",
+    "test:missed-opportunities": "node tools/benchmark-missed-opportunities.mjs"
   },
   "devDependencies": {
     "chess.js": "1.4.0",

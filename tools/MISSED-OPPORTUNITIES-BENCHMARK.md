@@ -1,15 +1,22 @@
-# Missed-opportunity detector benchmark
+# Benchmark de oportunidades perdidas
 
-This small regression benchmark checks the current detector against a curated fixture set. It is **not** a large-scale or engine-authored gold-standard dataset: score/PV evidence in the fixtures is manually specified. The numbers are regression indicators only, not accuracy claims.
+Este benchmark é um conjunto pequeno de regressão com posições selecionadas manualmente. Ele **não é** uma amostra ampla nem um padrão-ouro gerado por motor: avaliações e linhas PV dos fixtures são entradas sintéticas/manualmente especificadas. Precisão e recall servem apenas para detectar regressões nesse conjunto, não para afirmar a qualidade real do detector.
 
-## Run
-`node tools/benchmark-missed-opportunities.mjs`
+## Execução
 
-## Scope
-- Positive cases: mate, faster mate, queen attack, durable material gain.
-- Negative cases: recapture invalidates the gain, near-equivalent MultiPV, insufficient depth.
-- Reports TP/FN/FP, precision and recall, and each fixture result.
-- Exact expected labels are checked on positives. Negative cases must abstain.
+`npm run test:missed-opportunities`
 
-## Limitations / next dataset expansion
-The fixture corpus is small and biased toward patterns already covered by the detector. It does not yet cover broad tactical motif diversity (forks, pins, deflection, discovered attacks other than the queen, promotion, quiet moves, defensive resources, zugzwang, complex multi-move tactics), and synthetic score/PV evidence does not substitute for independently engine-verified positions. Do not use the current metrics as a claim of detector quality. Add fixtures only after independently verifying their best moves, alternatives, depths, and expected outcomes.
+O comando também é executado por `npm test`, portanto faz parte da validação de build.
+
+## Cobertura atual
+
+- Positivos: mate, mate mais rápido, ataque à dama, ganho material durável e garfo de cavalo recém-criado contra rei e torre.
+- Negativos: recaptura que anula o ganho, alternativas MultiPV quase equivalentes e profundidade insuficiente.
+- Confere os rótulos esperados nos casos positivos e exige abstenção nos negativos.
+- Emite TP, FN, FP, precisão e recall do conjunto sintético.
+
+## Limitações e próximos passos
+
+O novo padrão de garfo identifica quando a peça movida passa a atacar pelo menos duas peças inimigas importantes, incluindo rei em xeque ou uma peça maior. Ele é combinado com a perda de avaliação já exigida pelo detector. Isso é evidência tática estrutural, não uma prova completa de que a sequência vence material: o motor ainda precisa confirmar a consequência na avaliação.
+
+O corpus ainda não cobre de forma ampla garfos sem xeque, cravadas, atração, desvio, ataques descobertos variados, promoções, lances tranquilos, recursos defensivos, zugzwang ou táticas complexas de vários lances. O fixture de garfo também usa avaliação/PV sintéticas. Não use os números deste benchmark como taxa real de precisão, recall ou falsos positivos. Posições futuras devem ter a melhor jogada, alternativas, profundidades e resultado verificados independentemente por Stockfish 19 Lite ou por uma segunda referência de motor.

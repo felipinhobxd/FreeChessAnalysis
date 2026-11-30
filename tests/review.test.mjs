@@ -6,6 +6,7 @@ import { aggregateGameAccuracy, estimatePerformance, moveAccuracyBetween, phaseF
 import { decisionProfile, predictBand, sideDecisions } from '../dist/decision-profile.js';
 import { performanceModel } from '../dist/performance-model.js';
 import { moveSound } from '../dist/board-ui.js';
+import { expectedPointsFromScore, expectedPointsLoss } from '../dist/expected-points-model.js';
 
 const cp = (white, pv = [], depth = 16) => ({type:'cp', white, pv, depth});
 const mate = (white, pv = [], depth = 16) => ({type:'mate', white, value:white, pv, depth});
@@ -132,6 +133,92 @@ test('missed-opportunity detector ignores near-equivalent MultiPV alternatives',
   assert.equal(missedOpportunity(Chess,close.parent,close), null);
 });
 
+test('missed-opportunity detector recognizes a newly created knight fork on king and rook', () => {
+  const fen = 'k1r5/8/8/3N4/8/8/8/4K3 w - - 0 1';
+  const fork = position(
+    fen,
+    'Kf2',
+    cp(550, ['d5b6', 'a8b8', 'b6c8'], 14),
+    cp(-400, [], 14),
+  );
+  const result = missedOpportunity(Chess, fork.parent, fork);
+  assert.equal(result?.kind, 'attack');
+  assert.equal(result?.motif, 'fork');
+  assert.deepEqual(result?.targets, [
+    { square: 'a8', piece: 'k' },
+    { square: 'c8', piece: 'r' },
+  ]);
+  assert.match(result?.reason || '', /garfo/);
+});
+
+test('missed-opportunity detector recognizes a fork between two minor pieces', () => {
+  const fen = '4k3/2b3b1/8/8/3N4/8/8/4K3 w - - 0 1';
+  const fork = position(
+    fen,
+    'Kf2',
+    cp(550, ['d4e6', 'e8d8', 'e6c7'], 14),
+    cp(-400, [], 14),
+  );
+  const result = missedOpportunity(Chess, fork.parent, fork);
+  assert.equal(result?.kind, 'attack');
+  assert.equal(result?.motif, 'fork');
+  assert.deepEqual(result?.targets, [
+    { square: 'c7', piece: 'b' },
+    { square: 'g7', piece: 'b' },
+  ]);
+});
+
+test('missed-opportunity detector recognizes a discovered attack against a queen', () => {
+  const fen = 'q6k/8/8/8/N7/8/8/R3K3 w - - 0 1';
+  const discovery = position(
+    fen,
+    'Kf2',
+    cp(550, ['a4c5', 'h8g8', 'a1a8'], 14),
+    cp(-400, [], 14),
+  );
+  const result = missedOpportunity(Chess, discovery.parent, discovery);
+  assert.equal(result?.kind, 'attack');
+  assert.equal(result?.motif, 'discovered-attack');
+  assert.deepEqual(result?.targets?.map(({ square, piece }) => ({ square, piece })), [
+    { square: 'a8', piece: 'q' },
+  ]);
+  assert.match(result?.reason || '', /ataque descoberto.*dama em a8/);
+});
+
+test('missed-opportunity detector recognizes a newly created absolute pin', () => {
+  const fen = 'k7/n7/8/8/N7/8/8/R3K3 w - - 0 1';
+  const pin = position(
+    fen,
+    'Kd2',
+    cp(550, ['a4c5', 'a8b8', 'a1a7'], 14),
+    cp(-400, [], 14),
+  );
+  const result = missedOpportunity(Chess, pin.parent, pin);
+  assert.equal(result?.kind, 'attack');
+  assert.equal(result?.motif, 'pin');
+  assert.deepEqual(result?.targets, [
+    { square: 'a7', piece: 'n' },
+    { square: 'a8', piece: 'k' },
+  ]);
+});
+
+test('missed-opportunity detector recognizes a newly created skewer', () => {
+  const fen = 'r6k/q7/8/8/N7/8/8/R3K3 w - - 0 1';
+  const skewer = position(
+    fen,
+    'Kd2',
+    cp(550, ['a4c5', 'h8g8', 'a1a7'], 14),
+    cp(-400, [], 14),
+  );
+  const result = missedOpportunity(Chess, skewer.parent, skewer);
+  assert.equal(result?.kind, 'attack');
+  assert.equal(result?.motif, 'skewer');
+  assert.deepEqual(result?.targets, [
+    { square: 'a7', piece: 'q' },
+    { square: 'a8', piece: 'r' },
+  ]);
+});
+
 test('aspect grades reflect excellent play and serious mistakes', () => {
   const excellent = aspectGrade([{classification:'excellent'},{classification:'best'},{classification:'great'}]);
   const veryBad = aspectGrade([{classification:'blunder'},{classification:'chance-lost'},{classification:'mistake'}]);
@@ -250,7 +337,7 @@ test('endgame insights identify passed pawns and king activity without generic l
 
 
 test('review classification preserves precedence and compares only same-depth MultiPV', async () => {
-  const { classifyReviewMove, multiPvMargin, winPercent } =
+  const { classifyReviewMove, multiPvMargin, winPercent, brilliantDecisionEvidence, searchComplexityEvidence } =
     await import('../dist/review-classification.js');
   const cp = (white, depth = 16) => ({ type: 'cp', white, value: white, depth });
   const mate = (white, value, depth = 16) => ({ type: 'mate', white, value, depth });
@@ -269,18 +356,77 @@ test('review classification preserves precedence and compares only same-depth Mu
   assert.equal(classifyReviewMove({ ...base, chanceLost: true, opening: true }), 'chance-lost');
   assert.equal(classifyReviewMove({ ...base, opening: true }), 'theory');
   assert.equal(classifyReviewMove({
-    ...base, actual: 'd2d4', accepted: true, sacrifice: true, alternatives: equalLines,
-  }), 'brilliant');
+    ...base, before: cp(0), after: cp(-100), chanceLost: true,
+  }), 'chance-lost');
   assert.equal(classifyReviewMove({
-    ...base, actual: 'd2d4', accepted: true, alternatives: equalLines,
+    ...base, before: cp(0), after: cp(-1000), chanceLost: true,
+  }), 'blunder');
+  const sacrificeEvidence = {
+    qualifies: true, netMaterialCost: 3, reason: 'voluntary-piece-offer',
+  };
+  const brilliantBefore = cp(0);
+  brilliantBefore.pv = ['d2d4'];
+  const brilliantRunnerUp = cp(-20);
+  brilliantRunnerUp.pv = ['e2e4'];
+  const brilliantInput = {
+    ...base, before: brilliantBefore, actual: 'd2d4', bestMove: 'd2d4',
+    accepted: true, sacrifice: true, sacrificeEvidence,
+    alternatives: [brilliantRunnerUp],
+  };
+  assert.equal(classifyReviewMove(brilliantInput), 'brilliant');
+  const brilliantEvidence = brilliantDecisionEvidence({
+    side: 'w', before: brilliantBefore, after: cp(0), actual: 'd2d4',
+    accepted: true, loss: 0, alternatives: [brilliantRunnerUp], sacrificeEvidence,
+    searchHistory: [
+      {depth: 7, bestMove: 'd2d4'},
+      {depth: 8, bestMove: 'd2d4'},
+      {depth: 9, bestMove: 'd2d4'},
+    ],
+  });
+  assert.equal(brilliantEvidence.qualifies, true);
+  assert.equal(brilliantEvidence.humanFindingDifficulty, 'not-measured');
+  assert.equal(brilliantEvidence.viableAlternatives, 1);
+  const complexity = searchComplexityEvidence([
+    {depth: 7, bestMove: 'a2a3'},
+    {depth: 8, bestMove: 'a2a3'},
+    {depth: 9, bestMove: 'e2e4'},
+    {depth: 10, bestMove: 'b2b3'},
+    {depth: 11, bestMove: 'b2b3'},
+    {depth: 12, bestMove: 'b2b3'},
+    {depth: 13, bestMove: 'b2b3'},
+    {depth: 14, bestMove: 'b2b3'},
+    {depth: 15, bestMove: 'b2b3'},
+  ]);
+  assert.equal(complexity.status, 'measured-engine-search-history');
+  assert.equal(complexity.bestMoveSwitches, 2);
+  assert.equal(complexity.firstFinalBestDepth, 10);
+  assert.equal(complexity.finalMoveStableIterations, 6);
+  assert.equal(complexity.searchDifficultyProxy, 'uncertain');
+  assert.equal(complexity.humanFindingDifficulty, 'not-measured');
+  assert.equal(searchComplexityEvidence(null).searchDifficultyProxy, 'unavailable');
+  assert.notEqual(classifyReviewMove({
+    ...brilliantInput, alternatives: [],
+  }), 'brilliant');
+  const greatBest = cp(120);
+  greatBest.pv = ['d2d4'];
+  const greatSecond = cp(-120);
+  greatSecond.pv = ['e2e4'];
+  assert.equal(classifyReviewMove({
+    ...base, before: greatBest, after: cp(120),
+    actual: 'd2d4', bestMove: 'd2d4', accepted: true,
+    alternatives: [greatSecond],
   }), 'great');
+  const winningBefore = cp(700);
+  winningBefore.pv = ['d2d4'];
+  const stillWinningAlternative = cp(600);
+  stillWinningAlternative.pv = ['e2e4'];
   assert.notEqual(classifyReviewMove({
     ...base, actual: 'd2d4', accepted: true, sacrifice: true,
-    before: cp(700), after: cp(700), alternatives: equalLines,
+    sacrificeEvidence, before: winningBefore, after: cp(700),
+    alternatives: [stillWinningAlternative],
   }), 'brilliant');
   assert.notEqual(classifyReviewMove({
-    ...base, actual: 'd2d4', accepted: true, sacrifice: true,
-    before: cp(0), after: cp(-500), alternatives: equalLines,
+    ...brilliantInput, after: cp(-500),
   }), 'brilliant');
   assert.equal(classifyReviewMove({
     ...base, actual: 'd2d4', accepted: false,
@@ -342,19 +488,17 @@ test('performance feature extraction skips the first two plies and keeps each si
 });
 
 
-test('brilliant evidence requires the offered piece to be captured in the opponent PV', () => {
+test('piece-offer detection does not depend on the opponent accepting the offer in its PV', () => {
   const fen = '7k/8/4p3/8/8/2N5/8/K7 w - - 0 1';
   const board = new Chess(fen);
   const move = board.move('Nd5');
   const node = {
+    parent: { fen },
     move,
     fen: move.after,
-    coach: { after: { pv: ['e6d5'] } },
+    coach: { after: { pv: ['h8g7'] } },
   };
   assert.equal(goodPieceSacrifice(Chess, node), true);
-
-  const declined = { ...node, coach: { after: { pv: ['h8g7'] } } };
-  assert.equal(goodPieceSacrifice(Chess, declined), false);
 
   const pawnFen = '7k/8/8/4P3/8/8/8/K7 w - - 0 1';
   const pawnBoard = new Chess(pawnFen);
@@ -363,11 +507,27 @@ test('brilliant evidence requires the offered piece to be captured in the oppone
   assert.equal(goodPieceSacrifice(Chess, pawnNode), false);
 });
 
-test('review win probabilities use the currently selected accuracy calibration slope', async () => {
+test('review win probabilities support an explicitly selected slope', async () => {
   const { winPercent } = await import('../dist/review-classification.js');
   const score = cp(120);
   assert.ok(winPercent(score, 0.001) < winPercent(score, 0.005));
 });
+
+test('review win probabilities are independent of the CAPS2 calibration slope', async () => {
+  const { winPercent } = await import('../dist/review-classification.js');
+  const original = getAccuracyModel();
+  const score = cp(500);
+  try {
+    installAccuracyModel({ version: 1, ...original, winK: 0.001 });
+    const withLowSlope = winPercent(score);
+    installAccuracyModel({ version: 1, ...original, winK: 0.005 });
+    const withHighSlope = winPercent(score);
+    assert.equal(withLowSlope, withHighSlope);
+  } finally {
+    installAccuracyModel({ version: 1, ...original });
+  }
+});
+
 
 
 test('Chess.com Bullet games are detected and no longer rejected as an unsupported speed', () => {
@@ -409,5 +569,102 @@ test('accuracy curves can be calibrated independently for Bullet, Blitz and Rapi
     assert.notEqual(blitz, rapid);
   } finally {
     installAccuracyModel({ version: 1, ...shared });
+  }
+});
+
+
+test('rating-aware expected points are color-symmetric and monotonic', () => {
+  const even = expectedPointsFromScore(cp(0), 'w', 0, 'blitz');
+  const strongerRated = expectedPointsFromScore(cp(0), 'w', 400, 'blitz');
+  const favorablePosition = expectedPointsFromScore(cp(200), 'w', 0, 'blitz');
+  const mirroredPosition = expectedPointsFromScore(cp(-200), 'b', 0, 'blitz');
+
+  assert.ok(strongerRated > even);
+  assert.ok(favorablePosition > even);
+  assert.ok(Math.abs(favorablePosition - mirroredPosition) < 1e-12);
+
+  const whiteLoss = expectedPointsLoss(cp(150), cp(40), 'w', 200, 'rapid');
+  const blackLoss = expectedPointsLoss(cp(-150), cp(-40), 'b', 200, 'rapid');
+  assert.ok(Math.abs(whiteLoss - blackLoss) < 1e-12);
+});
+
+test('base move classes use rating-aware expected-points loss when ratings are available', async () => {
+  const { classifyReviewMove } = await import('../dist/review-classification.js');
+  const base = {
+    side: 'w',
+    before: cp(0),
+    after: cp(-100),
+    actual: 'd2d4',
+    bestMove: 'e2e4',
+    timeClass: 'blitz',
+  };
+
+  assert.equal(classifyReviewMove({ ...base, ratingDifference: 0 }), 'inaccuracy');
+  assert.equal(classifyReviewMove({ ...base, ratingDifference: 400 }), 'excellent');
+});
+
+test('game accuracy keeps forced moves when fewer than five non-forced moves remain', () => {
+  const original = getAccuracyModel();
+  const model = {
+    version: 1,
+    winK: 0.00275,
+    decay: 0.145,
+    floor: 0,
+    offset: 0,
+    aggregation: 'mean',
+    forcedPolicy: 'exclude',
+  };
+  try {
+    installAccuracyModel(model);
+    const short = [
+      {},
+      { move: { color: 'w' }, accuracy: 10, forced: true },
+      { move: { color: 'w' }, accuracy: 90, forced: false },
+      { move: { color: 'w' }, accuracy: 30, forced: true },
+    ];
+    assert.equal(aggregateGameAccuracy(short, 'w'), 43.3);
+
+    const enough = [
+      {},
+      { move: { color: 'w' }, accuracy: 100, forced: true },
+      ...[10, 20, 30, 40, 50].map(accuracy => ({
+        move: { color: 'w' }, accuracy, forced: false,
+      })),
+    ];
+    assert.equal(aggregateGameAccuracy(enough, 'w'), 30);
+  } finally {
+    installAccuracyModel({ ...original });
+  }
+});
+
+test('centipawn floor is optional and separate from the final accuracy floor', () => {
+  const original = getAccuracyModel();
+  const base = {
+    version: 1,
+    winK: 0.00275,
+    decay: 0.145,
+    floor: 0,
+    offset: 0,
+    aggregation: 'mean',
+    forcedPolicy: 'include',
+  };
+  assert.throws(() => installAccuracyModel({
+    ...base, centipawnFloorPerPawn: 7,
+  }), TypeError);
+  try {
+    installAccuracyModel({
+      ...base,
+      byTimeClass: { rapid: { ...base, centipawnFloorPerPawn: 0 } },
+    });
+    const withoutFloor = moveAccuracyBetween(cp(1400), cp(1300), 'w', 'rapid');
+
+    installAccuracyModel({
+      ...base,
+      byTimeClass: { rapid: { ...base, centipawnFloorPerPawn: 2.25 } },
+    });
+    const withFloor = moveAccuracyBetween(cp(1400), cp(1300), 'w', 'rapid');
+    assert.ok(withFloor < withoutFloor);
+  } finally {
+    installAccuracyModel({ ...original });
   }
 });

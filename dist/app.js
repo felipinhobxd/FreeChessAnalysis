@@ -1,7 +1,8 @@
 import { parseGameLink, reviewHighlights, mergeStudies, validStudy } from './study-tools.js';
 import { gameFingerprint, listStudies, getStudy, putStudy } from './study-storage.js';
 import { syncArchive, newSyncCode, syncCodeKey, validCode, prepareSyncArchive } from './study-cloud.js';
-import { missedOpportunity, goodPieceSacrifice, shortMateAfter, aspectEvidence, aspectGrade } from './review-evidence.js';
+import { missedOpportunity, shortMateAfter, aspectEvidence, aspectGrade } from './review-evidence.js';
+import { analyzePieceSacrifice } from './brilliant-analysis.js';
 import { syncSprites, resetSprites, liftSprite, moveLiftedSprite, releaseLiftedSprite } from './board-motion.js';
 import { Engine, analysisLimits } from './engine.js';
 import { isMobileReviewDevice, mobileReviewWorkerCount } from './mobile-review.js';
@@ -14,11 +15,12 @@ import { puzzleHintSquare } from './puzzle-hints.js';
 import { icon, unlockSound, boardSound, setBoardVolume, moveSound, mateCelebration, clearMateCelebration } from './board-ui.js';
 import { exportStudyPgn } from './study-export.js';
 import { initLanguage, setLanguage, getLanguage, translate } from './i18n.js';
-import { recordedRating } from './game-rating.js';
-import { classifyReviewMove, winPercent } from './review-classification.js';
+import { recordedRating, sourcePool } from './game-rating.js';
+import { classifyReviewMove, winPercent, searchComplexityEvidence } from './review-classification.js';
+import { expectedPointsLoss } from './expected-points-model.js';
 import { isOpeningPosition } from './opening-book.js';
 import { REVIEW_CHART_MARKERS, chartMarkerPoints, chartSelectionFor } from './review-chart.js';
-import { aggregateGameAccuracy, estimatePerformance, moveAccuracyBetween, phaseForPosition, gameTimeClass, getAccuracyModel } from './review-metrics.js';
+import { aggregateGameAccuracy, estimatePerformance, moveAccuracyBetween, phaseForPosition, gameTimeClass } from './review-metrics.js';
 
 const $ = id => document.getElementById(id);
 const languageState = initLanguage();
@@ -1057,34 +1059,216 @@ function renderPhaseReport(path) {
   target.append(element('p',opening?'Abertura identificada: '+opening:'As notas usam as classificações dos lances relevantes; áreas sem amostra não recebem nota.','muted phase-opening'));
 }
 
-async function reviewExploration(node, engine, cache, depth, task) {
-  async function evaluate(position) {
-    if (position.terminal) return {lines:[position.terminal],best:null};
-    const saved = position.reviewData;
-    if (reviewLinesFor(saved, cache, depth, 3)) return saved.result;
-    const search = compactSearchPosition([root, ...pathTo(position)]);
-    const raw = await engine.search(search.fen, search.moves, depth, 3, { signal:task.controller.signal });
-    if (live !== task) throw new DOMException('Cancelled','AbortError');
-    if (!raw.lines.length) throw new Error('O motor não retornou uma avaliação.');
-    const result = {...raw, lines:raw.lines.map(line => normalizeLine(line, position))};
-    position.reviewData = {cache,depth,multiPV:3,result};
-    return result;
+function liveProgressMap(position, cache, multiPV) {
+  const key = cache + '/' + multiPV;
+  if (position.liveProgressKey !== key || !(position.liveProgressByDepth instanceof Map)) {
+    position.liveProgressKey = key;
+    position.liveProgressByDepth = new Map();
+    position.liveSearchHistory = [];
   }
-  const parent = node.parent;
-  const before = await evaluate(parent);
-  if (live !== task) return;
-  const after = await evaluate(node);
-  if (live !== task || cursor !== node) return;
-  node.lines = after.lines;
-  node.evaluation = after.lines[0];
-  node.best = after.best;
-  node.depth = node.terminal ? depth : node.evaluation.depth;
-  gradeMove(node, before.lines, before.best, pathTo(node).length);
+  if (!Array.isArray(position.liveSearchHistory)) position.liveSearchHistory = [];
+  return position.liveProgressByDepth;
 }
 
-function gradeMove(node, choices, best, index) {
+function rememberLiveProgress(position, lines, cache, multiPV) {
+  if (!Array.isArray(lines) || !lines.length) return [];
+  const normalized = lines.map(line => normalizeLine(line, position));
+  const depth = normalized[0]?.depth;
+  if (!Number.isFinite(depth) || normalized.length !== multiPV) return normalized;
+  const progress = liveProgressMap(position, cache, multiPV);
+  progress.set(depth, normalized);
+  const history = position.liveSearchHistory;
+  const record = {
+    depth,
+    bestMove: normalized[0]?.pv?.[0] || null,
+    secondMove: normalized[1]?.pv?.[0] || null,
+    thirdMove: normalized[2]?.pv?.[0] || null,
+  };
+  const existing = history.findIndex(item => item.depth === depth);
+  if (existing >= 0) history[existing] = record;
+  else history.push(record);
+  history.sort((a, b) => a.depth - b.depth);
+  return normalized;
+}
+
+async function reviewExploration(node, engine, cache, depth, count, task, status, engineLabel) {
+  const parent = node.parent;
+  if (!parent) return;
+  const parentProgress = liveProgressMap(parent, cache, count);
+  const nodeProgress = liveProgressMap(node, cache, count);
+  const positionSearch = position => compactSearchPosition([root, ...pathTo(position)]);
+  node.liveMoveFeedback = {
+    stage: 'reference', depth: 0, maxDepth: depth,
+    classification: null, final: false,
+  };
+  node.classification = null;
+  node.chanceLost = null;
+  render();
+
+  async function ensureReference(position, role) {
+    const progress = liveProgressMap(position, cache, count);
+    const cached = progress.get(depth);
+    if (cached?.length === count) {
+      return {
+        best: position.liveSearchHistory.find(item => item.depth === depth)?.bestMove || cached[0].pv[0],
+        lines: cached,
+        searchHistory: position.liveSearchHistory,
+      };
+    }
+    const reusable = liveLinesFor(position.reviewData, cache, depth, count);
+    if (reusable) {
+      const lines = rememberLiveProgress(position, reusable, cache, count);
+      return {
+        best: position.reviewData.result.best || lines[0].pv[0],
+        lines,
+        searchHistory: position.reviewData.searchHistory || position.liveSearchHistory,
+      };
+    }
+
+    const search = positionSearch(position);
+    const raw = await engine.search(search.fen, search.moves, depth, count, {
+      signal: task.controller.signal,
+      minPublishDepth: 1,
+      update: lines => {
+        if (live !== task || cursor !== node) return;
+        const normalized = rememberLiveProgress(position, lines, cache, count);
+        if (!normalized.length) return;
+        if (role === 'reference') {
+          node.liveMoveFeedback = {
+            stage: 'reference', depth: normalized[0].depth, maxDepth: depth,
+            classification: null, final: false,
+          };
+          status(engineLabel + ' · preparando posição anterior · profundidade ' +
+            normalized[0].depth + '/' + depth);
+          render();
+        }
+      },
+    });
+    if (live !== task) throw new DOMException('Cancelled', 'AbortError');
+    if (!raw.lines.length) throw new Error('O motor não retornou uma avaliação.');
+    const lines = rememberLiveProgress(position, raw.lines, cache, count);
+    position.lines = lines;
+    position.evaluation = lines[0];
+    position.depth = lines[0]?.depth || 0;
+    position.best = raw.best;
+    position.liveKey = cache + '/' + depth + '/' + count;
+    if (count === 3 && lines.length === 3) {
+      position.reviewData = {
+        cache, depth, multiPV:3,
+        result: { best: raw.best, lines },
+        searchHistory: position.liveSearchHistory,
+      };
+    }
+    return { best: raw.best || lines[0].pv[0], lines, searchHistory: position.liveSearchHistory };
+  }
+
+  const before = await ensureReference(parent, 'reference');
+  if (live !== task || cursor !== node) return;
+  // Once a position has been evaluated as the current node, its depth-by-depth
+  // results become the reference for the next move. Reuse them instead of
+  // searching both sides of every move again.
+  const cachedAfter = nodeProgress.get(depth) || liveLinesFor(node.reviewData, cache, depth, count);
+  if (cachedAfter?.length === count) {
+    const afterLines = rememberLiveProgress(node, cachedAfter, cache, count);
+    node.lines = afterLines;
+    node.evaluation = afterLines[0];
+    node.depth = cachedAfter[0].depth;
+    node.best = node.liveSearchHistory.find(item => item.depth === depth)?.bestMove || cachedAfter[0].pv[0];
+    gradeMove(node, before.lines, before.best, pathTo(node).length, before.searchHistory);
+    node.liveMoveFeedback = {
+      stage: 'after', depth: node.depth, maxDepth: depth,
+      classification: node.classification, final: node.depth >= depth,
+    };
+    render();
+    return;
+  }
+
+  if (node.terminal) {
+    node.lines = [node.terminal];
+    node.evaluation = node.terminal;
+    node.depth = depth;
+    gradeMove(node, before.lines, before.best, pathTo(node).length, before.searchHistory);
+    node.liveMoveFeedback = {
+      stage: 'after', depth, maxDepth: depth,
+      classification: node.classification, final: true,
+    };
+    render();
+    status(engineLabel + ' · posição final');
+    return;
+  }
+
+  const search = positionSearch(node);
+  node.liveMoveFeedback = { stage: 'after', depth: 0, maxDepth: depth, classification: null, final: false };
+  node.classification = null;
+  node.chanceLost = null;
+  render();
+  const raw = await engine.search(search.fen, search.moves, depth, count, {
+    signal: task.controller.signal,
+    minPublishDepth: 1,
+    update: lines => {
+      if (live !== task || cursor !== node) return;
+      const normalized = rememberLiveProgress(node, lines, cache, count);
+      if (!normalized.length) return;
+      node.lines = normalized;
+      node.evaluation = normalized[0];
+      node.depth = normalized[0].depth;
+      node.best = normalized[0].pv?.[0] || null;
+      const referenceAtDepth = parentProgress.get(node.depth);
+      if (node.depth >= 7 && referenceAtDepth?.length === count) {
+        gradeMove(
+          node,
+          referenceAtDepth,
+          referenceAtDepth[0].pv?.[0] || before.best,
+          pathTo(node).length,
+          parent.liveSearchHistory,
+        );
+      } else {
+        node.classification = null;
+        node.chanceLost = null;
+      }
+      node.liveMoveFeedback = {
+        stage: 'after',
+        depth: node.depth,
+        maxDepth: depth,
+        classification: node.classification,
+        final: node.depth >= depth,
+      };
+      status(engineLabel + ' · profundidade ' + node.depth + '/' + depth);
+      render();
+    },
+  });
+  if (live !== task || cursor !== node) return;
+  if (!raw.lines.length) throw new Error('O motor não retornou uma avaliação.');
+  const afterLines = rememberLiveProgress(node, raw.lines, cache, count);
+  node.lines = afterLines;
+  node.evaluation = afterLines[0];
+  node.depth = afterLines[0]?.depth || 0;
+  node.best = raw.best || afterLines[0]?.pv?.[0] || null;
+  node.liveKey = cache + '/' + depth + '/' + count;
+  if (count === 3 && afterLines.length === 3 && node.depth >= depth) {
+    node.reviewData = {
+      cache, depth, multiPV:3,
+      result: { best: raw.best, lines: afterLines },
+      searchHistory: node.liveSearchHistory,
+    };
+  }
+  const finalReference = parentProgress.get(node.depth);
+  if (node.depth >= 7 && finalReference?.length === count) {
+    gradeMove(node, finalReference, finalReference[0].pv?.[0] || before.best,
+      pathTo(node).length, parent.liveSearchHistory);
+  }
+  node.liveMoveFeedback = {
+    stage: 'after', depth: node.depth, maxDepth: depth,
+    classification: node.classification, final: node.depth >= depth,
+  };
+  status(engineLabel + ' · profundidade ' + node.depth + '/' + depth);
+  render();
+}
+
+function gradeMove(node, choices, best, index, searchHistory = null) {
   const before = choices[0];
-  node.coach = {before,after:node.evaluation,best,choices};
+  const searchComplexity = searchComplexityEvidence(searchHistory);
+  node.coach = {before,after:node.evaluation,best,choices,searchHistory,searchComplexity};
   node.forced = new Chess(node.parent.fen).moves().length <= 1;
   node.accuracy = moveAccuracyBetween(before,node.evaluation,node.move.color,gameTimeClass(gameHeaders));
   node.aspects = null;
@@ -1618,8 +1802,9 @@ function render() {
   syncReviewLayout();
   $('export').hidden = training;
   const feedback = $('board-feedback');
+  const liveFeedback = !puzzle && !training && cursor.userEdited ? cursor.liveMoveFeedback : null;
   const rating = !puzzle && !training && CLASSIFICATIONS[cursor.classification] ? CLASSIFICATIONS[cursor.classification] : null;
-  feedback.hidden = !puzzle && !rating && !demo;
+  feedback.hidden = !puzzle && !rating && !demo && !liveFeedback;
   feedback.dataset.demo = String(Boolean(demo));
   if (demo) {
     const frame = demo.frames[demo.index];
@@ -1640,6 +1825,21 @@ function render() {
           : puzzle.lastAttempt
             ? puzzle.lastAttempt + ' não resolve. ' + (puzzle.lives === 1 ? 'Resta uma vida.' : 'Restam duas vidas.')
             : 'Jogue a melhor opção no tabuleiro.';
+  } else if (liveFeedback) {
+    const progress = ' · profundidade ' + liveFeedback.depth + '/' + liveFeedback.maxDepth;
+    if (liveFeedback.classification && CLASSIFICATIONS[liveFeedback.classification]) {
+      const label = CLASSIFICATIONS[liveFeedback.classification][1];
+      const provisional = liveFeedback.final ? '' : ' · provisório';
+      feedback.replaceChildren(
+        badge(liveFeedback.classification),
+        document.createTextNode(cursor.move.san + ' · ' + label + provisional + progress),
+      );
+    } else {
+      const message = liveFeedback.stage === 'reference'
+        ? 'Preparando avaliação da posição anterior'
+        : 'Analisando o lance';
+      feedback.textContent = message + progress + '…';
+    }
   } else if (rating) {
     feedback.replaceChildren(badge(cursor.classification), document.createTextNode(cursor.move.san + ' · ' + rating[1]));
   }
@@ -1863,7 +2063,9 @@ function queueLive() {
 }
 
 async function runLive(position, showInReport = false) {
-  const limits = analysisLimits(setting('engine-mode'), 'live', setting('line-depth'), setting('multi-pv'));
+  const limits = position.userEdited
+    ? analysisLimits(setting('engine-mode'), 'live', 14, 3)
+    : analysisLimits(setting('engine-mode'), 'live', setting('line-depth'), setting('multi-pv'));
   const { depth, lines: count } = limits;
   const task = { controller: new AbortController() };
   const statusId = showInReport ? 'variant-status' : 'engine-status';
@@ -1875,10 +2077,10 @@ async function runLive(position, showInReport = false) {
     const engineLabel = 'Stockfish 19 ' + profile.name + ' · profundidade ';
     const key = cache + '/' + depth + '/' + count;
     if (position.userEdited) {
-      await reviewExploration(position, engine, cache, depth, task);
+      await reviewExploration(position, engine, cache, depth, count, task, status, engineLabel);
       if (live !== task || cursor !== position) return;
       render();
-      status(engineLabel + position.depth);
+      status(engineLabel + position.depth + '/' + depth);
       return;
     }
     if (position.liveKey === key) {
@@ -1890,7 +2092,8 @@ async function runLive(position, showInReport = false) {
     readyEngine();
     function update(lines) {
       if (live !== task || !lines.length) return;
-      position.lines = lines.map(line => normalizeLine(line, position));
+      position.lines = rememberLiveProgress(position, lines, cache, count);
+      if (!position.lines.length) return;
       position.evaluation = position.lines[0];
       position.depth = position.lines[0].depth;
       status(engineLabel + position.depth + ' / ' + depth);
@@ -1907,7 +2110,9 @@ async function runLive(position, showInReport = false) {
       return;
     }
     const search = compactSearchPosition([root, ...pathTo(position)]);
-    const result = await engine.search(search.fen, search.moves, depth, count, { update, signal: task.controller.signal });
+    const result = await engine.search(search.fen, search.moves, depth, count, {
+      update, signal: task.controller.signal, minPublishDepth: 1,
+    });
     if (live !== task) return;
     update(result.lines);
     position.liveKey = key;
@@ -1927,14 +2132,26 @@ async function runLive(position, showInReport = false) {
 
 function reviewClass(node, before, after, previousBest, runnersUp, index) {
   const timeClass = gameTimeClass(gameHeaders);
-  const winK = getAccuracyModel(timeClass).winK;
-  const color = node.move.color === 'w' ? 1 : -1;
-  const loss = Math.max(0, color * (winPercent(before, winK) - winPercent(after, winK)));
+  const side = node.move.color;
+  const isChessCom = sourcePool(gameHeaders) === 'chesscom';
+  const ownRating = isChessCom
+    ? recordedRating(gameHeaders[side === 'w' ? 'WhiteElo' : 'BlackElo'])
+    : null;
+  const opponentRating = isChessCom
+    ? recordedRating(gameHeaders[side === 'w' ? 'BlackElo' : 'WhiteElo'])
+    : null;
+  const ratingDifference = ownRating !== null && opponentRating !== null
+    ? ownRating - opponentRating
+    : null;
+  const loss = expectedPointsLoss(before, after, side, ratingDifference, timeClass) * 100;
   const actual = uci(node.move);
   const accepted = acceptedMove(node.coach, actual);
   const opening = root.fen === new Chess().fen() && loss < 5 &&
     isOpeningPosition(node.fen);
-  const sacrifice = goodPieceSacrifice(Chess, node);
+  const sacrificeEvidence = accepted && !node.forced &&
+    ['n', 'b', 'r', 'q'].includes(node.move.piece)
+      ? analyzePieceSacrifice(Chess, node)
+      : null;
   return classifyReviewMove({
     side: node.move.color,
     before,
@@ -1945,8 +2162,11 @@ function reviewClass(node, before, after, previousBest, runnersUp, index) {
     chanceLost: node.chanceLost,
     opening,
     alternatives: runnersUp,
-    sacrifice,
+    sacrificeEvidence,
     timeClass,
+    ratingDifference,
+    searchHistory: node.coach?.searchHistory || null,
+    searchComplexity: node.coach?.searchComplexity || null,
   });
 }
 function stopReview(resumeLive = true) {
@@ -2038,7 +2258,7 @@ async function runReview() {
       if (!positionResults[moveIndex - 1] || !positionResults[moveIndex]) return;
       const before = path[moveIndex - 1];
       const node = path[moveIndex];
-      gradeMove(node, before.lines, before.best, moveIndex);
+      gradeMove(node, before.lines, before.best, moveIndex, before.searchHistory);
       gradedMoves.add(moveIndex);
     };
 
@@ -2062,20 +2282,35 @@ async function runReview() {
 
         const node = path[index];
         let result = node.terminal ? { lines: [node.terminal], best: null } : null;
+        node.searchHistory = null;
         if (!result && reviewLinesFor(node.reviewData, cache, depth, 3)) {
           result = node.reviewData.result;
+          node.searchHistory = node.reviewData.searchHistory || null;
         }
         if (!result) {
+          const searchHistory = [];
           const raw = await worker.search(
             path[searchBaseIndexes[index]].fen,
             commands.slice(searchBaseIndexes[index], index),
             depth,
             3,
-            { signal: task.controller.signal },
+            {
+              signal: task.controller.signal,
+              update: lines => {
+                if (!Array.isArray(lines) || lines.length < 2 || !lines[0]?.pv?.[0]) return;
+                searchHistory.push({
+                  depth: lines[0].depth,
+                  bestMove: lines[0].pv[0],
+                  secondMove: lines[1]?.pv?.[0] || null,
+                  thirdMove: lines[2]?.pv?.[0] || null
+                });
+              }
+            },
           );
           if (!raw.lines.length) throw new Error('O motor não retornou uma avaliação.');
           result = { ...raw, lines: raw.lines.map(line => normalizeLine(line, node)) };
-          node.reviewData = { depth, cache, multiPV: 3, result };
+          node.searchHistory = searchHistory;
+          node.reviewData = { depth, cache, multiPV:3, result, searchHistory };
         }
         if (review !== task) return;
 

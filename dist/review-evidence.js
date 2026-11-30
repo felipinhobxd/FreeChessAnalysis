@@ -1,3 +1,4 @@
+import { analyzePieceSacrifice } from './brilliant-analysis.js';
 const values = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 const decode = uci => ({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
 const command = move => move.from + move.to + (move.promotion || '');
@@ -78,49 +79,126 @@ function missedMate(Chess, best, after, actualLine, candidate, move, sign) {
   return null;
 }
 
-function discoveredQueenAttack(Chess, fen, move, side) {
+function discoveredMajorAttacks(Chess, fen, move, side) {
+  if (!move?.from || !move?.to || !move.after) return [];
   const before = new Chess(fen);
   const after = new Chess(move.after);
-  for (const square of after.findPiece({ type: 'q', color: side === 'w' ? 'b' : 'w' })) {
-    const previous = before.attackers(square, side);
+  const enemy = side === 'w' ? 'b' : 'w';
+  const discoveries = [];
+
+  for (const [square, target] of boardSquares(after.fen())) {
+    if (target.color !== enemy || !['q', 'r'].includes(target.type)) continue;
+    const previousAttackers = new Set(before.attackers(square, side));
     const attacker = after.attackers(square, side).find(from => {
-      if (from === move.to || previous.includes(from)) return false;
-      return 'brq'.includes(after.get(from)?.type ?? ' ');
+      if (from === move.to || previousAttackers.has(from)) return false;
+      return ['b', 'r', 'q'].includes(after.get(from)?.type ?? ' ');
     });
-    if (attacker) return square;
+    if (attacker) discoveries.push({ square, piece: target.type, attacker });
   }
-  return null;
+  return discoveries;
 }
 
-// Return true only when the actual move offers a minor/major piece and the
-// opponent's best post-move principal variation concretely captures that piece.
-export function goodPieceSacrifice(Chess, node) {
-  const move = node?.move;
-  const pv = node?.coach?.after?.pv;
-  if (!move || !Array.isArray(pv) || !pv.length ||
-      !['n', 'b', 'r', 'q'].includes(move.piece)) return false;
-
-  const side = move.color;
-  const board = new Chess(node.fen || move.after);
-  let trackedSquare = move.to;
-  const offered = board.get(trackedSquare);
-  if (!offered || offered.color !== side || offered.type !== move.piece) return false;
-
-  for (const uci of pv.slice(0, 8)) {
-    let reply;
-    try { reply = board.move(decode(uci)); } catch { break; }
-
-    if (reply.color !== side && reply.to === trackedSquare &&
-        reply.captured === move.piece) return true;
-
-    // Follow the offered piece if the side that moved it repositions it
-    // before the opponent takes it.
-    if (reply.color === side && reply.from === trackedSquare) {
-      trackedSquare = reply.to;
+function newlyCreatedLineTactics(Chess, fen, side, previousFen) {
+  const enemy = side === 'w' ? 'b' : 'w';
+  const values = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
+  const inspect = positionFen => {
+    const pieces = boardSquares(positionFen);
+    const found = [];
+    for (const [attackerSquare, attacker] of pieces) {
+      if (attacker.color !== side) continue;
+      let directions = [];
+      if (attacker.type === 'b' || attacker.type === 'q') {
+        directions.push([1, 1], [1, -1], [-1, 1], [-1, -1]);
+      }
+      if (attacker.type === 'r' || attacker.type === 'q') {
+        directions.push([1, 0], [-1, 0], [0, 1], [0, -1]);
+      }
+      for (const [df, dr] of directions) {
+        let first = null;
+        for (let step = 1; step < 8; step++) {
+          const file = attackerSquare.charCodeAt(0) - 97 + df * step;
+          const rank = Number(attackerSquare[1]) + dr * step;
+          if (file < 0 || file > 7 || rank < 1 || rank > 8) break;
+          const square = 'abcdefgh'[file] + rank;
+          const piece = pieces.get(square);
+          if (!piece) continue;
+          if (piece.color === side) break;
+          if (!first) {
+            first = { square, piece };
+            continue;
+          }
+          if (piece.color !== enemy) break;
+          const frontValue = values[first.piece.type] || 0;
+          const backValue = values[piece.type] || 0;
+          let motif = null;
+          if (piece.type === 'k' || (backValue >= 5 && backValue > frontValue)) {
+            motif = 'pin';
+          } else if (['k', 'q', 'r'].includes(first.piece.type) &&
+              frontValue > backValue && backValue >= 3) {
+            motif = 'skewer';
+          }
+          if (motif) {
+            found.push({
+              motif,
+              attacker: attackerSquare,
+              front: { square: first.square, piece: first.piece.type },
+              back: { square, piece: piece.type },
+            });
+          }
+          break;
+        }
+      }
     }
-    if (reply.san.endsWith('#')) break;
+    return found;
+  };
+
+  const beforeKeys = new Set(inspect(previousFen).map(item =>
+    [item.motif, item.front.square, item.back.square].join(':')
+  ));
+  return inspect(fen).filter(item =>
+    !beforeKeys.has([item.motif, item.attacker, item.front.square, item.back.square].join(':'))
+  );
+}
+
+function newlyForkedTargets(Chess, fen, move, side) {
+  if (!move?.from || !move?.to || !move.after) return [];
+  const before = new Chess(fen);
+  const after = new Chess(move.after);
+  const enemy = side === 'w' ? 'b' : 'w';
+  const targets = [];
+  const priority = { k: 100, q: 9, r: 5, b: 3, n: 3 };
+
+  for (const [square, piece] of boardSquares(after.fen())) {
+    if (piece.color !== enemy || priority[piece.type] < 3) continue;
+    const attackedByMovedPiece = after.attackers(square, side).includes(move.to);
+    const wasAttackedByMovedPiece = before.attackers(square, side).includes(move.from);
+    if (!attackedByMovedPiece || wasAttackedByMovedPiece) continue;
+    targets.push({ square, piece: piece.type });
   }
-  return false;
+
+  const checksKing = targets.some(target => target.piece === 'k') &&
+    (move.san?.includes('+') || move.san?.includes('#'));
+  const materialTargetValue = targets.reduce((total, target) =>
+    total + (target.piece === 'q' ? 9 : target.piece === 'r' ? 5 : target.piece === 'b' || target.piece === 'n' ? 3 : 0), 0);
+  const kingAndPiece = checksKing && targets.some(target => target.piece !== 'k');
+  // Two minor pieces (3+3), a rook plus a minor, or any stronger pair
+  // can form a meaningful fork. A checking king fork remains sufficient.
+  if (targets.length < 2 || (!kingAndPiece && materialTargetValue < 6)) return [];
+  return targets;
+}
+
+function forkReason(targets) {
+  const names = { k: 'rei', q: 'dama', r: 'torre', b: 'bispo', n: 'cavalo' };
+  const description = targets
+    .map(target => names[target.piece] + ' em ' + target.square)
+    .join(' e ');
+  return 'O lance criava um garfo sobre ' + description +
+    ', atacando duas peças importantes ao mesmo tempo.';
+}
+
+// Backward-compatible boolean wrapper around the bounded board-evidence detector.
+export function goodPieceSacrifice(Chess, node) {
+  return analyzePieceSacrifice(Chess, node).qualifies === true;
 }
 
 export function missedOpportunity(Chess, before, node) {
@@ -155,8 +233,50 @@ export function missedOpportunity(Chess, before, node) {
   const depth = Number(best.depth || coach.before.depth || 0);
   const afterDepth = Number(coach.after.depth || 0);
   if (depth >= 12 && afterDepth >= 10 && bestScore >= -175 && playedScore <= -300 && lost >= 325) {
-    const queen = discoveredQueenAttack(Chess, before.fen, first, side);
-    if (queen) return { ...base, kind: 'attack', reason: first.san + ' abria um ataque descoberto sobre a dama em ' + queen + '.' };
+    const fork = newlyForkedTargets(Chess, before.fen, first, side);
+    if (fork.length) {
+      return { ...base, kind: 'attack', motif: 'fork', targets: fork,
+        reason: first.san + ' criava um garfo sobre ' + fork.map(target =>
+          ({ k: 'rei', q: 'dama', r: 'torre', b: 'bispo', n: 'cavalo' })[target.piece] +
+          ' em ' + target.square).join(' e ') + '.' };
+    }
+    const lineTactics = newlyCreatedLineTactics(Chess, first.after, side, before.fen);
+    if (lineTactics.length) {
+      const tactic = lineTactics[0];
+      const names = { p: 'peão', n: 'cavalo', b: 'bispo', r: 'torre', q: 'dama', k: 'rei' };
+      const frontName = names[tactic.front.piece];
+      const backName = names[tactic.back.piece];
+      if (tactic.motif === 'pin') {
+        const absolute = tactic.back.piece === 'k';
+        const reason = absolute
+          ? first.san + ' criava uma cravada absoluta: ' + frontName + ' em ' + tactic.front.square + ' ficava alinhado com o rei em ' + tactic.back.square + '.'
+          : first.san + ' cravava o ' + frontName + ' em ' + tactic.front.square + ' contra a peça mais valiosa em ' + tactic.back.square + '.';
+        return {
+          ...base, kind: 'attack', motif: 'pin',
+          targets: [tactic.front, tactic.back], reason
+        };
+      }
+      return {
+        ...base, kind: 'attack', motif: 'skewer',
+        targets: [tactic.front, tactic.back],
+        reason: first.san + ' criava um espeto: atacava o ' + frontName + ' em ' +
+          tactic.front.square + ' e deixava o ' + backName + ' em ' + tactic.back.square + ' atrás dele.'
+      };
+    }    const discoveries = discoveredMajorAttacks(Chess, before.fen, first, side);
+    if (discoveries.length) {
+      const names = { q: 'dama', r: 'torre' };
+      const description = discoveries.map(target =>
+        names[target.piece] + ' em ' + target.square
+      ).join(' e ');
+      return {
+        ...base,
+        kind: 'attack',
+        motif: 'discovered-attack',
+        targets: discoveries,
+        reason: first.san + ' revelava um ataque descoberto sobre ' + description + '.'
+      };
+    }
+
   }
 
   const actual = inspectLine(Chess, node.fen ?? node.move.after, coach.after.pv || [], side);
