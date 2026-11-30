@@ -59,14 +59,16 @@ export function convertLichessPuzzleRow(row, ChessClass = Chess) {
   }
   if (moves.some(move => !UCI.test(move))) throw new Error('Puzzle contains a malformed UCI move.');
 
-  const board = new ChessClass(String(row.fen || ''));
+  const initialBoard = new ChessClass(String(row.fen || ''));
   let opponentMove;
-  try { opponentMove = board.move(uciMove(moves[0])); } catch { opponentMove = null; }
-  if (!opponentMove || board.isGameOver()) throw new Error('Puzzle does not have a playable initial move.');
+  try { opponentMove = initialBoard.move(uciMove(moves[0])); } catch { opponentMove = null; }
+  if (!opponentMove || initialBoard.isGameOver()) throw new Error('Puzzle does not have a playable initial move.');
 
+  const puzzleFen = initialBoard.fen();
+  const validationBoard = new ChessClass(puzzleFen);
   for (const command of moves.slice(1)) {
     let played;
-    try { played = board.move(uciMove(command)); } catch { played = null; }
+    try { played = validationBoard.move(uciMove(command)); } catch { played = null; }
     if (!played) throw new Error('Puzzle solution contains an illegal move.');
   }
 
@@ -77,7 +79,7 @@ export function convertLichessPuzzleRow(row, ChessClass = Chess) {
   return [
     String(row.id),
     rating,
-    board.fen(),
+    puzzleFen,
     moves.slice(1),
     moves[0],
     [...new Set(themes)].slice(0, 20),
