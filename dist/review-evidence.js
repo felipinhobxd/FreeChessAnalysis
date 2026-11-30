@@ -187,6 +187,119 @@ function newlyForkedTargets(Chess, fen, move, side) {
   return targets;
 }
 
+const TACTICAL_PIECE_NAMES = Object.freeze({
+  k: 'rei', q: 'dama', r: 'torre', b: 'bispo', n: 'cavalo', p: 'peão'
+});
+
+function tacticalMotifInLine(Chess, moves, side) {
+  for (let index = 0; index < moves.length; index += 1) {
+    const move = moves[index];
+    const beforeFen = move?.before;
+    if (move?.color !== side || !beforeFen || !move.after) continue;
+
+    const fork = newlyForkedTargets(Chess, beforeFen, move, side);
+    if (fork.length) {
+      return {
+        motif: 'fork',
+        targets: fork,
+        linePly: index + 1,
+        reason: move.san + ' criava um garfo sobre ' + fork.map(target =>
+          TACTICAL_PIECE_NAMES[target.piece] + ' em ' + target.square
+        ).join(' e ') + '.'
+      };
+    }
+
+    const lineTactics = newlyCreatedLineTactics(Chess, move.after, side, beforeFen);
+    if (lineTactics.length) {
+      const tactic = lineTactics[0];
+      const frontName = TACTICAL_PIECE_NAMES[tactic.front.piece];
+      const backName = TACTICAL_PIECE_NAMES[tactic.back.piece];
+      if (tactic.motif === 'pin') {
+        const absolute = tactic.back.piece === 'k';
+        return {
+          motif: 'pin',
+          targets: [tactic.front, tactic.back],
+          linePly: index + 1,
+          reason: absolute
+            ? move.san + ' criava uma cravada absoluta: ' + frontName + ' em ' +
+              tactic.front.square + ' ficava alinhado com o rei em ' + tactic.back.square + '.'
+            : move.san + ' cravava o ' + frontName + ' em ' + tactic.front.square +
+              ' contra a peça mais valiosa em ' + tactic.back.square + '.'
+        };
+      }
+      return {
+        motif: 'skewer',
+        targets: [tactic.front, tactic.back],
+        linePly: index + 1,
+        reason: move.san + ' criava um espeto: atacava o ' + frontName + ' em ' +
+          tactic.front.square + ' e deixava o ' + backName + ' em ' + tactic.back.square + ' atrás dele.'
+      };
+    }
+
+    const discoveries = discoveredMajorAttacks(Chess, beforeFen, move, side);
+    if (discoveries.length) {
+      const description = discoveries.map(target =>
+        TACTICAL_PIECE_NAMES[target.piece] + ' em ' + target.square
+      ).join(' e ');
+      return {
+        motif: 'discovered-attack',
+        targets: discoveries,
+        linePly: index + 1,
+        reason: move.san + ' revelava um ataque descoberto sobre ' + description + '.'
+      };
+    }
+  }
+  return null;
+}
+
+// A defender-removal motif is only reported when the PV proves the whole
+// sequence: the target was attacked by us, its sole defender was captured,
+// the opponent's reply did not restore protection, and our next move took it.
+function removedDefenderInLine(Chess, moves, side) {
+  const enemy = side === 'w' ? 'b' : 'w';
+  const value = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
+
+  for (let index = 0; index + 2 < moves.length; index += 1) {
+    const removal = moves[index];
+    const followUp = moves[index + 2];
+    if (removal?.color !== side || !removal.captured || !removal.before ||
+        followUp?.color !== side || !followUp.before || !followUp.captured) continue;
+
+    let before;
+    let replyPosition;
+    try {
+      before = new Chess(removal.before);
+      replyPosition = new Chess(followUp.before);
+    } catch {
+      continue;
+    }
+    const defenderSquare = removal.to;
+    const defendersPiece = before.get(defenderSquare);
+    if (!defendersPiece || defendersPiece.color !== enemy ||
+        defendersPiece.type !== removal.captured) continue;
+
+    for (const [targetSquare, target] of boardSquares(removal.before)) {
+      if (target.color !== enemy || value[target.type] < 5 || targetSquare === defenderSquare) continue;
+      const defenders = before.attackers(targetSquare, enemy);
+      if (defenders.length !== 1 || defenders[0] !== defenderSquare) continue;
+      if (!before.attackers(targetSquare, side).length) continue;
+
+      const targetAfterReply = replyPosition.get(targetSquare);
+      if (!targetAfterReply || targetAfterReply.color !== enemy || targetAfterReply.type !== target.type) continue;
+      if (replyPosition.turn() !== side || followUp.to !== targetSquare || followUp.captured !== target.type) continue;
+      if (replyPosition.attackers(targetSquare, enemy).length !== 0) continue;
+      if (!replyPosition.attackers(targetSquare, side).length) continue;
+
+      return {
+        defender: { square: defenderSquare, piece: defendersPiece.type },
+        target: { square: targetSquare, piece: target.type },
+        linePly: index + 1
+      };
+    }
+  }
+  return null;
+}
+
 function forkReason(targets) {
   const names = { k: 'rei', q: 'dama', r: 'torre', b: 'bispo', n: 'cavalo' };
   const description = targets
@@ -233,48 +346,22 @@ export function missedOpportunity(Chess, before, node) {
   const depth = Number(best.depth || coach.before.depth || 0);
   const afterDepth = Number(coach.after.depth || 0);
   if (depth >= 12 && afterDepth >= 10 && bestScore >= -175 && playedScore <= -300 && lost >= 325) {
-    const fork = newlyForkedTargets(Chess, before.fen, first, side);
-    if (fork.length) {
-      return { ...base, kind: 'attack', motif: 'fork', targets: fork,
-        reason: first.san + ' criava um garfo sobre ' + fork.map(target =>
-          ({ k: 'rei', q: 'dama', r: 'torre', b: 'bispo', n: 'cavalo' })[target.piece] +
-          ' em ' + target.square).join(' e ') + '.' };
-    }
-    const lineTactics = newlyCreatedLineTactics(Chess, first.after, side, before.fen);
-    if (lineTactics.length) {
-      const tactic = lineTactics[0];
-      const names = { p: 'peão', n: 'cavalo', b: 'bispo', r: 'torre', q: 'dama', k: 'rei' };
-      const frontName = names[tactic.front.piece];
-      const backName = names[tactic.back.piece];
-      if (tactic.motif === 'pin') {
-        const absolute = tactic.back.piece === 'k';
-        const reason = absolute
-          ? first.san + ' criava uma cravada absoluta: ' + frontName + ' em ' + tactic.front.square + ' ficava alinhado com o rei em ' + tactic.back.square + '.'
-          : first.san + ' cravava o ' + frontName + ' em ' + tactic.front.square + ' contra a peça mais valiosa em ' + tactic.back.square + '.';
-        return {
-          ...base, kind: 'attack', motif: 'pin',
-          targets: [tactic.front, tactic.back], reason
-        };
-      }
-      return {
-        ...base, kind: 'attack', motif: 'skewer',
-        targets: [tactic.front, tactic.back],
-        reason: first.san + ' criava um espeto: atacava o ' + frontName + ' em ' +
-          tactic.front.square + ' e deixava o ' + backName + ' em ' + tactic.back.square + ' atrás dele.'
-      };
-    }    const discoveries = discoveredMajorAttacks(Chess, before.fen, first, side);
-    if (discoveries.length) {
-      const names = { q: 'dama', r: 'torre' };
-      const description = discoveries.map(target =>
-        names[target.piece] + ' em ' + target.square
-      ).join(' e ');
+    const removal = removedDefenderInLine(Chess, candidate.moves, side);
+    if (removal) {
       return {
         ...base,
         kind: 'attack',
-        motif: 'discovered-attack',
-        targets: discoveries,
-        reason: first.san + ' revelava um ataque descoberto sobre ' + description + '.'
+        motif: 'remove-defender',
+        targets: [removal.defender, removal.target],
+        linePly: removal.linePly,
+        reason: 'A sequência removia o único defensor da dama em ' +
+          removal.target.square + ' e depois capturava a peça.'
       };
+    }
+
+    const lineTactic = tacticalMotifInLine(Chess, candidate.moves, side);
+    if (lineTactic) {
+      return { ...base, kind: 'attack', ...lineTactic };
     }
 
   }
