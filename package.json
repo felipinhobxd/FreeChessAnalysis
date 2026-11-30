@@ -11,7 +11,7 @@
     "build": "node tools/copy-vendor.mjs && npm run check && npm test",
     "check": "node tools/check-syntax.mjs",
     "calibration:collect": "node tools/calibrate-caps2.mjs collect --games 5000 --players 1200",
-    "calibration:sample": "node tools/select-caps2-sample.mjs --games 1500",
+    "calibration:sample": "node tools/select-caps2-sample.mjs --games 2000",
     "calibration:analyze": "node tools/calibrate-caps2.mjs analyze --depth 14",
     "calibration:analyze:sample": "node tools/calibrate-caps2.mjs analyze --depth 14 --games-file .calibration/caps2-stratified-sample.json --analysis-file .calibration/caps2-stratified-analysis.json",
     "calibration:fit": "node tools/calibrate-caps2.mjs fit",
