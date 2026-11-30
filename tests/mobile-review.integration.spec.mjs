@@ -16,7 +16,7 @@ function createDeterministicGame(plies = 8) {
   return chess.pgn();
 }
 
-async function installMockEngine(page) {
+async function installMockEngine(page, engineThreads = 1) {
   await page.evaluate(async () => {
     const { Engine } = await import('/engine.js');
     const metrics = window.__mobileReviewMetrics = {
@@ -42,7 +42,7 @@ async function installMockEngine(page) {
         version: '19.0.1',
         file: 'stockfish-19-lite-single',
         hash: 24,
-        threads: 1,
+        threads: engineThreads,
         identity: 'Stockfish 19 test double',
         native: false,
       };
@@ -77,6 +77,61 @@ async function installMockEngine(page) {
     };
   });
 }
+
+test('mobile multithreaded Lite review keeps one engine and preserves requested depth and MultiPV', async ({ browser }) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    screen: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'hardwareConcurrency', { configurable: true, value: 8 });
+    Object.defineProperty(navigator, 'deviceMemory', { configurable: true, value: 4 });
+  });
+
+  try {
+    await page.goto('/analysis');
+    await page.locator('#language-select').selectOption('en');
+    await page.locator('#community-consent-decline').click();
+    await installMockEngine(page, 7);
+    await page.locator('#language-enter').click();
+    await expect(page.locator('#board .square')).toHaveCount(64);
+    await page.locator('#tab-lines').click();
+    await page.locator('#engine-toggle').click();
+    await page.locator('#tab-import').click();
+
+    await page.evaluate(() => {
+      window.__mobileReviewMetrics.searches.length = 0;
+      window.__mobileReviewMetrics.firstSearchStartedAt = null;
+      window.__mobileReviewMetrics.secondWorkerReadyAt = null;
+    });
+    const pgn = createDeterministicGame(12);
+    await page.locator('#game-input').fill(pgn);
+    await page.locator('#submit').click();
+    await expect(page.locator('#move-list button')).toHaveCount(12);
+    await expect(page.locator('#report-status')).toContainText(
+      'Review complete · depth 14',
+      { timeout: 20_000 },
+    );
+
+    const metrics = await page.evaluate(() => ({
+      engineIds: window.__mobileReviewMetrics.engineIds,
+      searches: window.__mobileReviewMetrics.searches,
+    }));
+    expect(metrics.engineIds).toHaveLength(1);
+    expect(new Set(metrics.searches.map(search => search.workerId)).size).toBe(1);
+    expect(metrics.searches.length).toBeGreaterThan(1);
+    for (const search of metrics.searches) {
+      expect(search.requestedDepth).toBe(14);
+      expect(search.requestedMultiPV).toBe(3);
+    }
+  } finally {
+    await context.close();
+  }
+});
 
 test('mobile Lite review uses two workers without changing depth or MultiPV', async ({ browser }) => {
   const context = await browser.newContext({
