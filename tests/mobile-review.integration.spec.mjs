@@ -17,7 +17,7 @@ function createDeterministicGame(plies = 8) {
 }
 
 async function installMockEngine(page, engineThreads = 1) {
-  await page.evaluate(async () => {
+  await page.evaluate(async (engineThreads) => {
     const { Engine } = await import('/engine.js');
     const metrics = window.__mobileReviewMetrics = {
       nextEngineId: 0,
@@ -75,7 +75,7 @@ async function installMockEngine(page, engineThreads = 1) {
         })),
       };
     };
-  });
+  }, engineThreads);
 }
 
 test('mobile multithreaded Lite review keeps one engine and preserves requested depth and MultiPV', async ({ browser }) => {
