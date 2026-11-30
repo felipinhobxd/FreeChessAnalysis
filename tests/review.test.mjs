@@ -217,6 +217,18 @@ test('defender removal is not claimed when the target has a second defender', ()
   assert.notEqual(result?.motif, 'remove-defender');
 });
 
+test('an already existing pin is not reported as a newly created tactic', () => {
+  const fen = 'k7/n6p/8/8/8/8/7P/R3K3 w - - 0 1';
+  const opportunity = position(
+    fen,
+    'Kd2',
+    cp(550, ['h2h3', 'h7h6'], 14),
+    cp(-400, [], 14),
+  );
+  const result = missedOpportunity(Chess, opportunity.parent, opportunity);
+  assert.notEqual(result?.motif, 'pin');
+});
+
 test('missed-opportunity detector recognizes a discovered attack against a queen', () => {
   const fen = 'q6k/8/8/8/N7/8/8/R3K3 w - - 0 1';
   const discovery = position(
