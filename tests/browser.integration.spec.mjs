@@ -398,6 +398,57 @@ test('community puzzles can be loaded from a Lichess puzzle link', async ({ page
   await expect(page.locator('#community-puzzle-id')).toHaveValue('m5n0s');
 });
 
+test('community puzzle library loads a local Lichess catalog shard and solves without API calls', async ({ page }) => {
+  await openBoard(page);
+  const requests = [];
+  page.on('request', request => {
+    if (request.url().includes('lichess.org/api/puzzle')) requests.push(request.url());
+  });
+
+  await page.route('**/puzzle-catalog/catalog-index.json', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      schemaVersion: 1,
+      source: 'Lichess public puzzle database',
+      license: 'CC0',
+      total: 50000,
+      shards: [{ key: '1400-1799', minRating: 1400, maxRating: 1799, count: 1, file: 'puzzles-1400-1799.json' }],
+    }),
+  }));
+  await page.route('**/puzzle-catalog/puzzles-1400-1799.json', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      puzzles: [[
+        'm5n0s', 1957,
+        'r1bqr1k1/pp3ppp/2p2n2/3p2B1/8/2P1P3/PP1N1PPb/1BRQ1RK1 w - - 0 1',
+        ['g1h2', 'f6g4', 'd1g4', 'c8g4', 'g5d8'],
+        'e5h2',
+        ['opening', 'advantage', 'long', 'hangingPiece'],
+        85080,
+      ]],
+    }),
+  }));
+
+  await page.locator('#tab-puzzles').click();
+  await page.locator('#puzzle-mode-community').click();
+  await page.locator('#community-puzzle-rating').selectOption('1400-1799');
+  await page.locator('#community-puzzle-theme').selectOption('hangingPiece');
+  await page.locator('#community-puzzle-next').click();
+
+  await expect(page.locator('#community-puzzle-catalog-count')).toContainText('50,000');
+  await expect(page.locator('#community-puzzle-card')).toContainText('1957');
+  await expect(page.locator('#community-puzzle-card')).toContainText('Find the best move for White.');
+  for (const [from, to] of [['g1', 'h2'], ['d1', 'g4'], ['g5', 'd8']]) {
+    await square(page, from).click();
+    await square(page, to).click();
+  }
+  await expect(page.locator('#community-puzzle-card')).toContainText('Puzzle solved!');
+  await expect(page.locator('#ply-count')).toHaveText(/^0/);
+  expect(requests).toEqual([]);
+});
+
 test('clicks, repeated drags and keyboard input each play a single legal move', async ({ page }) => {
   await openBoard(page);
   await square(page, 'e2').click();
