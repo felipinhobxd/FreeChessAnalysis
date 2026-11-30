@@ -26,7 +26,7 @@ test('recognizes a voluntary knight offer with lasting material cost', () => {
 
 test('rejects a bishop offer that is fully refunded by a same-square recapture', () => {
   const node = played(
-    '7k/8/2b5/8/B7/8/8/1R5K w - - 0 1',
+    '7k/8/2b5/8/B7/8/8/KR6 w - - 0 1',
     'Bb5'
   );
   const result = analyzePieceSacrifice(Chess, node);
