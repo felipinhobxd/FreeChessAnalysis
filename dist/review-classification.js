@@ -53,7 +53,7 @@ export function classifyReviewMove({
 
   // Great is reserved for an accepted, near-unique move in a live position.
   // Equal/near-equal MultiPV choices must not inflate the Great count.
-  const margin = multiPvMargin(alternatives, side, winK);
+  const margin = multiPvMargin(alternatives, side);
   const isCriticalMove = accepted && margin >= 14 &&
     beforeChance > 10 && beforeChance < 90 &&
     afterChance >= Math.max(30, beforeChance - 2);
