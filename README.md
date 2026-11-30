@@ -36,6 +36,7 @@ Import a game or explore a position. Review the decisions, find missed chances, 
 | Stockfish 19 engine analysis | Move classifications and accuracy | Interactive analysis board |
 | Missed tactical opportunities | Game performance estimates | PGN and FEN import/export |
 | Evaluation graph and engine lines | Guided game review and puzzles | Local study archive and optional cloud sync |
+| Stockfish 19 analysis | Lichess community puzzles | Import/export for PGN and FEN |
 
 ## ⚙ Choose your engine
 
