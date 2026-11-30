@@ -27,7 +27,8 @@ export function selectCatalogPuzzle(rows, {
   if (!eligible.length) return null;
 
   const unseen = eligible.filter(row => !seenIds.has(row[0]));
-  const pool = unseen.length ? unseen : eligible;
+  if (!unseen.length) return null;
+  const pool = unseen;
   const value = Number(random());
   const index = Math.min(pool.length - 1, Math.max(0, Math.floor(value * pool.length)));
   return pool[index];
