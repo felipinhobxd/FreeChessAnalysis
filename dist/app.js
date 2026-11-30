@@ -1097,6 +1097,11 @@ async function reviewExploration(node, engine, cache, depth, count, task, status
   const parentProgress = liveProgressMap(parent, cache, count);
   const nodeProgress = liveProgressMap(node, cache, count);
   const positionSearch = position => compactSearchPosition([root, ...pathTo(position)]);
+  node.liveMoveFeedback = {
+    stage: 'reference', depth: 0, maxDepth: depth,
+    classification: null, final: false,
+  };
+  render();
 
   async function ensureReference(position, role) {
     const progress = liveProgressMap(position, cache, count);
