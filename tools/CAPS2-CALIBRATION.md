@@ -56,7 +56,7 @@ Analyze only that sample with the application's Stockfish 19 Lite single-threade
 npm run calibration:analyze:sample
 
 # Optional: explicitly use all six CPU cores on a six-core machine
-node tools/calibrate-caps2.mjs analyze --depth 14 --games-file .calibration/caps2-stratified-sample.json --analysis-file .calibration/caps2-stratified-analysis.json --workers 6
+npm run calibration:analyze:sample -- --workers 6
 ~~~
 
 Fit and validate the research model into the separate `.calibration` directory:

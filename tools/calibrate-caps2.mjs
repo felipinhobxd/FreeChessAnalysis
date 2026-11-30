@@ -315,7 +315,10 @@ class UciEngine {
         predicate, resolve: resolveWaiter, reject: rejectWaiter,
         timer: setTimeout(() => {
           this.waiters = this.waiters.filter(item => item !== waiter);
-          rejectWaiter(new Error('Stockfish worker ' + this.workerId + ' did not respond in time.'));
+          const error = new Error('Stockfish worker ' + this.workerId + ' did not respond in time.');
+          rejectWaiter(error);
+          this.fail(error);
+          try { this.child?.kill(); } catch {}
         }, timeout)
       };
       this.waiters.push(waiter);
@@ -341,6 +344,7 @@ class UciEngine {
         this.line(line);
       }
     });
+    this.child.stderr.on('data', () => {}); // Drain stderr so a full pipe can never stall the engine.
     this.child.stdin.on('error', error => {
       if (!this.closing) this.fail(error);
     });
