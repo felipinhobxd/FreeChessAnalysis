@@ -92,33 +92,201 @@ function discoveredQueenAttack(Chess, fen, move, side) {
   return null;
 }
 
-// Return true only when the actual move offers a minor/major piece and the
-// opponent's best post-move principal variation concretely captures that piece.
+// Material values are used only to confirm that the offer leaves a real
+// investment after short, legal recapture sequences. Positional compensation
+// is assessed separately by the engine-based Brilliant eligibility gate.
+const SACRIFICE_PIECES = new Set(['n', 'b', 'r', 'q']);
+const SACRIFICE_MIN_NET_COST = 0.75;
+const SACRIFICE_EXCHANGE_PLIES = 6;
+const SACRIFICE_SEARCH_BUDGET = 192;
+
+function materialDeltaForMove(move, perspective) {
+  const sign = move.color === perspective ? 1 : -1;
+  let delta = 0;
+  if (move.captured) delta += sign * values[move.captured];
+  if (move.promotion) delta += sign * (values[move.promotion] - values.p);
+  return delta;
+}
+
+function hypotheticalOpponentTurn(Chess, fen, side) {
+  const fields = String(fen || '').trim().split(/\\s+/);
+  if (fields.length < 6 || !['w', 'b'].includes(fields[1])) return null;
+  const board = new Chess(fen);
+  // A move cannot be offered voluntarily while the mover is in check: a
+  // hypothetical pass would not represent a legal chess position.
+  if (board.isCheck()) return null;
+  fields[1] = side === 'w' ? 'b' : 'w';
+  // En-passant rights belong only to the actual side-to-move.
+  fields[3] = '-';
+  try {
+    return new Chess(fields.join(' '));
+  } catch {
+    return null;
+  }
+}
+
+function exchangeContinuation(board, target, perspective, remainingPlies, budget) {
+  if (remainingPlies <= 0) return 0;
+  if (--budget.remaining < 0) {
+    budget.exhausted = true;
+    return null;
+  }
+
+  const captures = board.moves({ verbose: true }).filter(move =>
+    move.to === target && Boolean(move.captured)
+  );
+  if (!captures.length) return 0;
+
+  const maximizing = board.turn() === perspective;
+  let best = 0; // Either side may stop the local exchange.
+  for (const candidate of captures) {
+    let played;
+    try {
+      played = board.move({
+        from: candidate.from,
+        to: candidate.to,
+        promotion: candidate.promotion
+      });
+    } catch {
+      continue;
+    }
+    const continuation = exchangeContinuation(
+      board, target, perspective, remainingPlies - 1, budget
+    );
+    board.undo();
+    if (continuation === null) return null;
+
+    const value = materialDeltaForMove(played, perspective) + continuation;
+    best = maximizing ? Math.max(best, value) : Math.min(best, value);
+  }
+  return best;
+}
+
+// Force the initial offer to be accepted, then let both sides choose the best
+// legal recaptures on that square. The result is from the sacrificing side's
+// material perspective; a negative value is an unrepaid material investment.
+function bestAcceptedExchangeBalance(board, target, perspective, budget) {
+  const captures = board.moves({ verbose: true }).filter(move =>
+    move.to === target && Boolean(move.captured)
+  );
+  if (!captures.length) return null;
+
+  let worstForSacrificer = Infinity;
+  for (const candidate of captures) {
+    let played;
+    try {
+      played = board.move({
+        from: candidate.from,
+        to: candidate.to,
+        promotion: candidate.promotion
+      });
+    } catch {
+      continue;
+    }
+    const continuation = exchangeContinuation(
+      board, target, perspective, SACRIFICE_EXCHANGE_PLIES - 1, budget
+    );
+    board.undo();
+    if (continuation === null) return null;
+
+    const balance = materialDeltaForMove(played, perspective) + continuation;
+    worstForSacrificer = Math.min(worstForSacrificer, balance);
+  }
+  return Number.isFinite(worstForSacrificer) ? worstForSacrificer : null;
+}
+
+function bestCaptureLoss(board, target, perspective, budget) {
+  const balance = bestAcceptedExchangeBalance(board, target, perspective, budget);
+  return balance === null ? null : Math.max(0, -balance);
+}
+
+function inspectOfferedPieceLine(Chess, fen, pv, perspective, target, pieceType) {
+  const board = new Chess(fen);
+  let trackedSquare = target;
+  let capturedOffer = false;
+  let material = 0;
+  let plies = 0;
+
+  for (const uci of (pv || []).slice(0, 8)) {
+    let played;
+    try {
+      played = board.move(decode(uci));
+    } catch {
+      break;
+    }
+    plies++;
+    material += materialDeltaForMove(played, perspective);
+
+    if (played.color !== perspective && played.to === trackedSquare &&
+        played.captured === pieceType) {
+      capturedOffer = true;
+    }
+    if (played.color === perspective && played.from === trackedSquare) {
+      trackedSquare = played.to;
+    }
+    if (played.san.endsWith('#')) break;
+  }
+  return { capturedOffer, material, plies };
+}
+
+// A Brilliant candidate must create a new, legal offer of a knight, bishop,
+// rook or queen. We compare legal exchange cost before and after the move,
+// follow short recaptures, and account for material won by the offered move.
+// The opponent may decline the offer: an engine PV that declines it does not
+// erase a real offer. Equal trades and quick material refunds do not qualify.
 export function goodPieceSacrifice(Chess, node) {
   const move = node?.move;
-  const pv = node?.coach?.after?.pv;
-  if (!move || !Array.isArray(pv) || !pv.length ||
-      !['n', 'b', 'r', 'q'].includes(move.piece)) return false;
+  const parentFen = node?.parent?.fen;
+  const afterFen = node?.fen || move?.after;
+  if (!move || !parentFen || !afterFen || !SACRIFICE_PIECES.has(move.piece)) return false;
 
   const side = move.color;
-  const board = new Chess(node.fen || move.after);
-  let trackedSquare = move.to;
-  const offered = board.get(trackedSquare);
-  if (!offered || offered.color !== side || offered.type !== move.piece) return false;
+  const before = new Chess(parentFen);
+  if (before.isCheck() || before.moves().length <= 1) return false;
 
-  for (const uci of pv.slice(0, 8)) {
-    let reply;
-    try { reply = board.move(decode(uci)); } catch { break; }
+  const after = new Chess(afterFen);
+  if (after.turn() === side) return false;
 
-    if (reply.color !== side && reply.to === trackedSquare &&
-        reply.captured === move.piece) return true;
+  const beforeOpponent = hypotheticalOpponentTurn(Chess, parentFen, side);
+  if (!beforeOpponent) return false;
 
-    // Follow the offered piece if the side that moved it repositions it
-    // before the opponent takes it.
-    if (reply.color === side && reply.from === trackedSquare) {
-      trackedSquare = reply.to;
+  const budget = { remaining: SACRIFICE_SEARCH_BUDGET, exhausted: false };
+  const moveCredit = materialDeltaForMove(move, side);
+
+  for (const square of after.findPiece({ color: side })) {
+    const piece = after.get(square);
+    if (!piece || !SACRIFICE_PIECES.has(piece.type)) continue;
+
+    // A moved piece is traced back to its origin. An unmoved piece is traced
+    // to the same square, which catches offers created by removing a defender.
+    const source = square === move.to && piece.type === move.piece
+      ? move.from
+      : square;
+    const priorPiece = before.get(source);
+    const isSamePiece = priorPiece?.color === side && priorPiece.type === piece.type;
+    if (!isSamePiece) continue;
+
+    const priorLoss = bestCaptureLoss(beforeOpponent, source, side, budget);
+    const offeredLoss = bestCaptureLoss(after, square, side, budget);
+    if (budget.exhausted) return false;
+    if (offeredLoss === null || offeredLoss < SACRIFICE_MIN_NET_COST) continue;
+
+    const newlyOffered = offeredLoss - (priorLoss ?? 0);
+    const netInvestment = newlyOffered - moveCredit;
+    if (netInvestment < SACRIFICE_MIN_NET_COST) continue;
+
+    const line = inspectOfferedPieceLine(
+      Chess, afterFen, node.coach?.after?.pv || [], side, square, piece.type
+    );
+    if (line.capturedOffer) {
+      // If the main line accepts the offer, include every capture and
+      // promotion in the short continuation. This rejects exchange refunds
+      // and counter-captures on other squares.
+      const actualNetInvestment = moveCredit + line.material;
+      if (actualNetInvestment >= -0.5) continue;
     }
-    if (reply.san.endsWith('#')) break;
+
+    return true;
   }
   return false;
 }
