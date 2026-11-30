@@ -309,6 +309,26 @@ test('the actual Stockfish Lite worker initializes and returns a legal best move
   expect(result.lines.length).toBeGreaterThan(0);
 });
 
+test('a move outside the imported PGN receives progressive Stockfish feedback', async ({ page }) => {
+  await serveBundledLite(page);
+  await openBoard(page);
+  await page.locator('#game-input').fill([
+    '[Event "Exploratory analysis fixture"]',
+    '[White "White"]',
+    '[Black "Black"]',
+    '[Result "*"]',
+    '',
+    '1. e4 e5 *',
+  ].join('\n'));
+  await page.locator('#submit').click();
+  await expect(page.locator('#ply-count')).toHaveText('2 moves');
+  await square(page, 'g1').click();
+  await square(page, 'f3').click();
+  await expect(page.locator('#board-feedback')).toContainText('profundidade', { timeout: 120_000 });
+  await expect(page.locator('#board-feedback')).toContainText('14/14', { timeout: 180_000 });
+  await expect(page.locator('#move-list')).toContainText('Nf3');
+});
+
 test('clicks, repeated drags and keyboard input each play a single legal move', async ({ page }) => {
   await openBoard(page);
   await square(page, 'e2').click();
