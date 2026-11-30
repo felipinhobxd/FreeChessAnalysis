@@ -238,7 +238,7 @@ export function goodPieceSacrifice(Chess, node) {
   const move = node?.move;
   const parentFen = node?.parent?.fen;
   const afterFen = node?.fen || move?.after;
-  if (!move || !parentFen || !afterFen || !SACRIFICE_PIECES.has(move.piece)) return false;
+  if (!move || !parentFen || !afterFen) return false;
 
   const side = move.color;
   const before = new Chess(parentFen);
