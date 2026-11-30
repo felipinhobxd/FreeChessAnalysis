@@ -168,6 +168,55 @@ test('missed-opportunity detector recognizes a fork between two minor pieces', (
   ]);
 });
 
+test('missed-opportunity detector recognizes the removal of a sole defender before winning a queen', () => {
+  const fen = '3q3k/p1b5/8/1N6/8/8/7P/3R2K1 w - - 0 1';
+  const opportunity = position(
+    fen,
+    'h3',
+    cp(550, ['b5c7', 'a7a6', 'd1d8'], 14),
+    cp(-400, [], 14),
+  );
+  const result = missedOpportunity(Chess, opportunity.parent, opportunity);
+  assert.equal(result?.kind, 'attack');
+  assert.equal(result?.motif, 'remove-defender');
+  assert.deepEqual(result?.targets, [
+    { square: 'c7', piece: 'b' },
+    { square: 'd8', piece: 'q' },
+  ]);
+  assert.equal(result?.linePly, 1);
+  assert.match(result?.reason || '', /único defensor.*dama em d8/);
+});
+
+test('missed-opportunity detector scans later plies for a tactical fork in a longer combination', () => {
+  const fen = 'k1r5/p7/8/3N4/8/8/8/4K3 w - - 0 1';
+  const opportunity = position(
+    fen,
+    'Kd2',
+    cp(550, ['e1f2', 'a7a6', 'd5b6'], 14),
+    cp(-400, [], 14),
+  );
+  const result = missedOpportunity(Chess, opportunity.parent, opportunity);
+  assert.equal(result?.kind, 'attack');
+  assert.equal(result?.motif, 'fork');
+  assert.equal(result?.linePly, 3);
+  assert.deepEqual(result?.targets, [
+    { square: 'a8', piece: 'k' },
+    { square: 'c8', piece: 'r' },
+  ]);
+});
+
+test('defender removal is not claimed when the target has a second defender', () => {
+  const fen = '3q3k/p1b2n2/8/1N6/8/8/7P/3R2K1 w - - 0 1';
+  const opportunity = position(
+    fen,
+    'h3',
+    cp(550, ['b5c7', 'a7a6', 'd1d8'], 14),
+    cp(-400, [], 14),
+  );
+  const result = missedOpportunity(Chess, opportunity.parent, opportunity);
+  assert.notEqual(result?.motif, 'remove-defender');
+});
+
 test('missed-opportunity detector recognizes a discovered attack against a queen', () => {
   const fen = 'q6k/8/8/8/N7/8/8/R3K3 w - - 0 1';
   const discovery = position(
