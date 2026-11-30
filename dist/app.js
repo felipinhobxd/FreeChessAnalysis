@@ -1060,16 +1060,30 @@ function renderPhaseReport(path) {
 
 async function reviewExploration(node, engine, cache, depth, task) {
   async function evaluate(position) {
-    if (position.terminal) return {lines:[position.terminal],best:null};
+    if (position.terminal) return {lines:[position.terminal],best:null,searchHistory:null};
     const saved = position.reviewData;
-    if (reviewLinesFor(saved, cache, depth, 3)) return saved.result;
+    if (reviewLinesFor(saved, cache, depth, 3)) {
+      return {...saved.result,searchHistory:saved.searchHistory||null};
+    }
     const search = compactSearchPosition([root, ...pathTo(position)]);
-    const raw = await engine.search(search.fen, search.moves, depth, 3, { signal:task.controller.signal });
+    const searchHistory = [];
+    const raw = await engine.search(search.fen, search.moves, depth, 3, {
+      signal:task.controller.signal,
+      update:lines => {
+        if (!Array.isArray(lines) || lines.length < 2 || !lines[0]?.pv?.[0]) return;
+        searchHistory.push({
+          depth: lines[0].depth,
+          bestMove: lines[0].pv[0],
+          secondMove: lines[1]?.pv?.[0] || null,
+          thirdMove: lines[2]?.pv?.[0] || null
+        });
+      }
+    });
     if (live !== task) throw new DOMException('Cancelled','AbortError');
     if (!raw.lines.length) throw new Error('O motor não retornou uma avaliação.');
     const result = {...raw, lines:raw.lines.map(line => normalizeLine(line, position))};
-    position.reviewData = {cache,depth,multiPV:3,result};
-    return result;
+    position.reviewData = {cache,depth,multiPV:3,result,searchHistory};
+    return {...result,searchHistory};
   }
   const parent = node.parent;
   const before = await evaluate(parent);
@@ -1080,12 +1094,12 @@ async function reviewExploration(node, engine, cache, depth, task) {
   node.evaluation = after.lines[0];
   node.best = after.best;
   node.depth = node.terminal ? depth : node.evaluation.depth;
-  gradeMove(node, before.lines, before.best, pathTo(node).length);
+  gradeMove(node, before.lines, before.best, pathTo(node).length, before.searchHistory);
 }
 
-function gradeMove(node, choices, best, index) {
+function gradeMove(node, choices, best, index, searchHistory = null) {
   const before = choices[0];
-  node.coach = {before,after:node.evaluation,best,choices};
+  node.coach = {before,after:node.evaluation,best,choices,searchHistory};
   node.forced = new Chess(node.parent.fen).moves().length <= 1;
   node.accuracy = moveAccuracyBetween(before,node.evaluation,node.move.color,gameTimeClass(gameHeaders));
   node.aspects = null;
@@ -1961,6 +1975,7 @@ function reviewClass(node, before, after, previousBest, runnersUp, index) {
     sacrificeEvidence,
     timeClass,
     ratingDifference,
+    searchHistory: node.coach?.searchHistory || null,
   });
 }
 function stopReview(resumeLive = true) {
@@ -2052,7 +2067,7 @@ async function runReview() {
       if (!positionResults[moveIndex - 1] || !positionResults[moveIndex]) return;
       const before = path[moveIndex - 1];
       const node = path[moveIndex];
-      gradeMove(node, before.lines, before.best, moveIndex);
+      gradeMove(node, before.lines, before.best, moveIndex, before.searchHistory);
       gradedMoves.add(moveIndex);
     };
 
@@ -2076,20 +2091,35 @@ async function runReview() {
 
         const node = path[index];
         let result = node.terminal ? { lines: [node.terminal], best: null } : null;
+        node.searchHistory = null;
         if (!result && reviewLinesFor(node.reviewData, cache, depth, 3)) {
           result = node.reviewData.result;
+          node.searchHistory = node.reviewData.searchHistory || null;
         }
         if (!result) {
+          const searchHistory = [];
           const raw = await worker.search(
             path[searchBaseIndexes[index]].fen,
             commands.slice(searchBaseIndexes[index], index),
             depth,
             3,
-            { signal: task.controller.signal },
+            {
+              signal: task.controller.signal,
+              update: lines => {
+                if (!Array.isArray(lines) || lines.length < 2 || !lines[0]?.pv?.[0]) return;
+                searchHistory.push({
+                  depth: lines[0].depth,
+                  bestMove: lines[0].pv[0],
+                  secondMove: lines[1]?.pv?.[0] || null,
+                  thirdMove: lines[2]?.pv?.[0] || null
+                });
+              }
+            },
           );
           if (!raw.lines.length) throw new Error('O motor não retornou uma avaliação.');
           result = { ...raw, lines: raw.lines.map(line => normalizeLine(line, node)) };
-          node.reviewData = { depth, cache, multiPV: 3, result };
+          node.searchHistory = searchHistory;
+          node.reviewData = { depth, cache, multiPV: 3, result, searchHistory };
         }
         if (review !== task) return;
 
