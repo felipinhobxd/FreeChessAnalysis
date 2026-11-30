@@ -15,6 +15,7 @@ import { puzzleHintSquare } from './puzzle-hints.js';
 import { icon, unlockSound, boardSound, setBoardVolume, moveSound, mateCelebration, clearMateCelebration } from './board-ui.js';
 import { exportStudyPgn } from './study-export.js';
 import { initLanguage, setLanguage, getLanguage, translate } from './i18n.js';
+import { normalizeCommunityPuzzle, createCommunityPuzzleState, applyCommunityPuzzleMove, communityPuzzleSolutionSan } from './community-puzzles.js';
 import { recordedRating, sourcePool } from './game-rating.js';
 import { classifyReviewMove, winPercent, searchComplexityEvidence } from './review-classification.js';
 import { expectedPointsLoss } from './expected-points-model.js';
@@ -267,6 +268,11 @@ let pendingPromotion;
 let sharedEngine;
 let engineProfile;
 let activePuzzle;
+let activeCommunityPuzzle;
+let puzzleMode = 'game';
+let communityPuzzleLoading = false;
+let communityPuzzleError = '';
+let communityPuzzleRequest = false;
 let mateTimer;
 let fullscreenFallback = false;
 const puzzleProgress = new Map();
@@ -341,6 +347,7 @@ function linePath(node) {
 }
 
 function boardAt(node) {
+  if (node?.communityPuzzle) return new Chess(node.fen);
   const board = new Chess(root.fen);
   for (const item of pathTo(node)) board.move(moveFromUci(uci(item.move)));
   return board;
@@ -404,6 +411,7 @@ function setGame({ pgn, fen, ply, side } = {}, shouldReview = false) {
   clearTimeout(soundTimer);
   hideMate();
   activePuzzle = null;
+  puzzleMode = 'game';
   puzzleProgress.clear();
   positions.clear();
   boardMarks = [];
@@ -439,12 +447,14 @@ function setGame({ pgn, fen, ply, side } = {}, shouldReview = false) {
 }
 
 function activeChallenge() {
-  return tab === 'puzzles' ? activePuzzle : null;
+  if (tab !== 'puzzles') return null;
+  return puzzleMode === 'community' ? activeCommunityPuzzle : activePuzzle;
 }
 
 function shownPosition() {
   const puzzle = activeChallenge();
   if (!puzzle) return demo?.frames[demo.index] ?? cursor;
+  if (puzzle.source === 'lichess') return puzzle.position;
   return puzzle.reviewPath?.[puzzle.reviewIndex] ?? puzzle.result ?? puzzle.node.parent;
 }
 
@@ -1595,6 +1605,7 @@ function puzzleHint(puzzle) {
 
 function startPuzzle(node) {
   if (!isTrainingMove(node)) return;
+  puzzleMode = 'game';
   if (!puzzleProgress.has(node.id)) puzzleProgress.set(node.id, createPuzzleState(node));
   activePuzzle = puzzleProgress.get(node.id);
   scheduleStudy();
@@ -1607,6 +1618,14 @@ function startPuzzle(node) {
 function submitPuzzleMove(command) {
   const puzzle = activeChallenge();
   if (!puzzle || puzzle.status !== 'active' || puzzle.reviewIndex !== puzzle.decisionIndex) return;
+  if (puzzle.source === 'lichess') {
+    const result = applyCommunityPuzzleMove(puzzle, command, Chess);
+    if (result.kind === 'illegal') { playSound('illegal'); return; }
+    for (const move of result.moves ?? []) playSound(moveSound(move));
+    selected = null;
+    render();
+    return;
+  }
   const position = shownPosition();
   const board = boardAt(position);
   let move;
@@ -1639,7 +1658,133 @@ function submitPuzzleMove(command) {
   scheduleStudy();
 }
 
+function parseCommunityPuzzleId(value) {
+  const input = String(value || '').trim();
+  const linked = input.match(/lichess\\.org\\/training\\/([a-z0-9]{4,16})/i);
+  const direct = input.match(/^([a-z0-9]{4,16})$/i);
+  return (linked?.[1] || direct?.[1] || '').toLowerCase();
+}
+
+async function requestCommunityPuzzle(id = null) {
+  if (communityPuzzleRequest) return;
+  communityPuzzleRequest = true;
+  communityPuzzleLoading = true;
+  communityPuzzleError = '';
+  render();
+  try {
+    const endpoint = id
+      ? 'https://lichess.org/api/puzzle/' + encodeURIComponent(id)
+      : 'https://lichess.org/api/puzzle/daily';
+    const response = await fetch(endpoint, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) throw new Error('Puzzle request failed.');
+    const payload = await response.json();
+    const normalized = normalizeCommunityPuzzle(payload, Chess);
+    activeCommunityPuzzle = createCommunityPuzzleState(normalized, Chess);
+    $('community-puzzle-id').value = normalized.id;
+  } catch {
+    communityPuzzleError = translate('Não foi possível carregar o puzzle. Verifique sua conexão ou o código.');
+  } finally {
+    communityPuzzleLoading = false;
+    communityPuzzleRequest = false;
+    render();
+  }
+}
+
+function setPuzzleMode(mode) {
+  puzzleMode = mode === 'community' ? 'community' : 'game';
+  selected = null;
+  render();
+  if (puzzleMode === 'community' && !activeCommunityPuzzle && !communityPuzzleLoading) {
+    void requestCommunityPuzzle();
+  }
+}
+
+function renderCommunityPuzzles() {
+  const puzzle = activeCommunityPuzzle;
+  const card = $('community-puzzle-card');
+  const lives = $('puzzle-lives');
+  const status = $('community-puzzle-status');
+  const error = $('community-puzzle-error');
+  card.replaceChildren();
+  status.hidden = !communityPuzzleLoading;
+  status.textContent = communityPuzzleLoading ? translate('Carregando puzzle…') : '';
+  error.hidden = !communityPuzzleError;
+  error.textContent = communityPuzzleError;
+  lives.replaceChildren();
+  lives.hidden = !puzzle || puzzle.status !== 'active';
+  if (puzzle?.status === 'active') {
+    lives.setAttribute('aria-label', translate(puzzle.lives + ' de 3 vidas'));
+    for (let index = 0; index < 3; index += 1) {
+      const heart = element('span', undefined, index < puzzle.lives ? '' : 'lost');
+      heart.append(icon('heart'));
+      heart.setAttribute('aria-hidden', 'true');
+      lives.append(heart);
+    }
+  }
+
+  if (!puzzle) {
+    card.append(element('p', translate('Nenhum puzzle carregado. Busque o puzzle do dia ou informe um código do Lichess.'), 'muted'));
+    return;
+  }
+
+  const panel = element('div', undefined, 'puzzle-card community-puzzle-card');
+  const metadata = element('div', undefined, 'community-puzzle-meta');
+  metadata.append(element('span', translate('Rating do puzzle') + ': ' + puzzle.rating));
+  for (const theme of puzzle.themes) {
+    metadata.append(element('span', theme.replace(/([A-Z])/g, ' $1').trim()));
+  }
+  panel.append(metadata);
+
+  if (puzzle.status === 'active') {
+    const color = puzzle.node.move.color === 'w' ? 'brancas' : 'pretas';
+    panel.append(
+      element('h4', translate(color === 'brancas' ? 'Encontre o melhor lance para as brancas.' : 'Encontre o melhor lance para as pretas.')),
+    );
+    if (puzzle.lastFeedback === 'wrong') {
+      panel.append(element('p', translate('Esse lance não resolve. Tente novamente.'), 'puzzle-feedback-wrong'));
+    } else if (puzzle.lastFeedback === 'correct') {
+      panel.append(element('p', translate('Lance correto! Continue.'), 'puzzle-feedback-correct'));
+    }
+
+    const hint = element('button', translate(puzzle.hint ? 'Ocultar dica' : 'Ver dica'), 'mini puzzle-hint-button');
+    hint.type = 'button';
+    hint.setAttribute('aria-expanded', String(puzzle.hint));
+    hint.onclick = () => {
+      puzzle.hint = !puzzle.hint;
+      selected = null;
+      render();
+    };
+    panel.append(hint);
+    if (puzzle.hint) {
+      panel.append(element('p', translate('Dica: procure a peça que inicia a combinação.'), 'puzzle-hint'));
+    }
+  } else if (puzzle.status === 'solved') {
+    panel.append(element('h4', translate('Puzzle resolvido!'), 'puzzle-done'));
+    panel.append(element('p', communityPuzzleSolutionSan(puzzle, Chess), 'coach-line'));
+  } else {
+    panel.append(element('h4', translate('Você ficou sem vidas. Solução:'), 'puzzle-failed'));
+    panel.append(element('p', communityPuzzleSolutionSan(puzzle, Chess), 'coach-line'));
+  }
+
+  const source = element('a', translate('Ver no Lichess'), 'community-puzzle-source');
+  source.href = 'https://lichess.org/training/' + encodeURIComponent(puzzle.id);
+  source.target = '_blank';
+  source.rel = 'noreferrer';
+  panel.append(source);
+  card.append(panel);
+}
+
 function renderPuzzles() {
+  const community = puzzleMode === 'community';
+  $('game-puzzle-panel').hidden = community;
+  $('community-puzzle-panel').hidden = !community;
+  $('puzzle-mode-game').setAttribute('aria-pressed', String(!community));
+  $('puzzle-mode-community').setAttribute('aria-pressed', String(community));
+  $('puzzle-panel-heading').textContent = translate(community ? 'Puzzles da comunidade' : 'Puzzles da partida');
+  if (community) { renderCommunityPuzzles(); return; }
   const training = mainPath().filter(isTrainingMove);
   const solved = training.filter(node => puzzleProgress.get(node.id)?.status === 'solved').length;
   const puzzle = activeChallenge();
@@ -3000,6 +3145,21 @@ function bindEvents() {
     $('review-summary').scrollTop = 0;
     $('review-heading').focus({ preventScroll: true });
   };
+  $('puzzle-mode-game').onclick = () => setPuzzleMode('game');
+  $('puzzle-mode-community').onclick = () => setPuzzleMode('community');
+  $('community-puzzle-daily').onclick = () => void requestCommunityPuzzle();
+  $('community-puzzle-load').onclick = () => {
+    const id = parseCommunityPuzzleId($('community-puzzle-id').value);
+    if (!id) {
+      communityPuzzleError = translate('Informe um ID válido de 4 a 16 caracteres ou um link do Lichess.');
+      render();
+      return;
+    }
+    void requestCommunityPuzzle(id);
+  };
+  $('community-puzzle-id').addEventListener('keydown', event => {
+    if (event.key === 'Enter') { event.preventDefault(); $('community-puzzle-load').click(); }
+  });
   $('practice-from-report').onclick = () => {
     const candidates = mainPath().filter(isTrainingMove);
     const next = candidates.find(node => (puzzleProgress.get(node.id)?.status ?? 'active') === 'active');
