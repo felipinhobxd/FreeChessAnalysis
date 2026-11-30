@@ -1,4 +1,4 @@
-// Loss thresholds for move review, measured in win-percentage points.
+// Loss thresholds for move review, measured in Expected Points percentage points (0-100).
 export const LOSS_THRESHOLDS = Object.freeze({
   best: 1,
   excellent: 2,
