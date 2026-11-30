@@ -289,8 +289,17 @@ test('review classification preserves precedence and compares only same-depth Mu
   assert.equal(brilliantEvidence.qualifies, true);
   assert.equal(brilliantEvidence.humanFindingDifficulty, 'not-measured');
   assert.equal(brilliantEvidence.viableAlternatives, 1);
+  assert.notEqual(classifyReviewMove({
+    ...brilliantInput, alternatives: [],
+  }), 'brilliant');
+  const greatBest = cp(120);
+  greatBest.pv = ['d2d4'];
+  const greatSecond = cp(-120);
+  greatSecond.pv = ['e2e4'];
   assert.equal(classifyReviewMove({
-    ...base, actual: 'd2d4', accepted: true, alternatives: equalLines,
+    ...base, before: greatBest, after: cp(120),
+    actual: 'd2d4', bestMove: 'd2d4', accepted: true,
+    alternatives: [greatSecond],
   }), 'great');
   const winningBefore = cp(700);
   winningBefore.pv = ['d2d4'];
