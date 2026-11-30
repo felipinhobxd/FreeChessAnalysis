@@ -5,8 +5,13 @@
  * CAPS2 is proprietary; this fits a transparent approximation to public game scores.
  */
 import { createRequire } from 'node:module';
-import { mkdir, readFile, writeFile, access } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { spawn } from 'node:child_process';
+import { createReadStream } from 'node:fs';
+import { mkdir, open, readFile, writeFile, access, unlink } from 'node:fs/promises';
+import { createInterface } from 'node:readline';
+import { availableParallelism } from 'node:os';
+import { dirname, resolve } from 'node:path';
+import { resolveWorkerCount, runWorkerPool } from './calibration-workers.mjs';
 import { createHash } from 'node:crypto';
 import { readJson, writeJson } from './json-stream.mjs';
 import { playerSplit, ratingBand, gameLengthBand } from './calibration-split.mjs';
@@ -246,63 +251,109 @@ async function collect() {
   }
 }
 class UciEngine {
-  constructor() {
-    this.engine = null;
+  constructor(workerId) {
+    this.workerId = workerId;
+    this.child = null;
     this.waiters = [];
     this.searching = null;
     this.idName = '';
+    this.stdoutBuffer = '';
+    this.fatalError = null;
+    this.closing = false;
   }
   send(command) {
-    if (!this.engine) throw new Error('Stockfish.js engine is not running.');
-    this.engine.processCommand(command);
+    if (this.fatalError) throw this.fatalError;
+    if (!this.child || !this.child.stdin?.writable) {
+      throw new Error('Stockfish worker ' + this.workerId + ' is not running.');
+    }
+    this.child.stdin.write(command + '\n');
+  }
+  fail(error) {
+    if (this.fatalError) return;
+    this.fatalError = error instanceof Error ? error : new Error(String(error));
+    for (const waiter of this.waiters.splice(0)) {
+      clearTimeout(waiter.timer);
+      waiter.reject(this.fatalError);
+    }
+    if (this.searching) {
+      const pending = this.searching;
+      this.searching = null;
+      clearTimeout(pending.timer);
+      pending.reject(this.fatalError);
+    }
   }
   line(rawLine) {
-    const lines = String(rawLine).replace(/b\s*e\s*s\s*t\s*m\s*o\s*v\s*e/gi, 'bestmove').split(/\r?\n/);
-    for (const raw of lines) {
-      const line = raw.trim();
-      if (!line) continue;
-      if (line.startsWith('id name ')) this.idName = line.slice(8);
-      if (this.searching) {
-        const match = /^info depth (\d+).*?\bscore (cp|mate) (-?\d+)(?: lowerbound| upperbound)?(?:\s|$)/.exec(line);
-        if (match && !/ lowerbound| upperbound/.test(line) && Number(match[1]) >= this.searching.depth) {
-          this.searching.score = { type: match[2], value: Number(match[3]) };
-          this.searching.seenDepth = Number(match[1]);
-        }
-        if (line.startsWith('bestmove ')) {
-          const pending = this.searching;
-          this.searching = null;
-          clearTimeout(pending.timer);
-          if (!pending.score) pending.reject(new Error('Stockfish returned no score for the requested depth.'));
-          else pending.resolve({ ...pending.score, depth: pending.seenDepth, bestMove: line.split(/\s+/)[1] });
-        }
+    const line = String(rawLine).replace(/b\s*e\s*s\s*t\s*m\s*o\s*v\s*e/gi, 'bestmove').trim();
+    if (!line) return;
+    if (line.startsWith('id name ')) this.idName = line.slice(8);
+    if (this.searching) {
+      const match = /^info depth (\d+).*?\bscore (cp|mate) (-?\d+)(?: lowerbound| upperbound)?(?:\s|$)/.exec(line);
+      if (match && !/ lowerbound| upperbound/.test(line) && Number(match[1]) >= this.searching.depth) {
+        this.searching.score = { type: match[2], value: Number(match[3]) };
+        this.searching.seenDepth = Number(match[1]);
       }
-      for (const waiter of [...this.waiters]) {
-        if (waiter.predicate(line)) {
-          this.waiters.splice(this.waiters.indexOf(waiter), 1);
-          clearTimeout(waiter.timer);
-          waiter.resolve(line);
-        }
+      if (line.startsWith('bestmove ')) {
+        const pending = this.searching;
+        this.searching = null;
+        clearTimeout(pending.timer);
+        if (!pending.score) pending.reject(new Error('Stockfish returned no score for the requested depth.'));
+        else pending.resolve({ ...pending.score, depth: pending.seenDepth, bestMove: line.split(/\s+/)[1] });
+      }
+    }
+    for (const waiter of [...this.waiters]) {
+      if (waiter.predicate(line)) {
+        this.waiters.splice(this.waiters.indexOf(waiter), 1);
+        clearTimeout(waiter.timer);
+        waiter.resolve(line);
       }
     }
   }
   waitFor(predicate, timeout = 20000) {
+    if (this.fatalError) return Promise.reject(this.fatalError);
     return new Promise((resolveWaiter, rejectWaiter) => {
       const waiter = {
         predicate, resolve: resolveWaiter, reject: rejectWaiter,
         timer: setTimeout(() => {
           this.waiters = this.waiters.filter(item => item !== waiter);
-          rejectWaiter(new Error('Stockfish did not respond in time.'));
+          rejectWaiter(new Error('Stockfish worker ' + this.workerId + ' did not respond in time.'));
         }, timeout)
       };
       this.waiters.push(waiter);
     });
   }
   async boot() {
-    const factory = require('stockfish');
-    this.engine = factory('lite-single', line => this.line(line));
-    if (!this.engine || typeof this.engine.processCommand !== 'function') {
-      throw new Error('The installed stockfish package did not create a UCI engine.');
+    const stockfish = require('stockfish');
+    if (typeof stockfish.findEngine !== 'function') {
+      throw new Error('The installed stockfish package does not expose findEngine().');
     }
+    const enginePath = stockfish.findEngine('lite-single');
+    this.child = spawn(process.execPath, [enginePath], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true
+    });
+    this.child.stdout.setEncoding('utf8');
+    this.child.stdout.on('data', chunk => {
+      this.stdoutBuffer += chunk;
+      let newline;
+      while ((newline = this.stdoutBuffer.indexOf('\n')) >= 0) {
+        const line = this.stdoutBuffer.slice(0, newline);
+        this.stdoutBuffer = this.stdoutBuffer.slice(newline + 1);
+        this.line(line);
+      }
+    });
+    this.child.stdin.on('error', error => {
+      if (!this.closing) this.fail(error);
+    });
+    this.child.on('error', error => this.fail(error));
+    this.child.on('exit', (code, signal) => {
+      if (!this.closing) {
+        this.fail(new Error(
+          'Stockfish worker ' + this.workerId + ' exited unexpectedly (code=' +
+          code + ', signal=' + signal + ').'
+        ));
+      }
+    });
+
     const ready = this.waitFor(line => line === 'uciok', 60000);
     this.send('uci');
     await ready;
@@ -323,30 +374,141 @@ class UciEngine {
     await ready;
   }
   search(rootFen, moves, depth) {
-    if (this.searching) return Promise.reject(new Error('Concurrent Stockfish search is not supported.'));
+    if (this.fatalError) return Promise.reject(this.fatalError);
+    if (this.searching) return Promise.reject(new Error('Concurrent search on one Stockfish worker is not supported.'));
     return new Promise((resolveSearch, rejectSearch) => {
       const pending = {
         depth, score: null, seenDepth: 0, resolve: resolveSearch, reject: rejectSearch,
         timer: setTimeout(() => {
-          if (this.searching !== pending) return;
-          this.searching = null;
-          rejectSearch(new Error('Stockfish search timed out.'));
-          try { this.send('stop'); } catch {}
+          const error = new Error('Stockfish worker ' + this.workerId + ' exceeded the 180-second search timeout.');
+          this.fail(error);
+          try { this.child?.kill(); } catch {}
         }, 180000)
       };
       this.searching = pending;
       const position = rootFen === START_FEN
         ? 'position startpos' + (moves.length ? ' moves ' + moves.join(' ') : '')
         : 'position fen ' + rootFen + (moves.length ? ' moves ' + moves.join(' ') : '');
-      this.send(position);
-      this.send('go depth ' + depth);
+      try {
+        this.send(position);
+        this.send('go depth ' + depth);
+      } catch (error) {
+        this.fail(error);
+      }
     });
   }
-  close() {
-    try { this.engine?.terminate(); } catch {}
-    this.engine = null;
+  async close() {
+    const child = this.child;
+    this.closing = true;
+    this.child = null;
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    await new Promise(resolveClose => {
+      let finished = false;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        child.removeListener('exit', finish);
+        resolveClose();
+      };
+      const timer = setTimeout(() => {
+        try { child.kill(); } catch {}
+        finish();
+      }, 1500);
+      child.once('exit', finish);
+      try {
+        if (child.stdin?.writable) child.stdin.end('quit\n');
+        else child.kill();
+      } catch {
+        try { child.kill(); } catch {}
+        finish();
+      }
+      if (child.exitCode !== null || child.signalCode !== null) finish();
+    });
   }
 }
+
+async function analyzeGame(engine, game, depth, Chess) {
+  await engine.newGame();
+  const parser = new Chess();
+  parser.loadPgn(game.pgn);
+  const headers = parser.getHeaders();
+  const history = parser.history({ verbose: true });
+  if (history.length < 10) throw new Error('PGN contains fewer than 10 plies.');
+  const rootFen = headers.FEN || history[0]?.before || START_FEN;
+  const board = new Chess(rootFen);
+  const moves = [];
+  const positions = [];
+  for (let ply = 0; ply <= history.length; ply++) {
+    const legalMoves = board.moves({ verbose: true });
+    const terminal = board.isCheckmate() ? 'mate' : board.isDraw() ? 'draw' : null;
+    positions.push({ legalMoves: legalMoves.length, terminal, sideToMove: board.turn() });
+    if (ply < history.length) {
+      const move = history[ply];
+      const applied = board.move({ from: move.from, to: move.to, promotion: move.promotion });
+      if (!applied) throw new Error('PGN replay diverged at ply ' + (ply + 1));
+      moves.push(move.from + move.to + (move.promotion || ''));
+    }
+  }
+  let searchedPositions = 0;
+  for (let ply = 0; ply < positions.length; ply++) {
+    const position = positions[ply];
+    if (position.terminal === 'mate') {
+      position.score = { type: 'mate', value: position.sideToMove === 'w' ? -1 : 1 };
+    } else if (position.terminal === 'draw') {
+      position.score = { type: 'cp', value: 0 };
+    } else {
+      const line = await engine.search(rootFen, moves.slice(0, ply), depth);
+      position.score = { type: line.type, value: position.sideToMove === 'w' ? line.value : -line.value };
+      searchedPositions++;
+    }
+  }
+  const scoredMoves = history.map((move, ply) => ({
+    color: move.color, forced: positions[ply].legalMoves <= 1,
+    before: positions[ply].score, after: positions[ply + 1].score
+  }));
+  return {
+    searchedPositions,
+    record: {
+      url: game.url, timeClass: game.timeClass, white: game.white, black: game.black,
+      moves: scoredMoves, depth, engine: ENGINE_LABEL,
+      sampleWeight: Number.isFinite(game.sampleWeight) && game.sampleWeight > 0 ? game.sampleWeight : 1,
+      result: headers.Result || '*', plyCount: history.length
+    }
+  };
+}
+
+async function restoreAnalysisJournal(path, expectedHeader, results) {
+  let firstLine = true;
+  let compatible = false;
+  let reader;
+  try {
+    reader = createInterface({ input: createReadStream(path, { encoding: 'utf8' }), crlfDelay: Infinity });
+    for await (const line of reader) {
+      if (!line.trim()) continue;
+      let entry;
+      try { entry = JSON.parse(line); } catch { continue; }
+      if (firstLine) {
+        firstLine = false;
+        compatible = entry?.type === 'meta' &&
+          entry.sourceFingerprint === expectedHeader.sourceFingerprint &&
+          entry.engine === expectedHeader.engine &&
+          entry.depth === expectedHeader.depth;
+        if (!compatible) break;
+        continue;
+      }
+      if (entry?.type === 'game' && entry.game?.url && Array.isArray(entry.game.moves)) {
+        results.set(entry.game.url, entry.game);
+      }
+    }
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw error;
+  } finally {
+    reader?.close();
+  }
+  return compatible;
+}
+
 async function analyze() {
   const gamesFile = resolve(ROOT, String(args['games-file'] || GAMES_FILE));
   const analysisFile = resolve(ROOT, String(args['analysis-file'] || ANALYSIS_FILE));
@@ -370,70 +532,130 @@ async function analyze() {
   const sourceFingerprint = fingerprint.digest('hex');
   const existing = await exists(analysisFile) ? await readJson(analysisFile) : null;
   const cacheMatchesSource = existing?.sourceFingerprint === sourceFingerprint;
-  const results = new Map((cacheMatchesSource && existing?.engine === ENGINE_LABEL && existing.depth === depth ? existing.games : []).map(game => [game.url, game]));
-  const engine = new UciEngine();
-  const identity = await engine.boot();
+  const results = new Map((cacheMatchesSource && existing?.engine === ENGINE_LABEL && existing.depth === depth ? existing.games : [])
+    .map(game => [game.url, game]));
+  const journalPath = analysisFile + '.journal.ndjson';
+  const journalHeader = {
+    type: 'meta', schema: 1, sourceFingerprint, engine: ENGINE_LABEL, depth
+  };
+  const journalMatches = await restoreAnalysisJournal(journalPath, journalHeader, results);
   const pending = sample.games.filter(game => !results.has(game.url));
   const work = limit ? pending.slice(0, limit) : pending;
-  console.log('Stockfish: ' + identity + ' · depth ' + depth + ' · remaining games ' + work.length);
+  const availableCpus = availableParallelism();
+  const workerCount = resolveWorkerCount(args.workers ?? 'auto', work.length, availableCpus);
+  console.log('Stockfish: ' + ENGINE_LABEL + ' · depth ' + depth +
+    ' · workers ' + workerCount + '/' + availableCpus +
+    ' · pending games ' + work.length + ' · restored cache ' + results.size);
+
+  if (!work.length) {
+    const games = [...results.values()].sort((a, b) => String(a.url).localeCompare(String(b.url)));
+    await writeJson(analysisFile, {
+      schema: 1, source: 'Chess.com Published Data API', sourceGamesFile: gamesFile,
+      sourceFingerprint, engine: ENGINE_LABEL, engineIdentity: existing?.engineIdentity || 'Stockfish 19',
+      depth, analyzedAt: new Date().toISOString(), games
+    });
+    await unlink(journalPath).catch(error => { if (error?.code !== 'ENOENT') throw error; });
+    console.log('All sample games are already present in the analysis cache.');
+    console.log('Analysis cache: ' + analysisFile);
+    return;
+  }
+
+  await mkdir(dirname(analysisFile), { recursive: true });
+  const journalHandle = await open(journalPath, journalMatches ? 'a' : 'w');
+  if (!journalMatches) {
+    await journalHandle.appendFile(JSON.stringify(journalHeader) + '\n');
+    await journalHandle.sync();
+  }
+  let journalQueue = Promise.resolve();
+  const appendJournal = entry => {
+    journalQueue = journalQueue.then(async () => {
+      await journalHandle.appendFile(JSON.stringify(entry) + '\n');
+      await journalHandle.sync();
+    });
+    return journalQueue;
+  };
+
+  const startedAt = Date.now();
+  let completed = 0;
+  let successful = 0;
+  let skipped = 0;
+  let searchedPositions = 0;
+  let identity = '';
+  const formatDuration = seconds => {
+    const value = Math.max(0, Math.round(seconds));
+    const hours = Math.floor(value / 3600);
+    const minutes = Math.floor((value % 3600) / 60);
+    const remaining = value % 60;
+    return (hours ? hours + 'h ' : '') + (minutes ? minutes + 'm ' : '') + remaining + 's';
+  };
+
   try {
-    for (let index = 0; index < work.length; index++) {
-      const game = work[index];
-      try {
-        await engine.newGame();
-        const parser = new Chess();
-        parser.loadPgn(game.pgn);
-        const headers = parser.getHeaders();
-        const history = parser.history({ verbose: true });
-        if (history.length < 10) continue;
-        const rootFen = headers.FEN || history[0]?.before || START_FEN;
-        const board = new Chess(rootFen);
-        const moves = [];
-        const positions = [];
-        for (let ply = 0; ply <= history.length; ply++) {
-          const legalMoves = board.moves({ verbose: true });
-          const terminal = board.isCheckmate() ? 'mate' : board.isDraw() ? 'draw' : null;
-          positions.push({ legalMoves: legalMoves.length, terminal, sideToMove: board.turn() });
-          if (ply < history.length) {
-            const move = history[ply];
-            const applied = board.move({ from: move.from, to: move.to, promotion: move.promotion });
-            if (!applied) throw new Error('PGN replay diverged at ply ' + (ply + 1));
-            moves.push(move.from + move.to + (move.promotion || ''));
+    await runWorkerPool({
+      items: work,
+      concurrency: workerCount,
+      createWorker: async workerIndex => {
+        const engine = new UciEngine(workerIndex + 1);
+        try {
+          const currentIdentity = await engine.boot();
+          if (identity && currentIdentity !== identity) {
+            throw new Error('Stockfish worker builds do not match: ' + identity + ' vs ' + currentIdentity);
           }
+          identity = currentIdentity;
+          return engine;
+        } catch (error) {
+          await engine.close();
+          throw error;
         }
-        for (let ply = 0; ply < positions.length; ply++) {
-          const position = positions[ply];
-          if (position.terminal === 'mate') position.score = { type: 'mate', value: position.sideToMove === 'w' ? -1 : 1 };
-          else if (position.terminal === 'draw') position.score = { type: 'cp', value: 0 };
-          else {
-            const line = await engine.search(rootFen, moves.slice(0, ply), depth);
-            position.score = { type: line.type, value: position.sideToMove === 'w' ? line.value : -line.value };
-          }
+      },
+      processItem: async (engine, game, index, workerIndex) => {
+        try {
+          return await analyzeGame(engine, game, depth, Chess);
+        } catch (error) {
+          if (engine.fatalError) throw engine.fatalError;
+          process.stderr.write('Skipped game ' + game.url + ' on worker ' +
+            (workerIndex + 1) + ': ' + error.message + '\n');
+          return null;
         }
-        const scoredMoves = history.map((move, ply) => ({
-          color: move.color, forced: positions[ply].legalMoves <= 1,
-          before: positions[ply].score, after: positions[ply + 1].score
-        }));
-        results.set(game.url, {
-          url: game.url, timeClass: game.timeClass, white: game.white, black: game.black,
-          moves: scoredMoves, depth, engine: ENGINE_LABEL,
-          sampleWeight: Number.isFinite(game.sampleWeight) && game.sampleWeight > 0 ? game.sampleWeight : 1,
-          result: headers.Result || '*', plyCount: history.length
-        });
-      } catch (error) {
-        process.stderr.write('Skipped game ' + game.url + ': ' + error.message + '\n');
+      },
+      onResult: async outcome => {
+        completed++;
+        if (outcome?.record) {
+          results.set(outcome.record.url, outcome.record);
+          await appendJournal({ type: 'game', game: outcome.record });
+          successful++;
+          searchedPositions += outcome.searchedPositions;
+        } else {
+          skipped++;
+        }
+        if (completed % 10 === 0 || completed === work.length) {
+          const elapsed = Math.max(0.001, (Date.now() - startedAt) / 1000);
+          const positionRate = searchedPositions / elapsed;
+          const eta = (work.length - completed) * elapsed / completed;
+          process.stdout.write(
+            'Completed ' + completed + '/' + work.length +
+            ' · cached ' + results.size +
+            ' · skipped ' + skipped +
+            ' · ' + positionRate.toFixed(1) + ' positions/s' +
+            ' · ETA ' + formatDuration(eta) + '\n'
+          );
+        }
       }
-      if ((index + 1) % 10 === 0 || index + 1 === work.length) {
-        await writeJson(analysisFile, {
-          schema: 1, source: 'Chess.com Published Data API', sourceGamesFile: gamesFile,
-          sourceFingerprint,
-          engine: ENGINE_LABEL, engineIdentity: identity, depth,
-          analyzedAt: new Date().toISOString(), games: [...results.values()]
-        });
-        process.stdout.write('Analyzed ' + (index + 1) + '/' + work.length + ' · cached total ' + results.size + '\n');
-      }
-    }
-  } finally { engine.close(); }
+    });
+    await journalQueue;
+  } finally {
+    await journalQueue.catch(() => {});
+    await journalHandle.sync().catch(() => {});
+    await journalHandle.close();
+  }
+
+  const games = [...results.values()].sort((a, b) => String(a.url).localeCompare(String(b.url)));
+  await writeJson(analysisFile, {
+    schema: 1, source: 'Chess.com Published Data API', sourceGamesFile: gamesFile,
+    sourceFingerprint, engine: ENGINE_LABEL, engineIdentity: identity || existing?.engineIdentity || 'Stockfish 19',
+    depth, analyzedAt: new Date().toISOString(), games
+  });
+  await unlink(journalPath).catch(error => { if (error?.code !== 'ENOENT') throw error; });
+  console.log('Successfully analyzed this run: ' + successful + ' games; skipped: ' + skipped + '.');
   console.log('Analysis cache: ' + analysisFile);
   console.log('Cached scores are Stockfish annotations, not Chess.com per-move labels.');
 }

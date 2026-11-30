@@ -18,7 +18,7 @@ Install the local research dependency once:
 npm install
 ~~~
 
-The calibration runner uses the Stockfish.js 19.0.1 Lite single-threaded build used by the application's default engine profile. It fixes the hash to the same 24 MB setting and uses a deterministic single engine process. For the large public-data collection, see [ACCURACY-DATASET-500K.md](./ACCURACY-DATASET-500K.md).
+The calibration runner uses the same Stockfish.js 19.0.1 Lite single-threaded build and 24 MB hash setting as the application's default engine profile. The analysis command starts a bounded pool of independent Stockfish child processes. By default, it uses one worker fewer than the CPUs available to Node.js (five workers on a six-core/six-thread Ryzen 5 3500); each process runs one single-threaded engine, so the engine build and per-position depth remain unchanged. Override the pool size with `--workers 1`, `--workers 4`, `--workers 5`, or `--workers 6`. The worker pool dynamically assigns games and writes each completed game to a resumable NDJSON journal before updating the final atomic analysis cache. A fatal worker failure stops new assignments while preserving completed games. For the large public-data collection, see [ACCURACY-DATASET-500K.md](./ACCURACY-DATASET-500K.md).
 
 Collect a broad sample. The default command aims for 5,000 reviewed games and samples public player accounts across multiple Chess.com country directories and leaderboards:
 
@@ -54,6 +54,9 @@ Analyze only that sample with the application's Stockfish 19 Lite single-threade
 
 ~~~powershell
 npm run calibration:analyze:sample
+
+# Optional: explicitly use all six CPU cores on a six-core machine
+node tools/calibrate-caps2.mjs analyze --depth 14 --games-file .calibration/caps2-stratified-sample.json --analysis-file .calibration/caps2-stratified-analysis.json --workers 6
 ~~~
 
 Fit and validate the research model into the separate `.calibration` directory:
