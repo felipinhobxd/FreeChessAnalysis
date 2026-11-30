@@ -82,6 +82,24 @@ test('hanging material only counts when the gain survives replies', () => {
   assert.equal(missedOpportunity(Chess,recapture.parent,recapture),null);
 });
 
+test('forks and promotion require a complete, durable tactical PV', () => {
+  const forkFen = 'r2q3k/8/8/4N3/8/8/P7/K7 w - - 0 1';
+  const fork = position(forkFen, 'Kb1',
+    cp(320, ['e5f7', 'h8g8', 'f7d8', 'a8d8', 'a2a3']),
+    cp(0, [], 16));
+  const unsupportedFork = position(forkFen, 'Kb1',
+    cp(320, ['e5f7']),
+    cp(0, [], 16));
+  assert.equal(missedOpportunity(Chess, fork.parent, fork)?.kind, 'piece');
+  assert.equal(missedOpportunity(Chess, unsupportedFork.parent, unsupportedFork), null);
+
+  const promotionFen = '7k/P7/8/8/8/8/7p/7K w - - 0 1';
+  const promotion = position(promotionFen, 'Kg2',
+    cp(400, ['a7a8q']),
+    cp(0, [], 16));
+  assert.equal(missedOpportunity(Chess, promotion.parent, promotion)?.kind, 'piece');
+});
+
 test('a durable conversion loss requires enough engine evidence', () => {
   const fen='7k/p5pp/8/8/3n4/8/PP4PP/3R2K1 w - - 0 1';
   const best=['h2h3','d4c6','a2a3','a7a6'];

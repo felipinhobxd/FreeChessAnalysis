@@ -5,10 +5,16 @@
  * CAPS2 is proprietary; this fits a transparent approximation to public game scores.
  */
 import { createRequire } from 'node:module';
-import { mkdir, readFile, writeFile, access } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { spawn } from 'node:child_process';
+import { createReadStream } from 'node:fs';
+import { mkdir, open, readFile, writeFile, access, unlink } from 'node:fs/promises';
+import { createInterface } from 'node:readline';
+import { availableParallelism } from 'node:os';
+import { dirname, resolve } from 'node:path';
+import { resolveWorkerCount, runWorkerPool } from './calibration-workers.mjs';
 import { createHash } from 'node:crypto';
 import { readJson, writeJson } from './json-stream.mjs';
+import { playerPartition, ratingBand, gameLengthBand } from './calibration-split.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = process.cwd();
@@ -245,63 +251,113 @@ async function collect() {
   }
 }
 class UciEngine {
-  constructor() {
-    this.engine = null;
+  constructor(workerId) {
+    this.workerId = workerId;
+    this.child = null;
     this.waiters = [];
     this.searching = null;
     this.idName = '';
+    this.stdoutBuffer = '';
+    this.fatalError = null;
+    this.closing = false;
   }
   send(command) {
-    if (!this.engine) throw new Error('Stockfish.js engine is not running.');
-    this.engine.processCommand(command);
+    if (this.fatalError) throw this.fatalError;
+    if (!this.child || !this.child.stdin?.writable) {
+      throw new Error('Stockfish worker ' + this.workerId + ' is not running.');
+    }
+    this.child.stdin.write(command + '\n');
+  }
+  fail(error) {
+    if (this.fatalError) return;
+    this.fatalError = error instanceof Error ? error : new Error(String(error));
+    for (const waiter of this.waiters.splice(0)) {
+      clearTimeout(waiter.timer);
+      waiter.reject(this.fatalError);
+    }
+    if (this.searching) {
+      const pending = this.searching;
+      this.searching = null;
+      clearTimeout(pending.timer);
+      pending.reject(this.fatalError);
+    }
   }
   line(rawLine) {
-    const lines = String(rawLine).replace(/b\s*e\s*s\s*t\s*m\s*o\s*v\s*e/gi, 'bestmove').split(/\r?\n/);
-    for (const raw of lines) {
-      const line = raw.trim();
-      if (!line) continue;
-      if (line.startsWith('id name ')) this.idName = line.slice(8);
-      if (this.searching) {
-        const match = /^info depth (\d+).*?\bscore (cp|mate) (-?\d+)(?: lowerbound| upperbound)?(?:\s|$)/.exec(line);
-        if (match && !/ lowerbound| upperbound/.test(line) && Number(match[1]) >= this.searching.depth) {
-          this.searching.score = { type: match[2], value: Number(match[3]) };
-          this.searching.seenDepth = Number(match[1]);
-        }
-        if (line.startsWith('bestmove ')) {
-          const pending = this.searching;
-          this.searching = null;
-          clearTimeout(pending.timer);
-          if (!pending.score) pending.reject(new Error('Stockfish returned no score for the requested depth.'));
-          else pending.resolve({ ...pending.score, depth: pending.seenDepth, bestMove: line.split(/\s+/)[1] });
-        }
+    const line = String(rawLine).replace(/b\s*e\s*s\s*t\s*m\s*o\s*v\s*e/gi, 'bestmove').trim();
+    if (!line) return;
+    if (line.startsWith('id name ')) this.idName = line.slice(8);
+    if (this.searching) {
+      const match = /^info depth (\d+).*?\bscore (cp|mate) (-?\d+)(?: lowerbound| upperbound)?(?:\s|$)/.exec(line);
+      if (match && !/ lowerbound| upperbound/.test(line) && Number(match[1]) >= this.searching.depth) {
+        this.searching.score = { type: match[2], value: Number(match[3]) };
+        this.searching.seenDepth = Number(match[1]);
       }
-      for (const waiter of [...this.waiters]) {
-        if (waiter.predicate(line)) {
-          this.waiters.splice(this.waiters.indexOf(waiter), 1);
-          clearTimeout(waiter.timer);
-          waiter.resolve(line);
-        }
+      if (line.startsWith('bestmove ')) {
+        const pending = this.searching;
+        this.searching = null;
+        clearTimeout(pending.timer);
+        if (!pending.score) pending.reject(new Error('Stockfish returned no score for the requested depth.'));
+        else pending.resolve({ ...pending.score, depth: pending.seenDepth, bestMove: line.split(/\s+/)[1] });
+      }
+    }
+    for (const waiter of [...this.waiters]) {
+      if (waiter.predicate(line)) {
+        this.waiters.splice(this.waiters.indexOf(waiter), 1);
+        clearTimeout(waiter.timer);
+        waiter.resolve(line);
       }
     }
   }
   waitFor(predicate, timeout = 20000) {
+    if (this.fatalError) return Promise.reject(this.fatalError);
     return new Promise((resolveWaiter, rejectWaiter) => {
       const waiter = {
         predicate, resolve: resolveWaiter, reject: rejectWaiter,
         timer: setTimeout(() => {
           this.waiters = this.waiters.filter(item => item !== waiter);
-          rejectWaiter(new Error('Stockfish did not respond in time.'));
+          const error = new Error('Stockfish worker ' + this.workerId + ' did not respond in time.');
+          rejectWaiter(error);
+          this.fail(error);
+          try { this.child?.kill(); } catch {}
         }, timeout)
       };
       this.waiters.push(waiter);
     });
   }
   async boot() {
-    const factory = require('stockfish');
-    this.engine = factory('lite-single', line => this.line(line));
-    if (!this.engine || typeof this.engine.processCommand !== 'function') {
-      throw new Error('The installed stockfish package did not create a UCI engine.');
+    const stockfish = require('stockfish');
+    if (typeof stockfish.findEngine !== 'function') {
+      throw new Error('The installed stockfish package does not expose findEngine().');
     }
+    const enginePath = stockfish.findEngine('lite-single');
+    this.child = spawn(process.execPath, [enginePath], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true
+    });
+    this.child.stdout.setEncoding('utf8');
+    this.child.stdout.on('data', chunk => {
+      this.stdoutBuffer += chunk;
+      let newline;
+      while ((newline = this.stdoutBuffer.indexOf('\n')) >= 0) {
+        const line = this.stdoutBuffer.slice(0, newline);
+        this.stdoutBuffer = this.stdoutBuffer.slice(newline + 1);
+        this.line(line);
+      }
+    });
+    this.child.stderr.on('data', () => {}); // Drain stderr so a full pipe can never stall the engine.
+    this.child.stdin.on('error', error => {
+      if (!this.closing) this.fail(error);
+    });
+    this.child.on('error', error => this.fail(error));
+    this.child.on('exit', (code, signal) => {
+      if (!this.closing) {
+        this.fail(new Error(
+          'Stockfish worker ' + this.workerId + ' exited unexpectedly (code=' +
+          code + ', signal=' + signal + ').'
+        ));
+      }
+    });
+
     const ready = this.waitFor(line => line === 'uciok', 60000);
     this.send('uci');
     await ready;
@@ -322,101 +378,294 @@ class UciEngine {
     await ready;
   }
   search(rootFen, moves, depth) {
-    if (this.searching) return Promise.reject(new Error('Concurrent Stockfish search is not supported.'));
+    if (this.fatalError) return Promise.reject(this.fatalError);
+    if (this.searching) return Promise.reject(new Error('Concurrent search on one Stockfish worker is not supported.'));
     return new Promise((resolveSearch, rejectSearch) => {
       const pending = {
         depth, score: null, seenDepth: 0, resolve: resolveSearch, reject: rejectSearch,
         timer: setTimeout(() => {
-          if (this.searching !== pending) return;
-          this.searching = null;
-          rejectSearch(new Error('Stockfish search timed out.'));
-          try { this.send('stop'); } catch {}
+          const error = new Error('Stockfish worker ' + this.workerId + ' exceeded the 180-second search timeout.');
+          this.fail(error);
+          try { this.child?.kill(); } catch {}
         }, 180000)
       };
       this.searching = pending;
       const position = rootFen === START_FEN
         ? 'position startpos' + (moves.length ? ' moves ' + moves.join(' ') : '')
         : 'position fen ' + rootFen + (moves.length ? ' moves ' + moves.join(' ') : '');
-      this.send(position);
-      this.send('go depth ' + depth);
+      try {
+        this.send(position);
+        this.send('go depth ' + depth);
+      } catch (error) {
+        this.fail(error);
+      }
     });
   }
-  close() {
-    try { this.engine?.terminate(); } catch {}
-    this.engine = null;
+  async close() {
+    const child = this.child;
+    this.closing = true;
+    this.child = null;
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    await new Promise(resolveClose => {
+      let finished = false;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        child.removeListener('exit', finish);
+        resolveClose();
+      };
+      const timer = setTimeout(() => {
+        try { child.kill(); } catch {}
+        finish();
+      }, 1500);
+      child.once('exit', finish);
+      try {
+        if (child.stdin?.writable) child.stdin.end('quit\n');
+        else child.kill();
+      } catch {
+        try { child.kill(); } catch {}
+        finish();
+      }
+      if (child.exitCode !== null || child.signalCode !== null) finish();
+    });
   }
 }
+
+async function analyzeGame(engine, game, depth, Chess) {
+  await engine.newGame();
+  const parser = new Chess();
+  parser.loadPgn(game.pgn);
+  const headers = parser.getHeaders();
+  const history = parser.history({ verbose: true });
+  if (history.length < 10) throw new Error('PGN contains fewer than 10 plies.');
+  const rootFen = headers.FEN || history[0]?.before || START_FEN;
+  const board = new Chess(rootFen);
+  const moves = [];
+  const positions = [];
+  for (let ply = 0; ply <= history.length; ply++) {
+    const legalMoves = board.moves({ verbose: true });
+    const terminal = board.isCheckmate() ? 'mate' : board.isDraw() ? 'draw' : null;
+    positions.push({ legalMoves: legalMoves.length, terminal, sideToMove: board.turn() });
+    if (ply < history.length) {
+      const move = history[ply];
+      const applied = board.move({ from: move.from, to: move.to, promotion: move.promotion });
+      if (!applied) throw new Error('PGN replay diverged at ply ' + (ply + 1));
+      moves.push(move.from + move.to + (move.promotion || ''));
+    }
+  }
+  let searchedPositions = 0;
+  for (let ply = 0; ply < positions.length; ply++) {
+    const position = positions[ply];
+    if (position.terminal === 'mate') {
+      position.score = { type: 'mate', value: position.sideToMove === 'w' ? -1 : 1 };
+    } else if (position.terminal === 'draw') {
+      position.score = { type: 'cp', value: 0 };
+    } else {
+      const line = await engine.search(rootFen, moves.slice(0, ply), depth);
+      position.score = { type: line.type, value: position.sideToMove === 'w' ? line.value : -line.value };
+      searchedPositions++;
+    }
+  }
+  const scoredMoves = history.map((move, ply) => ({
+    color: move.color, forced: positions[ply].legalMoves <= 1,
+    before: positions[ply].score, after: positions[ply + 1].score
+  }));
+  return {
+    searchedPositions,
+    record: {
+      url: game.url, timeClass: game.timeClass, white: game.white, black: game.black,
+      moves: scoredMoves, depth, engine: ENGINE_LABEL,
+      sampleWeight: Number.isFinite(game.sampleWeight) && game.sampleWeight > 0 ? game.sampleWeight : 1,
+      result: headers.Result || '*', plyCount: history.length
+    }
+  };
+}
+
+async function restoreAnalysisJournal(path, expectedHeader, results) {
+  let firstLine = true;
+  let compatible = false;
+  let reader;
+  try {
+    reader = createInterface({ input: createReadStream(path, { encoding: 'utf8' }), crlfDelay: Infinity });
+    for await (const line of reader) {
+      if (!line.trim()) continue;
+      let entry;
+      try { entry = JSON.parse(line); } catch { continue; }
+      if (firstLine) {
+        firstLine = false;
+        compatible = entry?.type === 'meta' &&
+          entry.sourceFingerprint === expectedHeader.sourceFingerprint &&
+          entry.engine === expectedHeader.engine &&
+          entry.depth === expectedHeader.depth;
+        if (!compatible) break;
+        continue;
+      }
+      if (entry?.type === 'game' && entry.game?.url && Array.isArray(entry.game.moves)) {
+        results.set(entry.game.url, entry.game);
+      }
+    }
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw error;
+  } finally {
+    reader?.close();
+  }
+  return compatible;
+}
+
 async function analyze() {
-  const sample = await readJson(GAMES_FILE);
+  const gamesFile = resolve(ROOT, String(args['games-file'] || GAMES_FILE));
+  const analysisFile = resolve(ROOT, String(args['analysis-file'] || ANALYSIS_FILE));
+  const sample = await readJson(gamesFile);
   if (!sample.games?.length) throw new Error('No collected games found. Run the collect command first.');
   let Chess;
   try { ({ Chess } = await import('chess.js')); }
   catch { throw new Error('Install local calibration tools first with: npm install'); }
   const depth = Math.max(8, Math.min(30, numberArg('depth', 14)));
   const limit = Math.max(0, numberArg('limit', 0));
-  const existing = await exists(ANALYSIS_FILE) ? await readJson(ANALYSIS_FILE) : null;
-  const results = new Map((existing?.engine === ENGINE_LABEL && existing.depth === depth ? existing.games : []).map(game => [game.url, game]));
-  const engine = new UciEngine();
-  const identity = await engine.boot();
+  const fingerprint = createHash('sha256');
+  for (const game of sample.games.slice().sort((a, b) => String(a.url).localeCompare(String(b.url)))) {
+    fingerprint.update([
+      String(game.url), String(game.timeClass || ''), String(game.white?.username || ''),
+      String(game.white?.rating ?? ''), String(game.white?.accuracy ?? ''),
+      String(game.black?.username || ''), String(game.black?.rating ?? ''),
+      String(game.black?.accuracy ?? ''), String(game.sampleWeight ?? 1),
+      String(game.sampleStratum || ''), String(game.pgn || ''),
+    ].join('\0')).update('\n');
+  }
+  const sourceFingerprint = fingerprint.digest('hex');
+  const existing = await exists(analysisFile) ? await readJson(analysisFile) : null;
+  const cacheMatchesSource = existing?.sourceFingerprint === sourceFingerprint;
+  const results = new Map((cacheMatchesSource && existing?.engine === ENGINE_LABEL && existing.depth === depth ? existing.games : [])
+    .map(game => [game.url, game]));
+  const journalPath = analysisFile + '.journal.ndjson';
+  const journalHeader = {
+    type: 'meta', schema: 1, sourceFingerprint, engine: ENGINE_LABEL, depth
+  };
+  const journalMatches = await restoreAnalysisJournal(journalPath, journalHeader, results);
   const pending = sample.games.filter(game => !results.has(game.url));
   const work = limit ? pending.slice(0, limit) : pending;
-  console.log('Stockfish: ' + identity + ' · depth ' + depth + ' · remaining games ' + work.length);
+  const availableCpus = availableParallelism();
+  const workerCount = resolveWorkerCount(args.workers ?? 'auto', work.length, availableCpus);
+  console.log('Stockfish: ' + ENGINE_LABEL + ' · depth ' + depth +
+    ' · workers ' + workerCount + '/' + availableCpus +
+    ' · pending games ' + work.length + ' · restored cache ' + results.size);
+
+  if (!work.length) {
+    const games = [...results.values()].sort((a, b) => String(a.url).localeCompare(String(b.url)));
+    await writeJson(analysisFile, {
+      schema: 1, source: 'Chess.com Published Data API', sourceGamesFile: gamesFile,
+      sourceFingerprint, engine: ENGINE_LABEL, engineIdentity: existing?.engineIdentity || 'Stockfish 19',
+      depth, analyzedAt: new Date().toISOString(), games
+    });
+    await unlink(journalPath).catch(error => { if (error?.code !== 'ENOENT') throw error; });
+    console.log('All sample games are already present in the analysis cache.');
+    console.log('Analysis cache: ' + analysisFile);
+    return;
+  }
+
+  await mkdir(dirname(analysisFile), { recursive: true });
+  const journalHandle = await open(journalPath, journalMatches ? 'a' : 'w');
+  if (!journalMatches) {
+    await journalHandle.appendFile(JSON.stringify(journalHeader) + '\n');
+    await journalHandle.sync();
+  } else {
+    // A process/power interruption can leave a valid final JSON line without its newline.
+    // Add a separator before any new journal records; blank lines are ignored on restore.
+    await journalHandle.appendFile('\n');
+    await journalHandle.sync();
+  }
+  let journalQueue = Promise.resolve();
+  const appendJournal = entry => {
+    journalQueue = journalQueue.then(async () => {
+      await journalHandle.appendFile(JSON.stringify(entry) + '\n');
+      await journalHandle.sync();
+    });
+    return journalQueue;
+  };
+
+  const startedAt = Date.now();
+  let completed = 0;
+  let successful = 0;
+  let skipped = 0;
+  let searchedPositions = 0;
+  let identity = '';
+  const formatDuration = seconds => {
+    const value = Math.max(0, Math.round(seconds));
+    const hours = Math.floor(value / 3600);
+    const minutes = Math.floor((value % 3600) / 60);
+    const remaining = value % 60;
+    return (hours ? hours + 'h ' : '') + (minutes ? minutes + 'm ' : '') + remaining + 's';
+  };
+
   try {
-    for (let index = 0; index < work.length; index++) {
-      const game = work[index];
-      try {
-        await engine.newGame();
-        const parser = new Chess();
-        parser.loadPgn(game.pgn);
-        const headers = parser.getHeaders();
-        const history = parser.history({ verbose: true });
-        if (history.length < 10) continue;
-        const rootFen = headers.FEN || history[0]?.before || START_FEN;
-        const board = new Chess(rootFen);
-        const moves = [];
-        const positions = [];
-        for (let ply = 0; ply <= history.length; ply++) {
-          const legalMoves = board.moves({ verbose: true });
-          const terminal = board.isCheckmate() ? 'mate' : board.isDraw() ? 'draw' : null;
-          positions.push({ legalMoves: legalMoves.length, terminal, sideToMove: board.turn() });
-          if (ply < history.length) {
-            const move = history[ply];
-            const applied = board.move({ from: move.from, to: move.to, promotion: move.promotion });
-            if (!applied) throw new Error('PGN replay diverged at ply ' + (ply + 1));
-            moves.push(move.from + move.to + (move.promotion || ''));
+    await runWorkerPool({
+      items: work,
+      concurrency: workerCount,
+      createWorker: async workerIndex => {
+        const engine = new UciEngine(workerIndex + 1);
+        try {
+          const currentIdentity = await engine.boot();
+          if (identity && currentIdentity !== identity) {
+            throw new Error('Stockfish worker builds do not match: ' + identity + ' vs ' + currentIdentity);
           }
+          identity = currentIdentity;
+          return engine;
+        } catch (error) {
+          await engine.close();
+          throw error;
         }
-        for (let ply = 0; ply < positions.length; ply++) {
-          const position = positions[ply];
-          if (position.terminal === 'mate') position.score = { type: 'mate', value: position.sideToMove === 'w' ? -1 : 1 };
-          else if (position.terminal === 'draw') position.score = { type: 'cp', value: 0 };
-          else {
-            const line = await engine.search(rootFen, moves.slice(0, ply), depth);
-            position.score = { type: line.type, value: position.sideToMove === 'w' ? line.value : -line.value };
-          }
+      },
+      processItem: async (engine, game, index, workerIndex) => {
+        try {
+          return await analyzeGame(engine, game, depth, Chess);
+        } catch (error) {
+          if (engine.fatalError) throw engine.fatalError;
+          process.stderr.write('Skipped game ' + game.url + ' on worker ' +
+            (workerIndex + 1) + ': ' + error.message + '\n');
+          return null;
         }
-        const scoredMoves = history.map((move, ply) => ({
-          color: move.color, forced: positions[ply].legalMoves <= 1,
-          before: positions[ply].score, after: positions[ply + 1].score
-        }));
-        results.set(game.url, {
-          url: game.url, timeClass: game.timeClass, white: game.white, black: game.black,
-          moves: scoredMoves, depth, engine: ENGINE_LABEL
-        });
-      } catch (error) {
-        process.stderr.write('Skipped game ' + game.url + ': ' + error.message + '\n');
+      },
+      onResult: async outcome => {
+        completed++;
+        if (outcome?.record) {
+          results.set(outcome.record.url, outcome.record);
+          await appendJournal({ type: 'game', game: outcome.record });
+          successful++;
+          searchedPositions += outcome.searchedPositions;
+        } else {
+          skipped++;
+        }
+        if (completed % 10 === 0 || completed === work.length) {
+          const elapsed = Math.max(0.001, (Date.now() - startedAt) / 1000);
+          const positionRate = searchedPositions / elapsed;
+          const eta = (work.length - completed) * elapsed / completed;
+          process.stdout.write(
+            'Completed ' + completed + '/' + work.length +
+            ' · cached ' + results.size +
+            ' · skipped ' + skipped +
+            ' · ' + positionRate.toFixed(1) + ' positions/s' +
+            ' · ETA ' + formatDuration(eta) + '\n'
+          );
+        }
       }
-      if ((index + 1) % 10 === 0 || index + 1 === work.length) {
-        await writeJson(ANALYSIS_FILE, {
-          schema: 1, source: 'Chess.com Published Data API',
-          engine: ENGINE_LABEL, engineIdentity: identity, depth,
-          analyzedAt: new Date().toISOString(), games: [...results.values()]
-        });
-        process.stdout.write('Analyzed ' + (index + 1) + '/' + work.length + ' · cached total ' + results.size + '\n');
-      }
-    }
-  } finally { engine.close(); }
-  console.log('Analysis cache: ' + ANALYSIS_FILE);
+    });
+    await journalQueue;
+  } finally {
+    await journalQueue.catch(() => {});
+    await journalHandle.sync().catch(() => {});
+    await journalHandle.close();
+  }
+
+  const games = [...results.values()].sort((a, b) => String(a.url).localeCompare(String(b.url)));
+  await writeJson(analysisFile, {
+    schema: 1, source: 'Chess.com Published Data API', sourceGamesFile: gamesFile,
+    sourceFingerprint, engine: ENGINE_LABEL, engineIdentity: identity || existing?.engineIdentity || 'Stockfish 19',
+    depth, analyzedAt: new Date().toISOString(), games
+  });
+  await unlink(journalPath).catch(error => { if (error?.code !== 'ENOENT') throw error; });
+  console.log('Successfully analyzed this run: ' + successful + ' games; skipped: ' + skipped + '.');
+  console.log('Analysis cache: ' + analysisFile);
   console.log('Cached scores are Stockfish annotations, not Chess.com per-move labels.');
 }
 function sigmoid(score, k) {
@@ -440,25 +689,29 @@ function aggregate(values, mode) {
   const harmonic = values.length / values.reduce((sum, value) => sum + 1 / Math.max(1, value), 0);
   return mode === 'harmonic' ? harmonic : average * 0.8 + harmonic * 0.2;
 }
-function playerSplit(username) {
-  const hash = createHash('sha256').update(String(username).toLowerCase()).digest();
-  return hash[0] % 10 <= 6 ? 'train' : 'test';
-}
 function prepareSplits(games) {
-  const train = [], test = [];
-  const trainPlayers = new Set(), testPlayers = new Set();
-  let crossSplitGames = 0;
+  const train = [], validation = [], test = [];
+  const trainPlayers = new Set(), validationPlayers = new Set(), testPlayers = new Set();
+  let crossPartitionGames = 0;
   for (const game of games) {
     if (!game.white?.username || !game.black?.username) continue;
-    const whiteSplit = playerSplit(game.white.username), blackSplit = playerSplit(game.black.username);
-    if (whiteSplit !== blackSplit) { crossSplitGames++; continue; }
-    const target = whiteSplit === 'train' ? train : test;
+    const whitePartition = playerPartition(game.white.username);
+    const blackPartition = playerPartition(game.black.username);
+    if (!whitePartition || whitePartition !== blackPartition) {
+      crossPartitionGames++;
+      continue;
+    }
+    const target = whitePartition === 'train' ? train
+      : whitePartition === 'validation' ? validation : test;
+    const players = whitePartition === 'train' ? trainPlayers
+      : whitePartition === 'validation' ? validationPlayers : testPlayers;
     target.push(game);
-    const players = whiteSplit === 'train' ? trainPlayers : testPlayers;
     players.add(game.white.username.toLowerCase());
     players.add(game.black.username.toLowerCase());
   }
-  return { train, test, trainPlayers, testPlayers, crossSplitGames };
+  return {
+    train, validation, test, trainPlayers, validationPlayers, testPlayers, crossPartitionGames
+  };
 }
 function sideAccuracy(game, side, params) {
   const player = game[side];
@@ -476,7 +729,9 @@ function collectErrors(games, params) {
     const predicted = sideAccuracy(game, side, params);
     if (predicted !== null) errors.push({
       error: predicted - game[side].accuracy, actual: game[side].accuracy,
-      timeClass: game.timeClass, rating: game[side].rating
+      timeClass: game.timeClass, rating: game[side].rating,
+      result: game.result || '*', plyCount: game.plyCount || 0,
+      weight: Number.isFinite(game.sampleWeight) && game.sampleWeight > 0 ? game.sampleWeight : 1
     });
   }
   return errors;
@@ -487,38 +742,83 @@ function median(values) {
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
-function metrics(games, params) {
-  const errors = collectErrors(games, params);
-  if (!errors.length) return { n: 0, mae: null };
-  const values = errors.map(row => row.error);
-  const mae = values.reduce((sum, value) => sum + Math.abs(value), 0) / values.length;
-  const rmse = Math.sqrt(values.reduce((sum, value) => sum + value * value, 0) / values.length);
-  const bias = values.reduce((sum, value) => sum + value, 0) / values.length;
-  const result = {
-    n: values.length, mae: Number(mae.toFixed(3)), rmse: Number(rmse.toFixed(3)),
-    medianAbsoluteError: Number(median(values.map(Math.abs)).toFixed(3)),
-    bias: Number(bias.toFixed(3)),
+function errorMetrics(rows) {
+  if (!rows.length) return null;
+  const weights = rows.map(row => Number.isFinite(row.weight) && row.weight > 0 ? row.weight : 1);
+  const weightTotal = weights.reduce((sum, weight) => sum + weight, 0);
+  const values = rows.map(row => row.error);
+  const weightedMean = values.reduce((sum, value, index) => sum + value * weights[index], 0) / weightTotal;
+  const weightedMae = values.reduce((sum, value, index) => sum + Math.abs(value) * weights[index], 0) / weightTotal;
+  const weightedRmse = Math.sqrt(values.reduce((sum, value, index) => sum + value * value * weights[index], 0) / weightTotal);
+  const sorted = rows.map((row, index) => ({ value: Math.abs(row.error), weight: weights[index] }))
+    .sort((a, b) => a.value - b.value);
+  let cumulative = 0;
+  let weightedMedianAbsoluteError = sorted.at(-1)?.value ?? 0;
+  for (const item of sorted) {
+    cumulative += item.weight;
+    if (cumulative >= weightTotal / 2) {
+      weightedMedianAbsoluteError = item.value;
+      break;
+    }
+  }
+  return {
+    n: values.length,
+    weightTotal: Number(weightTotal.toFixed(3)),
+    mae: Number(weightedMae.toFixed(3)),
+    rmse: Number(weightedRmse.toFixed(3)),
+    medianAbsoluteError: Number(weightedMedianAbsoluteError.toFixed(3)),
+    bias: Number(weightedMean.toFixed(3)),
     within1: values.filter(value => Math.abs(value) <= 1).length,
     within2: values.filter(value => Math.abs(value) <= 2).length,
-    within5: values.filter(value => Math.abs(value) <= 5).length
+    within5: values.filter(value => Math.abs(value) <= 5).length,
+    weightedWithin1: Number((weights.reduce((sum, weight, index) => sum + (Math.abs(values[index]) <= 1 ? weight : 0), 0) / weightTotal).toFixed(4)),
+    weightedWithin2: Number((weights.reduce((sum, weight, index) => sum + (Math.abs(values[index]) <= 2 ? weight : 0), 0) / weightTotal).toFixed(4)),
+    weightedWithin5: Number((weights.reduce((sum, weight, index) => sum + (Math.abs(values[index]) <= 5 ? weight : 0), 0) / weightTotal).toFixed(4))
   };
+}
+function metrics(games, params) {
+  const errors = collectErrors(games, params);
+  const result = errorMetrics(errors);
+  if (!result) return { n: 0, mae: null };
+
   for (const timeClass of ['bullet', 'blitz', 'rapid']) {
-    const subset = errors.filter(row => row.timeClass === timeClass).map(row => row.error);
-    if (subset.length) result[timeClass] = {
-      n: subset.length,
-      mae: Number((subset.reduce((sum, value) => sum + Math.abs(value), 0) / subset.length).toFixed(3)),
-      rmse: Number(Math.sqrt(subset.reduce((sum, value) => sum + value * value, 0) / subset.length).toFixed(3)),
-      bias: Number((subset.reduce((sum, value) => sum + value, 0) / subset.length).toFixed(3))
-    };
+    const subset = errors.filter(row => row.timeClass === timeClass);
+    if (subset.length) result[timeClass] = errorMetrics(subset);
   }
+
+  const ratingLabels = ['<800', '800-1199', '1200-1599', '1600-1999', '2000-2399', '2400+'];
+  result.ratingBands = Object.fromEntries(ratingLabels.map(label => [
+    label, errorMetrics(errors.filter(row => ratingBand(row.rating) === label))
+  ]).filter(([, value]) => value));
+
+  const lengthLabels = ['20-39', '40-59', '60-79', '80+'];
+  result.gameLengths = Object.fromEntries(lengthLabels.map(label => [
+    label, errorMetrics(errors.filter(row => gameLengthBand(row.plyCount) === label))
+  ]).filter(([, value]) => value));
+
+  const outcomeLabels = ['1-0', '0-1', '1/2-1/2', '*'];
+  result.outcomes = Object.fromEntries(outcomeLabels.map(label => [
+    label, errorMetrics(errors.filter(row => (row.result || '*') === label))
+  ]).filter(([, value]) => value));
   return result;
 }
 const PARAM_GRIDS = {
-  winK: Array.from({ length: 8 }, (_, i) => Number((0.0015 + i * 0.0005).toFixed(5))),
-  decay: Array.from({ length: 15 }, (_, i) => Number((0.03 + i * 0.005).toFixed(3))),
-  offset: [-4, -2, 0, 2, 4]
+  winK: Array.from({ length: 25 }, (_, i) => Number((0.001 + i * 0.00025).toFixed(5))),
+  decay: Array.from({ length: 37 }, (_, i) => Number((0.02 + i * 0.005).toFixed(3))),
+  offset: [-8, -6, -4, -2, 0, 2, 4, 6, 8]
 };
-function fitTrain(train) {
+function optimizerBoundaryWarnings(params) {
+  return Object.entries(PARAM_GRIDS).flatMap(([field, values]) => {
+    const value = params[field];
+    if (value === values[0]) return [{ field, value, boundary: 'minimum', gridMin: values[0], gridMax: values.at(-1) }];
+    if (value === values.at(-1)) return [{ field, value, boundary: 'maximum', gridMin: values[0], gridMax: values.at(-1) }];
+    return [];
+  });
+}
+function fitTrain(train, validation) {
+  if (!train.length || !validation.length) {
+    throw new Error('Training and validation partitions must both contain games.');
+  }
   const starts = [];
   for (const aggregation of ['mean', 'blend80', 'harmonic']) for (const forcedPolicy of ['include', 'exclude']) {
     starts.push({ winK: 0.00368208, decay: 0.055, offset: 0, floor: 0, aggregation, forcedPolicy });
@@ -532,122 +832,226 @@ function fitTrain(train) {
       for (const field of ['winK', 'decay', 'offset']) for (const value of PARAM_GRIDS[field]) {
         const trial = { ...current, [field]: value };
         const score = metrics(train, trial).mae;
-        if (score < currentMae - 1e-7) { current = trial; currentMae = score; improved = true; }
+        if (score < currentMae - 1e-7) {
+          current = trial;
+          currentMae = score;
+          improved = true;
+        }
       }
       if (!improved) break;
     }
-    if (!best || currentMae < best.mae) best = { params: current, mae: currentMae };
-    process.stdout.write('Fitted candidate ' + (candidateIndex + 1) + '/' + starts.length + ' · training MAE ' + currentMae.toFixed(3) + '\n');
+    const validationMae = metrics(validation, current).mae;
+    if (!best || validationMae < best.validationMae - 1e-7 ||
+        (Math.abs(validationMae - best.validationMae) <= 1e-7 && currentMae < best.trainMae)) {
+      best = { params: current, trainMae: currentMae, validationMae };
+    }
+    process.stdout.write(
+      'Fitted candidate ' + (candidateIndex + 1) + '/' + starts.length +
+      ' · training MAE ' + currentMae.toFixed(3) +
+      ' · validation MAE ' + validationMae.toFixed(3) + '\n'
+    );
   }
   return best;
 }
 async function fit() {
-  const dataset = await readJson(ANALYSIS_FILE);
-  if (dataset.engine !== ENGINE_LABEL || !dataset.games?.length) throw new Error('No compatible Stockfish analysis cache found. Run analyze first.');
+  const analysisFile = resolve(ROOT, String(args['analysis-file'] || ANALYSIS_FILE));
+  const reportFile = resolve(ROOT, String(args['report-file'] || REPORT_FILE));
+  const modelFile = resolve(ROOT, String(args['model-file'] || MODEL_FILE));
+  const dataset = await readJson(analysisFile);
+  if (dataset.engine !== ENGINE_LABEL || !dataset.games?.length) {
+    throw new Error('No compatible Stockfish analysis cache found. Run analyze first.');
+  }
   const splits = prepareSplits(dataset.games);
-  const baseline = { winK: 0.00368208, decay: 0.055, offset: 0, floor: 0, aggregation: 'mean', forcedPolicy: 'include' };
-  if (!splits.train.length || !splits.test.length) throw new Error('The player-disjoint split is empty. Collect more unique public accounts and games.');
-  const baselineTrain = metrics(splits.train, baseline), baselineTest = metrics(splits.test, baseline);
-  console.log('Player-disjoint split: train ' + splits.train.length + ' games / ' + splits.trainPlayers.size + ' players; test ' + splits.test.length + ' games / ' + splits.testPlayers.size + ' players.');
-  console.log('Cross-split games excluded: ' + splits.crossSplitGames);
-  const fitted = fitTrain(splits.train);
-  const trainedMetrics = metrics(splits.train, fitted.params), testMetrics = metrics(splits.test, fitted.params);
+  const baseline = {
+    winK: 0.00368208, decay: 0.055, offset: 0, floor: 0,
+    aggregation: 'mean', forcedPolicy: 'include'
+  };
+  if (!splits.train.length || !splits.validation.length || !splits.test.length) {
+    throw new Error('Train, validation or final-test partition is empty. Select more games.');
+  }
+  const baselineTrain = metrics(splits.train, baseline);
+  const baselineValidation = metrics(splits.validation, baseline);
+  const baselineTest = metrics(splits.test, baseline);
+  console.log(
+    'Player-disjoint split: train ' + splits.train.length + ' games / ' + splits.trainPlayers.size +
+    ' players; validation ' + splits.validation.length + ' games / ' + splits.validationPlayers.size +
+    ' players; final test ' + splits.test.length + ' games / ' + splits.testPlayers.size + ' players.'
+  );
+  console.log('Cross-partition games excluded: ' + splits.crossPartitionGames);
+
+  // Parameters are optimized on training only. Validation chooses the best
+  // optimizer start. The final test is not passed to any optimizer function.
+  const fitted = fitTrain(splits.train, splits.validation);
+  const trainedMetrics = metrics(splits.train, fitted.params);
+  const validationMetrics = metrics(splits.validation, fitted.params);
+  const testMetrics = metrics(splits.test, fitted.params);
+
   const timeClasses = ['bullet', 'blitz', 'rapid'];
   const classModels = {};
   for (const speed of timeClasses) {
     const classTrain = splits.train.filter(game => game.timeClass === speed);
-    const classHoldout = splits.test.filter(game => game.timeClass === speed);
-    if (!classTrain.length || !classHoldout.length) {
+    const classValidation = splits.validation.filter(game => game.timeClass === speed);
+    const classTest = splits.test.filter(game => game.timeClass === speed);
+    if (!classTrain.length || !classValidation.length || !classTest.length) {
       classModels[speed] = null;
       continue;
     }
-    const candidate = fitTrain(classTrain);
+    const candidate = fitTrain(classTrain, classValidation);
     classModels[speed] = {
       parameters: candidate.params,
       train: metrics(classTrain, candidate.params),
-      holdout: metrics(classHoldout, candidate.params),
+      validation: metrics(classValidation, candidate.params),
+      test: metrics(classTest, candidate.params),
       baselineTrain: metrics(classTrain, baseline),
-      baselineHoldout: metrics(classHoldout, baseline),
-      trainPlayers: new Set(classTrain.flatMap(game => [game.white.username.toLowerCase(), game.black.username.toLowerCase()])).size,
-      holdoutPlayers: new Set(classHoldout.flatMap(game => [game.white.username.toLowerCase(), game.black.username.toLowerCase()])).size
+      baselineValidation: metrics(classValidation, baseline),
+      baselineTest: metrics(classTest, baseline),
+      trainPlayers: splits.trainPlayers.size,
+      validationPlayers: splits.validationPlayers.size,
+      testPlayers: splits.testPlayers.size,
+      optimizerBoundaryWarnings: optimizerBoundaryWarnings(candidate.params)
     };
   }
+
   const minClassTrainSides = numberArg('min-timeclass-train-sides', 150);
-  const minClassHoldoutSides = numberArg('min-timeclass-holdout-sides', 60);
+  const minClassValidationSides = numberArg('min-timeclass-validation-sides', 100);
+  const minClassTestSides = numberArg('min-timeclass-test-sides', 100);
   const enoughPerClass = timeClasses.every(speed => {
     const item = classModels[speed];
-    return item && item.train.n >= minClassTrainSides && item.holdout.n >= minClassHoldoutSides &&
-      item.trainPlayers >= 30 && item.holdoutPlayers >= 20;
+    if (!item) return false;
+    const trainPlayers = new Set(splits.train.filter(game => game.timeClass === speed)
+      .flatMap(game => [game.white.username.toLowerCase(), game.black.username.toLowerCase()])).size;
+    const validationPlayers = new Set(splits.validation.filter(game => game.timeClass === speed)
+      .flatMap(game => [game.white.username.toLowerCase(), game.black.username.toLowerCase()])).size;
+    const testPlayers = new Set(splits.test.filter(game => game.timeClass === speed)
+      .flatMap(game => [game.white.username.toLowerCase(), game.black.username.toLowerCase()])).size;
+    item.trainPlayers = trainPlayers;
+    item.validationPlayers = validationPlayers;
+    item.testPlayers = testPlayers;
+    return item.train.n >= minClassTrainSides &&
+      item.validation.n >= minClassValidationSides &&
+      item.test.n >= minClassTestSides &&
+      trainPlayers >= 30 && validationPlayers >= 20 && testPlayers >= 20;
   });
-  const enoughData = trainedMetrics.n >= numberArg('min-train-sides', 1000) &&
-    testMetrics.n >= numberArg('min-test-sides', 200) &&
-    splits.testPlayers.size >= numberArg('min-test-players', 100) && enoughPerClass;
-  const overallImproved = Number.isFinite(testMetrics.mae) && Number.isFinite(baselineTest.mae) &&
+  const enoughData =
+    trainedMetrics.n >= numberArg('min-train-sides', 1000) &&
+    validationMetrics.n >= numberArg('min-validation-sides', 300) &&
+    testMetrics.n >= numberArg('min-test-sides', 300) &&
+    splits.validationPlayers.size >= numberArg('min-validation-players', 100) &&
+    splits.testPlayers.size >= numberArg('min-test-players', 100) &&
+    enoughPerClass;
+  const overallImproved = Number.isFinite(testMetrics.mae) &&
+    Number.isFinite(baselineTest.mae) &&
     testMetrics.mae <= baselineTest.mae - numberArg('min-improvement', 0.3);
   const perClassNonRegression = timeClasses.every(speed => {
     const item = classModels[speed];
-    return item && item.holdout.mae <= item.baselineHoldout.mae + numberArg('max-timeclass-regression', 0.5);
+    return item && item.test.mae <= item.baselineTest.mae + numberArg('max-timeclass-regression', 0.5);
   });
   const improved = overallImproved && perClassNonRegression;
   const accepted = enoughData && improved;
+  const boundaryWarnings = optimizerBoundaryWarnings(fitted.params);
   const report = {
-    schema: 1, createdAt: new Date().toISOString(),
+    schema: 2,
+    createdAt: new Date().toISOString(),
     target: 'Chess.com published game-level accuracy (CAPS2-era games)',
     disclaimer: 'CAPS2 is proprietary. This is a supervised approximation, not the private Chess.com formula or official per-move labels.',
-    engine: dataset.engine, depth: dataset.depth, sourceGames: dataset.games.length,
-    split: 'SHA-256 player split (70% train / 30% holdout); only games whose two players share the same split are included. No player or game appears in both sets.',
-    excludedCrossSplitGames: splits.crossSplitGames,
-    trainPlayers: splits.trainPlayers.size, holdoutPlayers: splits.testPlayers.size,
-    baseline: { parameters: baseline, train: baselineTrain, holdout: baselineTest },
-    fitted: { parameters: fitted.params, train: trainedMetrics, holdout: testMetrics },
+    engine: dataset.engine,
+    depth: dataset.depth,
+    sourceGames: dataset.games.length,
+    split: 'SHA-256 player partition (60% train / 20% validation / 20% untouched final test); games whose two players land in different partitions are excluded. No player can appear in more than one partition.',
+    excludedCrossPartitionGames: splits.crossPartitionGames,
+    trainPlayers: splits.trainPlayers.size,
+    validationPlayers: splits.validationPlayers.size,
+    testPlayers: splits.testPlayers.size,
+    optimizer: {
+      method: 'coordinate descent on train partition; validation selects the best optimizer start; final test is never used for parameter selection',
+      grid: {
+        winK: { min: PARAM_GRIDS.winK[0], max: PARAM_GRIDS.winK.at(-1), step: 0.00025 },
+        decay: { min: PARAM_GRIDS.decay[0], max: PARAM_GRIDS.decay.at(-1), step: 0.005 },
+        offset: PARAM_GRIDS.offset
+      },
+      boundaryWarnings
+    },
+    baseline: {
+      parameters: baseline,
+      train: baselineTrain,
+      validation: baselineValidation,
+      test: baselineTest
+    },
+    fitted: {
+      parameters: fitted.params,
+      train: trainedMetrics,
+      validation: validationMetrics,
+      test: testMetrics
+    },
     byTimeClass: classModels,
     acceptance: {
       accepted, enoughData, improved, overallImproved, perClassNonRegression,
+      evaluatedOn: 'untouched player-disjoint final test',
       requirements: {
         trainPlayerSides: numberArg('min-train-sides', 1000),
-        holdoutPlayerSides: numberArg('min-test-sides', 200),
-        holdoutPlayers: numberArg('min-test-players', 100),
+        validationPlayerSides: numberArg('min-validation-sides', 300),
+        finalTestPlayerSides: numberArg('min-test-sides', 300),
+        validationPlayers: numberArg('min-validation-players', 100),
+        finalTestPlayers: numberArg('min-test-players', 100),
         minTimeClassTrainSides: minClassTrainSides,
-        minTimeClassHoldoutSides: minClassHoldoutSides,
+        minTimeClassValidationSides: minClassValidationSides,
+        minTimeClassTestSides: minClassTestSides,
         minTrainPlayersPerTimeClass: 30,
-        minHoldoutPlayersPerTimeClass: 20,
+        minValidationPlayersPerTimeClass: 20,
+        minTestPlayersPerTimeClass: 20,
         requiredTimeClasses: timeClasses,
-        holdoutMaeImprovement: numberArg('min-improvement', 0.3),
+        finalTestMaeImprovement: numberArg('min-improvement', 0.3),
         maxTimeClassRegression: numberArg('max-timeclass-regression', 0.5)
       },
-      reason: accepted ? 'Per-time-control models improve the untouched player-disjoint holdout and meet sample thresholds.'
-        : !enoughData ? 'Not enough independent observations in every required speed. Collect more Bullet, Blitz and Rapid games.'
-          : 'The fitted model did not improve overall and every time-control holdout. The provisional model was retained.'
+      reason: accepted
+        ? 'The model improves the untouched player-disjoint final test overall and in every time control, with sufficient independent observations.'
+        : !enoughData
+          ? 'Insufficient player-disjoint train, validation or final-test observations in one or more time controls.'
+          : 'The fitted model did not meet the final-test improvement and per-time-class non-regression criteria.'
     }
   };
-  await writeJson(REPORT_FILE, report);
+  await writeJson(reportFile, report);
+
   if (accepted || args.force === true) {
     const model = {
-      version: 1, status: accepted ? 'calibrated' : 'experimental',
+      version: 1,
+      status: accepted ? 'calibrated' : 'experimental',
       source: 'Chess.com Published Data API · player-disjoint calibration',
-      winK: fitted.params.winK, decay: fitted.params.decay,
-      floor: fitted.params.floor, offset: fitted.params.offset,
-      aggregation: fitted.params.aggregation, forcedPolicy: fitted.params.forcedPolicy,
-      trainedGames: splits.train.length, heldOutGames: splits.test.length,
-      heldOutSides: testMetrics.n, heldOutMae: testMetrics.mae,
+      winK: fitted.params.winK,
+      decay: fitted.params.decay,
+      floor: fitted.params.floor,
+      offset: fitted.params.offset,
+      aggregation: fitted.params.aggregation,
+      forcedPolicy: fitted.params.forcedPolicy,
+      trainedGames: splits.train.length,
+      validationGames: splits.validation.length,
+      heldOutGames: splits.test.length,
+      heldOutSides: testMetrics.n,
+      heldOutMae: testMetrics.mae,
       baselineHeldOutMae: baselineTest.mae,
+      optimizerBoundaryWarnings: boundaryWarnings,
       byTimeClass: Object.fromEntries(timeClasses.map(speed => [speed, classModels[speed] ? {
         ...classModels[speed].parameters,
-        heldOutSides: classModels[speed].holdout.n,
-        heldOutMae: classModels[speed].holdout.mae,
-        baselineHeldOutMae: classModels[speed].baselineHoldout.mae
+        heldOutSides: classModels[speed].test.n,
+        heldOutMae: classModels[speed].test.mae,
+        baselineHeldOutMae: classModels[speed].baselineTest.mae
       } : null])),
-      engine: dataset.engine, depth: dataset.depth
+      engine: dataset.engine,
+      depth: dataset.depth
     };
-    const source = '// Generated by tools/calibrate-caps2.mjs. Review the report before publishing.\n' +
+    const modelSource =
+      '// Generated by tools/calibrate-caps2.mjs. Review the report before publishing.\n' +
       'export const calibrationModel = Object.freeze(' + JSON.stringify(model, null, 2) + ');\n';
-    await writeFile(MODEL_FILE, source, 'utf8');
-    console.log('Wrote dist/caps2-model.js (' + model.status + ').');
+    await writeFile(modelFile, modelSource, 'utf8');
+    console.log('Wrote ' + modelFile + ' (' + model.status + ').');
   } else {
-    console.log('Kept the provisional production model. See dist/caps2-calibration-report.json for held-out metrics.');
+    console.log('Kept the provisional production model. See ' + reportFile + ' for final-test metrics.');
   }
-  console.log('Baseline holdout MAE: ' + (baselineTest.mae ?? 'n/a') + '; fitted holdout MAE: ' + (testMetrics.mae ?? 'n/a'));
-  console.log('Report: ' + REPORT_FILE);
+  console.log(
+    'Baseline final-test MAE: ' + (baselineTest.mae ?? 'n/a') +
+    '; fitted final-test MAE: ' + (testMetrics.mae ?? 'n/a')
+  );
+  console.log('Report: ' + reportFile);
 }
 if (command === 'collect') await collect();
 else if (command === 'analyze') await analyze();
