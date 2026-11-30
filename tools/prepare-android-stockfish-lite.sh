@@ -58,8 +58,8 @@ if [[ "$NETWORK_SHA" != 61e7af4bb97d* ]]; then
 fi
 
 JOBS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc)"
-echo "Compiling Stockfish 19.0.1 Lite for Android ARMv8 using $JOBS build jobs..."
-make -C "$SOURCE/src" -j"$JOBS" ARCH=armv8 COMP=ndk OS=Android LITE_NET=yes build
+echo "Compiling Stockfish 19.0.1 Lite for ARM64 universal Android using $JOBS build jobs..."
+make -C "$SOURCE/src" -j"$JOBS" ARCH=arm64-universal COMP=ndk OS=Android LITE_NET=yes build
 
 ENGINE="$SOURCE/src/stockfish"
 if [[ ! -s "$ENGINE" ]]; then
