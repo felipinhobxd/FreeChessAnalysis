@@ -2,7 +2,7 @@ name: Mobile review performance benchmark
 
 on:
   push:
-    branches: [perf/mobile-review-benchmarks]
+    branches: [perf/mobile-review-benchmarks, research/part6-mobile-review-performance]
     paths:
       - ".github/workflows/mobile-review-benchmark.yml"
       - "dist/app.js"
