@@ -1,46 +1,47 @@
-# Part 5: Community puzzles
+# Part 5: Community puzzle library
 
 ## Goal
 
-Add a public puzzle mode without changing the existing puzzles generated from a user's reviewed games.
+Provide a large, ready-to-use public puzzle library while keeping the existing puzzles generated from a user's reviewed games completely separate.
 
-## First-version behavior
+## Local catalog
 
-- The existing **From game** mode remains the local trainer for reviewed positions.
-- **Community** loads the Lichess puzzle of the day or a puzzle by its Lichess ID / training URL.
-- The browser consumes only the API's `puzzle` object: puzzle ID, FEN, solution moves, rating, play count, themes and last-move squares.
-- The API's source-game object is ignored. Player names, player IDs, ratings, game PGN and game links are not shown, stored, or submitted.
-- Legal user moves are checked against the published solution. The opponent's reply is played automatically between user moves.
-- The user has three lives. Illegal moves do not consume a life; a legal move outside the solution does.
-- Puzzle solving runs locally in the browser. There is no new database table, upload queue, account requirement, Supabase function, or consent prompt.
-- The community puzzle mode does not add moves to the currently loaded game or modify its review.
+- The initial catalog contains **50,000 selected puzzles** from the official Lichess public puzzle database.
+- Puzzles are split into five rating bands: 400–999, 1000–1399, 1400–1799, 1800–2199 and 2200–2400.
+- The UI offers random puzzles, rating filters and common tactical/positional themes.
+- The browser downloads only the selected static JSON shard and caches it for the current session. It does not request a new Lichess API puzzle for every exercise.
+- Puzzles are selected without repetition until the available puzzles for the chosen filters have been exhausted. The daily puzzle and direct Lichess ID/link lookup remain available as additional entry points.
+- The catalog is served as static files from the app deployment. It does not use Supabase, accounts, uploads, a new database table, or a new consent prompt.
+- Solving a community puzzle never changes the currently loaded game, its review, or game-derived puzzles.
 
-## Data source and use
+## Source, license and conversion
 
-The public Lichess API documents the daily puzzle and puzzle-by-ID endpoints as unauthenticated reads. Lichess also publishes its complete puzzle database as a downloadable CSV and describes that puzzle database as public domain.
+Lichess publishes its complete puzzle database as a downloadable CSV/Zstandard file and makes the data available under CC0/public-domain terms.
 
-- API documentation: https://github.com/lichess-org/api
-- Public puzzle database and data format: https://database.lichess.org/#puzzles
+- Official database and format: https://database.lichess.org/#puzzles
+- Official API documentation: https://github.com/lichess-org/api
 
-The current implementation uses the daily and by-ID API endpoints. It does not mirror or bulk-download the CSV database, and it does not enumerate puzzles through the API's random batch endpoints.
+The source CSV stores a FEN from before the first move in its Moves column. That first move belongs to the opponent. The catalog builder therefore:
+1. Plays the first UCI move against the source FEN.
+2. Stores the resulting FEN, which is now the solver's turn.
+3. Stores the remaining UCI moves as the solution line.
+4. Validates the full line with chess.js before the puzzle can enter a shard.
 
-## Validation and privacy boundaries
+The generator streams the compressed database instead of extracting a multi-gigabyte CSV to disk. It selects a stratified sample across the rating bands, preferring puzzles with stronger popularity, play-count and rating-deviation signals. If a strict pool is too small, a documented relaxed fallback fills the target. The final output must contain exactly 50,000 legal puzzles or the workflow fails.
 
-Before a puzzle is shown, the client validates the ID, FEN, rating, UCI move encoding, and legality of the entire solution line. It deliberately discards the surrounding game object, so source-game metadata cannot enter the puzzle state.
+Only the puzzle ID, normalized FEN, UCI solution, rating, themes, previous move and play count are included. Source-game PGNs, URLs, player names, player IDs and player ratings are not copied into the catalog.
 
-The browser is an untrusted client, and this feature does not claim to authenticate the Lichess response beyond HTTPS or certify independent engine analysis. The remote source remains responsible for puzzle selection and published metadata.
+## Build and refresh
 
-## Tests
+The GitHub Actions workflow .github/workflows/community-puzzle-catalog.yml downloads the official Lichess dump, installs the zstd decoder, runs tools/build-community-puzzle-catalog.mjs, and commits only the generated static shards and index. It supports manual execution and a monthly refresh. No source dump is committed to the repository.
 
-- Unit coverage validates response normalization, source-game metadata exclusion, invalid FEN / ID / UCI rejection, complete multi-move solutions, automatic opponent replies, wrong-move lives and illegal moves.
-- Chromium E2E coverage mocks the public API and verifies daily-puzzle loading, URL-based puzzle lookup, interactive solving, source-game data exclusion and isolation from the loaded game.
+## Validation and privacy
 
-## Current scope limits
+- Unit tests cover CSV parsing, the opponent-first-move conversion, FEN/solution legality, row normalization, rating/theme filtering and no-repeat selection.
+- Chromium E2E coverage loads a mocked local catalog shard, solves a complete puzzle and verifies that no puzzle API request is required.
+- API daily/ID responses continue to consume only the puzzle object. The accompanying game object, including players and PGN, is ignored.
+- The browser is an untrusted client. This feature validates puzzle structure and legal move sequences, but does not claim that every published puzzle has been independently re-evaluated by Stockfish.
 
-The first version exposes the daily puzzle and direct puzzle-ID lookup. It does not yet include a local indexed library, filters by rating/theme, random offline selection, progress synchronization across devices, streaks, or leaderboards. Those would require a separate design and must not reuse consent for submitting reviewed games.
+## Scope boundaries
 
-## Follow-up regression fixes
-
-- Outside puzzle mode, left/right arrow keys bubble from focused board squares to the move-history navigation shortcut. In puzzle mode, all four arrow keys continue moving focus between squares.
-- Puzzle hint highlighting is rendered on the animated piece sprite itself, not on the opaque board square above it. Fallback glyphs keep a square-based outline.
-- Chromium E2E tests cover keyboard history navigation while a board square is focused and assert that a hinted piece sprite remains visible.
+There is no leaderboard, puzzle rating recalculation, cross-device progress synchronization, social profile, or streak system in this stage. Those features would require separate product and privacy decisions.
