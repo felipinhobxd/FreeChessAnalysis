@@ -1,7 +1,8 @@
 import { parseGameLink, reviewHighlights, mergeStudies, validStudy } from './study-tools.js';
 import { gameFingerprint, listStudies, getStudy, putStudy } from './study-storage.js';
 import { syncArchive, newSyncCode, syncCodeKey, validCode, prepareSyncArchive } from './study-cloud.js';
-import { missedOpportunity, goodPieceSacrifice, shortMateAfter, aspectEvidence, aspectGrade } from './review-evidence.js';
+import { missedOpportunity, shortMateAfter, aspectEvidence, aspectGrade } from './review-evidence.js';
+import { analyzePieceSacrifice } from './brilliant-analysis.js';
 import { syncSprites, resetSprites, liftSprite, moveLiftedSprite, releaseLiftedSprite } from './board-motion.js';
 import { Engine, analysisLimits } from './engine.js';
 import { isMobileReviewDevice, mobileReviewWorkerCount } from './mobile-review.js';
@@ -1943,7 +1944,10 @@ function reviewClass(node, before, after, previousBest, runnersUp, index) {
   const accepted = acceptedMove(node.coach, actual);
   const opening = root.fen === new Chess().fen() && loss < 5 &&
     isOpeningPosition(node.fen);
-  const sacrifice = goodPieceSacrifice(Chess, node);
+  const sacrificeEvidence = accepted && !node.forced &&
+    ['n', 'b', 'r', 'q'].includes(node.move.piece)
+      ? analyzePieceSacrifice(Chess, node)
+      : null;
   return classifyReviewMove({
     side: node.move.color,
     before,
@@ -1954,7 +1958,8 @@ function reviewClass(node, before, after, previousBest, runnersUp, index) {
     chanceLost: node.chanceLost,
     opening,
     alternatives: runnersUp,
-    sacrifice,
+    sacrifice: Boolean(sacrificeEvidence?.qualifies),
+    sacrificeEvidence,
     timeClass,
     ratingDifference,
   });
