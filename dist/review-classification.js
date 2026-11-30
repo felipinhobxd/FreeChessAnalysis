@@ -52,6 +52,65 @@ function sameDepthRootLines(before, alternatives) {
       (line.type === 'mate' || Number.isFinite(Number(line.white ?? line.value))));
 }
 
+export function searchComplexityEvidence(history) {
+  if (!Array.isArray(history) || history.length < 2) {
+    return {
+      status: 'unavailable',
+      humanFindingDifficulty: 'not-measured',
+      searchDifficultyProxy: 'unavailable',
+      searchDepths: [],
+      bestMoveSwitches: null,
+      firstFinalBestDepth: null,
+      finalMoveStableIterations: null
+    };
+  }
+
+  const rows = history
+    .filter(row => Number.isFinite(row?.depth) && typeof row.bestMove === 'string' && row.bestMove)
+    .sort((a, b) => a.depth - b.depth);
+  if (rows.length < 2) {
+    return {
+      status: 'unavailable',
+      humanFindingDifficulty: 'not-measured',
+      searchDifficultyProxy: 'unavailable',
+      searchDepths: rows.map(row => row.depth),
+      bestMoveSwitches: null,
+      firstFinalBestDepth: null,
+      finalMoveStableIterations: null
+    };
+  }
+
+  const finalMove = rows.at(-1).bestMove;
+  const finalDepth = rows.at(-1).depth;
+  const firstFinal = rows.find(row => row.bestMove === finalMove);
+  let stableTail = 0;
+  for (let index = rows.length - 1; index >= 0; index--) {
+    if (rows[index].bestMove !== finalMove) break;
+    stableTail++;
+  }
+  let switches = 0;
+  for (let index = 1; index < rows.length; index++) {
+    if (rows[index].bestMove !== rows[index - 1].bestMove) switches++;
+  }
+
+  const lateEmergence = firstFinal.depth >= finalDepth * 0.7;
+  const stableEarly = firstFinal.depth <= finalDepth * 0.5 && stableTail >= 3 && switches <= 1;
+  const searchDifficultyProxy = lateEmergence || switches >= 3
+    ? 'more-complex'
+    : stableEarly ? 'less-complex' : 'uncertain';
+
+  return {
+    status: 'measured-engine-search-history',
+    humanFindingDifficulty: 'not-measured',
+    searchDifficultyProxy,
+    searchDepths: rows.map(row => row.depth),
+    bestMoveSwitches: switches,
+    firstFinalBestDepth: firstFinal.depth,
+    finalMoveStableIterations: stableTail,
+    finalBestMove: finalMove
+  };
+}
+
 // Root alternatives are part of the brilliance proof, not a substitute for a
 // human-difficulty model. A high best/second gap indicates uniqueness, not
 // necessarily that a human would find the move difficult.
@@ -66,6 +125,7 @@ export function brilliantDecisionEvidence({
   sacrificeEvidence = null,
   timeClass = null,
   ratingDifference = null,
+  searchHistory = null,
 }) {
   if (!accepted) return { qualifies: false, reason: 'move-is-not-best-or-nearly-best' };
   if (sacrificeEvidence?.qualifies !== true) {
@@ -131,6 +191,7 @@ export function brilliantDecisionEvidence({
     bestSecondGap,
     viableAlternatives,
     uniqueness,
+    searchComplexity: searchComplexityEvidence(searchHistory),
     humanFindingDifficulty: 'not-measured',
     evidence: sacrificeEvidence
   };
@@ -149,6 +210,7 @@ export function classifyReviewMove({
   sacrificeEvidence = null,
   timeClass = null,
   ratingDifference = null,
+  searchHistory = null,
 }) {
   const beforeWhite = winPercent(before);
   const afterWhite = winPercent(after);
@@ -162,7 +224,7 @@ export function classifyReviewMove({
   const brilliant = brilliantDecisionEvidence({
     side, before, after, actual, accepted, loss, alternatives,
     sacrificeEvidence,
-    timeClass, ratingDifference
+    timeClass, ratingDifference, searchHistory
   });
   if (brilliant.qualifies) return 'brilliant';
 
