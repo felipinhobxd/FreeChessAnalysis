@@ -33,6 +33,18 @@ O resultado inclui `linePly`, indicando em qual meio-lance o padrão apareceu. O
 
 A comparação entre a posição anterior e posterior agora inclui o quadrado do atacante, além do motivo e dos dois alvos. Isso evita que uma cravada ou espeto que já existia seja rotulada novamente como uma tática recém-criada.
 
+### 4. Desvio do único defensor
+
+O detector também reconhece um desvio de defensor quando a PV legal comprova esta sequência:
+
+1. Uma dama ou torre adversária já está atacada, mas possui exatamente um defensor.
+2. O lance da nossa linha cria um ataque novo contra esse defensor.
+3. A resposta adversária desloca a mesma peça defensora para outra casa.
+4. A peça-alvo continua no tabuleiro, deixa de ter defesa adversária e permanece atacada.
+5. O próximo lance da nossa linha captura legalmente a dama ou torre.
+
+O resultado usa o motivo `deflection`, aponta as casas do defensor e do alvo e registra o meio-lance que iniciou o desvio. O detector se abstém se a ameaça ao defensor já existia, houver outro defensor, a resposta mover outra peça ou a captura final não for legal.
+
 ## Custo e qualidade
 
 - O trabalho reutiliza a PV/MultiPV produzida pela revisão normal.
@@ -43,15 +55,16 @@ A comparação entre a posição anterior e posterior agora inclui o quadrado do
 ## Testes adicionados
 
 - Remoção do único defensor seguido pela captura da dama.
+- Desvio do único defensor por uma ameaça recém-criada, seguido da captura da dama.
+- Casos negativos de desvio com segundo defensor e sem ataque novo ao defensor.
 - Garfo que só aparece no terceiro meio-lance da combinação.
 - Cravada preexistente que não pode ser rotulada como recém-criada.
-- Caso em que a peça-alvo possui um segundo defensor, impedindo o rótulo específico de remoção de defensor.
 
 O benchmark continua sendo sintético e não mede precisão/recall em partidas reais. A promoção depende de build, testes, CI e validação independente em posições reais com Stockfish 19 Lite.
 
 ## Limites que permanecem
 
-Esta implementação não declara resolvidos todos os padrões listados na auditoria anterior. Atração/isco, peças realmente presas e combinações que exigem explorar respostas alternativas fora da PV ainda precisam de provas próprias, fixtures positivas e negativas e controle de orçamento antes de serem ativadas. Não são inferidas apenas porque uma sequência parece tática.
+Esta implementação não declara resolvidos todos os padrões listados na auditoria anterior. Atração/isco que não termina no desvio comprovado de um único defensor, peças realmente presas e combinações que exigem explorar respostas alternativas fora da PV ainda precisam de provas próprias, fixtures positivas e negativas e controle de orçamento antes de serem ativadas. Não são inferidas apenas porque uma sequência parece tática.
 
 ## Integração
 
