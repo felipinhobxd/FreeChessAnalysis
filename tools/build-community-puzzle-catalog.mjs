@@ -60,11 +60,13 @@ export function convertLichessPuzzleRow(row, ChessClass = Chess) {
   if (moves.some(move => !UCI.test(move))) throw new Error('Puzzle contains a malformed UCI move.');
 
   const board = new ChessClass(String(row.fen || ''));
-  const opponentMove = board.move(uciMove(moves[0]));
+  let opponentMove;
+  try { opponentMove = board.move(uciMove(moves[0])); } catch { opponentMove = null; }
   if (!opponentMove || board.isGameOver()) throw new Error('Puzzle does not have a playable initial move.');
 
   for (const command of moves.slice(1)) {
-    const played = board.move(uciMove(command));
+    let played;
+    try { played = board.move(uciMove(command)); } catch { played = null; }
     if (!played) throw new Error('Puzzle solution contains an illegal move.');
   }
 
@@ -131,6 +133,10 @@ async function buildCatalog(inputPath, outputDirectory) {
   }));
 
   const child = spawn('zstd', ['-dc', '--', inputPath], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const childExit = new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', resolve);
+  });
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
   let header;
   let processed = 0;
@@ -187,10 +193,7 @@ async function buildCatalog(inputPath, outputDirectory) {
     }
   }
 
-  const exitCode = await new Promise((resolve, reject) => {
-    child.once('error', reject);
-    child.once('close', resolve);
-  });
+  const exitCode = await childExit;
   if (exitCode !== 0) throw new Error(`zstd exited with code ${exitCode}.`);
   if (!header?.includes('PuzzleId') || !header.includes('Moves') || !header.includes('FEN')) {
     throw new Error('The downloaded Lichess CSV does not have the expected columns.');
