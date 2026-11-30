@@ -298,14 +298,17 @@ test('review classification preserves precedence and compares only same-depth Mu
     {depth: 7, bestMove: 'a2a3'},
     {depth: 8, bestMove: 'a2a3'},
     {depth: 9, bestMove: 'e2e4'},
-    {depth: 10, bestMove: 'd2d4'},
-    {depth: 11, bestMove: 'd2d4'},
-    {depth: 12, bestMove: 'd2d4'},
+    {depth: 10, bestMove: 'b2b3'},
+    {depth: 11, bestMove: 'b2b3'},
+    {depth: 12, bestMove: 'b2b3'},
+    {depth: 13, bestMove: 'b2b3'},
+    {depth: 14, bestMove: 'b2b3'},
+    {depth: 15, bestMove: 'b2b3'},
   ]);
   assert.equal(complexity.status, 'measured-engine-search-history');
   assert.equal(complexity.bestMoveSwitches, 2);
   assert.equal(complexity.firstFinalBestDepth, 10);
-  assert.equal(complexity.finalMoveStableIterations, 3);
+  assert.equal(complexity.finalMoveStableIterations, 6);
   assert.equal(complexity.searchDifficultyProxy, 'uncertain');
   assert.equal(complexity.humanFindingDifficulty, 'not-measured');
   assert.equal(searchComplexityEvidence(null).searchDifficultyProxy, 'unavailable');
