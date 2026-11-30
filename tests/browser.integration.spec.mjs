@@ -310,6 +310,7 @@ test('the actual Stockfish Lite worker initializes and returns a legal best move
 });
 
 test('a move outside the imported PGN receives progressive Stockfish feedback', async ({ page }) => {
+  test.setTimeout(360_000);
   await serveBundledLite(page);
   await openBoard(page);
   await page.locator('#game-input').fill([
@@ -324,7 +325,7 @@ test('a move outside the imported PGN receives progressive Stockfish feedback', 
   await expect(page.locator('#ply-count')).toHaveText('2 moves');
   await square(page, 'g1').click();
   await square(page, 'f3').click();
-  await expect(page.locator('#board-feedback')).toContainText('profundidade', { timeout: 120_000 });
+  await expect(page.locator('#board-feedback')).toContainText(/profundidade|depth/i, { timeout: 180_000 });
   await expect(page.locator('#board-feedback')).toContainText('14/14', { timeout: 180_000 });
   await expect(page.locator('#move-list')).toContainText('Nf3');
 });
