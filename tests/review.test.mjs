@@ -407,6 +407,19 @@ test('Brilliant evidence detects declined offers, rejects equal trades and ignor
   };
   assert.equal(goodPieceSacrifice(Chess, equalNode), false);
 
+  // A short line can refund the sacrifice on another square. The pawn takes
+  // the knight, but the bishop then captures a queen along the newly opened diagonal.
+  const counterCaptureFen = '2q4k/8/4p3/8/8/2N4B/8/K7 w - - 0 1';
+  const counterCaptureBoard = new Chess(counterCaptureFen);
+  const counterCaptureMove = counterCaptureBoard.move('Nd5');
+  const counterCaptureNode = {
+    move: counterCaptureMove,
+    parent: { fen: counterCaptureFen },
+    fen: counterCaptureMove.after,
+    coach: { after: { pv: ['e6d5', 'h3c8'] } },
+  };
+  assert.equal(goodPieceSacrifice(Chess, counterCaptureNode), false);
+
   // The piece was already hanging before the unrelated pawn move.
   const hangingFen = '7k/8/4b3/3N4/8/8/P7/K7 w - - 0 1';
   const hangingBoard = new Chess(hangingFen);
