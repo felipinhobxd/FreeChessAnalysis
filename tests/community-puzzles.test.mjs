@@ -56,7 +56,10 @@ test('accepts the complete multi-move solution and plays opponent replies automa
   assert.equal(first.moves.length, 2);
   assert.equal(puzzle.status, 'active');
   assert.equal(puzzle.solutionIndex, 2);
-  const position = new Chess(puzzle.position.fen);\n  assert.equal(position.turn(), 'w');\n  assert.equal(position.get('h2')?.type, 'k');\n  assert.equal(position.get('g4')?.type, 'n');
+  const position = new Chess(puzzle.position.fen);
+  assert.equal(position.turn(), 'w');
+  assert.equal(position.get('h2')?.type, 'k');
+  assert.equal(position.get('g4')?.type, 'n');
 
   const second = applyCommunityPuzzleMove(puzzle, 'd1g4', Chess);
   assert.equal(second.kind, 'correct');
