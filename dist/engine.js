@@ -312,11 +312,14 @@ export class Engine {
     });
   }
 
-  search(rootFen, moves, depth, lines, { signal, update } = {}) {
+  search(rootFen, moves, depth, lines, { signal, update, minPublishDepth = 7 } = {}) {
     const next = this.tail.then(async () => {
       signal?.throwIfAborted();
       const byDepth = new Map();
-      let publishedDepth = 7;
+      const firstPublishedDepth = Number.isFinite(Number(minPublishDepth))
+        ? Math.max(1, Math.min(depth, Math.floor(Number(minPublishDepth))))
+        : Math.min(depth, 7);
+      let publishedDepth = firstPublishedDepth;
       const stop = () => this.worker?.postMessage('stop');
       signal?.addEventListener('abort', stop, { once: true });
       try {
