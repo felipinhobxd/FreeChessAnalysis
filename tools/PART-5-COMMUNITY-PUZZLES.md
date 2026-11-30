@@ -41,6 +41,6 @@ The first version exposes the daily puzzle and direct puzzle-ID lookup. It does 
 
 ## Follow-up regression fixes
 
-- Left/right arrow keys now bubble from focused board squares to the move-history navigation shortcut. Up/down remain available for moving square focus vertically.
+- Outside puzzle mode, left/right arrow keys bubble from focused board squares to the move-history navigation shortcut. In puzzle mode, all four arrow keys continue moving focus between squares.
 - Puzzle hint highlighting is rendered on the animated piece sprite itself, not on the opaque board square above it. Fallback glyphs keep a square-based outline.
 - Chromium E2E tests cover keyboard history navigation while a board square is focused and assert that a hinted piece sprite remains visible.
