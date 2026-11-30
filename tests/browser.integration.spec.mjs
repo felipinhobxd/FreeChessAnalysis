@@ -451,6 +451,11 @@ test('left and right arrows navigate game moves even when a board square has foc
 
   await square(page, 'e2').press('ArrowLeft');
   await expect(page.locator('#move-list [aria-current="step"]')).toContainText('e4');
+
+  await page.locator('#tab-puzzles').click();
+  await square(page, 'e2').focus();
+  await square(page, 'e2').press('ArrowRight');
+  await expect(square(page, 'f2')).toBeFocused();
 });
 
 test('sharing a side line keeps the original review and puzzle progress in the library', async ({ page }) => {
