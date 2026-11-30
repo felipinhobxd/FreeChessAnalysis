@@ -93,6 +93,7 @@ See the [methodology and validation notes](https://freechessanalysis.vercel.app/
 - [Methodology and validation](https://freechessanalysis.vercel.app/methodology.html)
 - [Accuracy calibration workflow](tools/CAPS2-CALIBRATION.md)
 - [Missed-opportunity benchmark](tools/MISSED-OPPORTUNITIES-BENCHMARK.md)
+- [Part 6: advanced tactical motifs](tools/PART-6-ADVANCED-TACTICAL-MOTIFS.md)
 - [Performance models and validation](tools/PERFORMANCE.md)
 - [External services and rollout](tools/EXTERNAL-SERVICES.md)
 - [Third-party credits and licenses](dist/notices.html)
