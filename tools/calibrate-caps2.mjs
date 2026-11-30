@@ -569,6 +569,11 @@ async function analyze() {
   if (!journalMatches) {
     await journalHandle.appendFile(JSON.stringify(journalHeader) + '\n');
     await journalHandle.sync();
+  } else {
+    // A process/power interruption can leave a valid final JSON line without its newline.
+    // Add a separator before any new journal records; blank lines are ignored on restore.
+    await journalHandle.appendFile('\n');
+    await journalHandle.sync();
   }
   let journalQueue = Promise.resolve();
   const appendJournal = entry => {
