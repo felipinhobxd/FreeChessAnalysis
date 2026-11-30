@@ -453,6 +453,8 @@ test('sharing a side line keeps the original review and puzzle progress in the l
   await page.locator('#example').click();
   await expect(page.locator('#review-start')).toBeEnabled({ timeout: 30_000 });
   await expect(page.locator('#report-status')).toContainText('Review complete · depth');
+  await expect(page.locator('#phase-insights .learning-insights')).toBeVisible();
+  await expect(page.locator('#phase-insights .learning-insight-card')).toHaveCount(2);
   await expect(page.locator('#accuracy-calibration')).toBeVisible();
   await expect(page.locator('#white-acc')).toHaveText(/^\d+\.\d%$/);
 
