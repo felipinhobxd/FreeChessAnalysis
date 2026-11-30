@@ -16,6 +16,7 @@ import { icon, unlockSound, boardSound, setBoardVolume, moveSound, mateCelebrati
 import { exportStudyPgn } from './study-export.js';
 import { initLanguage, setLanguage, getLanguage, translate } from './i18n.js';
 import { normalizeCommunityPuzzle, createCommunityPuzzleState, applyCommunityPuzzleMove, communityPuzzleSolutionSan } from './community-puzzles.js';
+import { catalogRowToPuzzle, selectCatalogPuzzle } from './community-puzzle-catalog.js';
 import { recordedRating, sourcePool } from './game-rating.js';
 import { classifyReviewMove, winPercent, searchComplexityEvidence } from './review-classification.js';
 import { expectedPointsLoss } from './expected-points-model.js';
@@ -273,6 +274,9 @@ let puzzleMode = 'game';
 let communityPuzzleLoading = false;
 let communityPuzzleError = '';
 let communityPuzzleRequest = false;
+let communityCatalogIndex;
+const communityCatalogShards = new Map();
+const communityCatalogSeen = new Set();
 let mateTimer;
 let fullscreenFallback = false;
 const puzzleProgress = new Map();
@@ -1664,9 +1668,111 @@ function submitPuzzleMove(command) {
 
 function parseCommunityPuzzleId(value) {
   const input = String(value || '').trim();
-  const linked = input.match(/lichess\.org\/training\/([a-z0-9]{4,16})/i);
+  const linked = input.match(/lichess\\.org\\/training\\/([a-z0-9]{4,16})/i);
   const direct = input.match(/^([a-z0-9]{4,16})$/i);
   return (linked?.[1] || direct?.[1] || '').toLowerCase();
+}
+
+async function loadCommunityCatalogIndex() {
+  if (communityCatalogIndex) return communityCatalogIndex;
+  const response = await fetch('/puzzle-catalog/catalog-index.json', {
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!response.ok) throw new Error('Puzzle catalog index is unavailable.');
+  const payload = await response.json();
+  if (payload?.schemaVersion !== 1 || !Array.isArray(payload.shards)
+    || !Number.isInteger(payload.total) || payload.total < 1) {
+    throw new Error('Puzzle catalog index is invalid.');
+  }
+  communityCatalogIndex = payload;
+  $('community-puzzle-catalog-count').textContent =
+    new Intl.NumberFormat(getLanguage() || 'pt-BR').format(payload.total) + ' puzzles locais do Lichess';
+  return payload;
+}
+
+async function loadCommunityCatalogShard(shard) {
+  if (communityCatalogShards.has(shard.file)) return communityCatalogShards.get(shard.file);
+  const response = await fetch('/puzzle-catalog/' + encodeURIComponent(shard.file), {
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!response.ok) throw new Error('A faixa de puzzles não está disponível.');
+  const payload = await response.json();
+  if (!Array.isArray(payload?.puzzles) || payload.puzzles.length !== shard.count) {
+    throw new Error('A faixa de puzzles está incompleta.');
+  }
+  communityCatalogShards.set(shard.file, payload.puzzles);
+  return payload.puzzles;
+}
+
+function shuffleCatalogShards(shards) {
+  const result = [...shards];
+  for (let index = result.length - 1; index > 0; index -= 1) {
+    const other = Math.floor(Math.random() * (index + 1));
+    [result[index], result[other]] = [result[other], result[index]];
+  }
+  return result;
+}
+
+async function requestRandomCommunityPuzzle() {
+  if (communityPuzzleRequest) return;
+  communityPuzzleRequest = true;
+  communityPuzzleLoading = true;
+  communityPuzzleError = '';
+  render();
+  try {
+    const catalog = await loadCommunityCatalogIndex();
+    const range = $('community-puzzle-rating').value;
+    const theme = $('community-puzzle-theme').value;
+    const shards = catalog.shards.filter(shard => range === 'all' || shard.key === range);
+    if (!shards.length) throw new Error('The selected rating band is not in the catalog.');
+
+    const ordered = shuffleCatalogShards(shards);
+    const loaded = new Map();
+    let selected = null;
+
+    const findUnseen = async () => {
+      for (const shard of ordered) {
+        const rows = await loadCommunityCatalogShard(shard);
+        loaded.set(shard.file, { rows, shard });
+        const candidate = selectCatalogPuzzle(rows, {
+          minRating: shard.minRating,
+          maxRating: shard.maxRating,
+          theme,
+          seenIds: communityCatalogSeen,
+        });
+        if (candidate) return candidate;
+      }
+      return null;
+    };
+
+    selected = await findUnseen();
+    if (!selected) {
+      for (const { rows } of loaded.values()) {
+        for (const row of rows) {
+          if (!theme || (Array.isArray(row[5]) && row[5].includes(theme))) communityCatalogSeen.delete(row[0]);
+        }
+      }
+      selected = await findUnseen();
+    }
+    if (!selected) {
+      throw new Error('No puzzles match the selected filters.');
+    }
+
+    communityCatalogSeen.add(selected[0]);
+    const normalized = normalizeCommunityPuzzle(catalogRowToPuzzle(selected), Chess);
+    activeCommunityPuzzle = createCommunityPuzzleState(normalized, Chess);
+    $('community-puzzle-id').value = normalized.id;
+  } catch (error) {
+    communityPuzzleError = translate(error?.message?.includes('No puzzles')
+      ? 'Não há puzzles para esses filtros. Escolha outro tema ou dificuldade.'
+      : 'Não foi possível abrir a biblioteca local de puzzles. Tente novamente.');
+  } finally {
+    communityPuzzleLoading = false;
+    communityPuzzleRequest = false;
+    render();
+  }
 }
 
 async function requestCommunityPuzzle(id = null) {
@@ -1704,7 +1810,10 @@ function setPuzzleMode(mode) {
 }
 
 function renderCommunityPuzzles() {
-  $('puzzle-summary').textContent = translate('Base pública de puzzles do Lichess.');
+  $('puzzle-summary').textContent = translate('Biblioteca com milhares de puzzles do Lichess, selecionados por dificuldade e tema.');
+  if (communityCatalogIndex?.total) {
+    $('community-puzzle-catalog-count').textContent = new Intl.NumberFormat(getLanguage() || 'pt-BR').format(communityCatalogIndex.total) + ' puzzles locais do Lichess';
+  }
   const puzzle = activeCommunityPuzzle;
   const card = $('community-puzzle-card');
   const lives = $('puzzle-lives');
@@ -1728,7 +1837,7 @@ function renderCommunityPuzzles() {
   }
 
   if (!puzzle) {
-    card.append(element('p', translate('Nenhum puzzle carregado. Busque o puzzle do dia ou informe um código do Lichess.'), 'muted'));
+    card.append(element('p', translate('Clique em Puzzle aleatório para começar a resolver exercícios da biblioteca local.'), 'muted'));
     return;
   }
 
@@ -3150,6 +3259,7 @@ function bindEvents() {
   };
   $('puzzle-mode-game').onclick = () => setPuzzleMode('game');
   $('puzzle-mode-community').onclick = () => setPuzzleMode('community');
+  $('community-puzzle-next').onclick = () => void requestRandomCommunityPuzzle();
   $('community-puzzle-daily').onclick = () => void requestCommunityPuzzle();
   $('community-puzzle-load').onclick = () => {
     const id = parseCommunityPuzzleId($('community-puzzle-id').value);
