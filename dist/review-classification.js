@@ -1,8 +1,9 @@
 import { classifyByLoss } from './move-classification.js';
-import { getAccuracyModel } from './review-metrics.js';
 import { expectedPointsLoss } from './expected-points-model.js';
 
-export function winPercent(score, winK = getAccuracyModel().winK) {
+const DEFAULT_WIN_K = 0.00368208;
+
+export function winPercent(score, winK = DEFAULT_WIN_K) {
   if (!score) return 50;
   if (score.type === 'mate') return score.white > 0 ? 100 : 0;
   const white = Number(score.white);
@@ -11,7 +12,7 @@ export function winPercent(score, winK = getAccuracyModel().winK) {
   return 100 / (1 + Math.exp(-k * Math.max(-1000, Math.min(1000, white))));
 }
 
-export function multiPvMargin(lines, side, winK = getAccuracyModel().winK) {
+export function multiPvMargin(lines, side, winK = DEFAULT_WIN_K) {
   const best = lines?.[0];
   const second = lines?.[1];
   if (!best || !second || !Number.isFinite(best.depth) ||
@@ -34,10 +35,8 @@ export function classifyReviewMove({
   timeClass = null,
   ratingDifference = null,
 }) {
-  const winK = getAccuracyModel(timeClass).winK;
-  const sign = side === 'w' ? 1 : -1;
-  const beforeWhite = winPercent(before, winK);
-  const afterWhite = winPercent(after, winK);
+  const beforeWhite = winPercent(before);
+  const afterWhite = winPercent(after);
   const beforeChance = side === 'w' ? beforeWhite : 100 - beforeWhite;
   const afterChance = side === 'w' ? afterWhite : 100 - afterWhite;
   const loss = expectedPointsLoss(before, after, side, ratingDifference, timeClass) * 100;
