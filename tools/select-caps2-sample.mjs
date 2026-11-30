@@ -15,7 +15,7 @@ import {
 const args = parseArgs(process.argv.slice(2));
 const input = resolve(process.cwd(), String(args.input || '.calibration/caps2-games.json'));
 const output = resolve(process.cwd(), String(args.output || '.calibration/caps2-stratified-sample.json'));
-const targetGames = Math.max(1, Math.min(20000, Math.floor(Number(args.games) || 1500)));
+const targetGames = Math.max(1, Math.min(20000, Math.floor(Number(args.games) || 2000)));
 const seed = String(args.seed || 'caps2-stratified-v1');
 const splitWeights = { train: 0.70, test: 0.30 };
 const timeClasses = ['bullet', 'blitz', 'rapid'];
@@ -120,6 +120,16 @@ async function main() {
       const allocations = allocateProportional(entries, splitQuota.get(split) || 0);
       for (const [key, quota] of allocations) quotaByBucket.set(key, quota);
     }
+  }
+
+  const unrepresentedStrata = [...bucketCounts.keys()].filter(key => !(quotaByBucket.get(key) > 0));
+  if (unrepresentedStrata.length) {
+    const omittedGames = unrepresentedStrata.reduce((total, key) => total + bucketCounts.get(key), 0);
+    throw new Error(
+      'Sample size ' + actualTarget + ' leaves ' + unrepresentedStrata.length +
+      ' populated strata (' + omittedGames + ' eligible games) without representation. ' +
+      'Increase --games or simplify the strata before analyzing.'
+    );
   }
 
   const reservoirs = new Map();
