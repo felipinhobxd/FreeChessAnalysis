@@ -355,6 +355,12 @@ test('review classification preserves precedence and compares only same-depth Mu
   assert.equal(classifyReviewMove(base), 'best');
   assert.equal(classifyReviewMove({ ...base, chanceLost: true, opening: true }), 'chance-lost');
   assert.equal(classifyReviewMove({ ...base, opening: true }), 'theory');
+  assert.equal(classifyReviewMove({
+    ...base, before: cp(0), after: cp(-100), chanceLost: true,
+  }), 'chance-lost');
+  assert.equal(classifyReviewMove({
+    ...base, before: cp(0), after: cp(-1000), chanceLost: true,
+  }), 'blunder');
   const sacrificeEvidence = {
     qualifies: true, netMaterialCost: 3, reason: 'voluntary-piece-offer',
   };
