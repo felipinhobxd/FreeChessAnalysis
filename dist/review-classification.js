@@ -1,5 +1,6 @@
 import { classifyByLoss } from './move-classification.js';
 import { getAccuracyModel } from './review-metrics.js';
+import { expectedPointsLoss } from './expected-points-model.js';
 
 export function winPercent(score, winK = getAccuracyModel().winK) {
   if (!score) return 50;
@@ -31,6 +32,7 @@ export function classifyReviewMove({
   alternatives = [],
   sacrifice = false,
   timeClass = null,
+  ratingDifference = null,
 }) {
   const winK = getAccuracyModel(timeClass).winK;
   const sign = side === 'w' ? 1 : -1;
@@ -38,7 +40,7 @@ export function classifyReviewMove({
   const afterWhite = winPercent(after, winK);
   const beforeChance = side === 'w' ? beforeWhite : 100 - beforeWhite;
   const afterChance = side === 'w' ? afterWhite : 100 - afterWhite;
-  const loss = Math.max(0, beforeChance - afterChance);
+  const loss = expectedPointsLoss(before, after, side, ratingDifference, timeClass) * 100;
 
   if (chanceLost) return 'chance-lost';
   if (opening) return 'theory';
