@@ -25,7 +25,9 @@ import android.webkit.WebViewClient;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
@@ -65,6 +67,7 @@ public final class MainActivity extends Activity {
     private volatile boolean trustedAppPage;
     private final Object nativeEngineLock = new Object();
     private Process nativeEngineProcess;
+    private String nativeEngineMode;
     private BufferedWriter nativeEngineInput;
     private long nativeEngineSession;
     private final ScheduledExecutorService nativeOutputScheduler = Executors.newSingleThreadScheduledExecutor(task -> {
@@ -332,6 +335,24 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public boolean supportsNativeLiteStockfish() {
+            return isTrustedAppPage() && hasNativeArm64LiteEngine();
+        }
+
+        @JavascriptInterface
+        public int getNativeStockfishLiteProcessorCount() {
+            if (!isTrustedAppPage() || !hasNativeArm64LiteEngine()) {
+                return 0;
+            }
+            return Math.max(1, Runtime.getRuntime().availableProcessors());
+        }
+
+        @JavascriptInterface
+        public boolean startNativeLiteStockfish() {
+            return isTrustedAppPage() && startNativeStockfishProcess(true);
+        }
+
+        @JavascriptInterface
         public int getNativeStockfishProcessorCount() {
             if (!isTrustedAppPage() || !hasNativeArm64Engine()) {
                 return 0;
@@ -374,19 +395,65 @@ public final class MainActivity extends Activity {
         return new File(getApplicationInfo().nativeLibraryDir, "libstockfish.so");
     }
 
-    private boolean hasNativeArm64Engine() {
+    private File nativeStockfishLiteExecutable() {
+        return new File(getApplicationInfo().nativeLibraryDir, "libstockfish-lite.so");
+    }
+
+    private boolean hasArm64NativeSupport() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             return false;
         }
-        boolean arm64 = false;
         for (String abi : Build.SUPPORTED_ABIS) {
-            if ("arm64-v8a".equals(abi)) {
-                arm64 = true;
-                break;
+            if ("arm64-v8a".equals(abi)) return true;
+        }
+        return false;
+    }
+
+    private boolean hasNativeArm64Engine() {
+        File executable = nativeStockfishExecutable();
+        return hasArm64NativeSupport() && executable.isFile() && executable.canExecute();
+    }
+
+    private boolean hasNativeArm64LiteEngine() {
+        File executable = nativeStockfishLiteExecutable();
+        if (!hasArm64NativeSupport() || !executable.isFile() || !executable.canExecute()) {
+            return false;
+        }
+        try (InputStream network = getAssets().open("nn-61e7af4bb97d.nnue")) {
+            return network.read() >= 0;
+        } catch (IOException ignored) {
+            return false;
+        }
+    }
+
+    private File prepareNativeStockfishLiteDirectory() throws IOException {
+        File directory = new File(getFilesDir(), "stockfish-lite");
+        if (!directory.isDirectory() && !directory.mkdirs()) {
+            throw new IOException("Não foi possível criar a pasta privada do Stockfish Lite.");
+        }
+
+        File network = new File(directory, "nn-61e7af4bb97d.nnue");
+        if (!network.isFile() || network.length() == 0) {
+            File temporary = new File(directory, network.getName() + ".tmp");
+            try (InputStream input = getAssets().open("nn-61e7af4bb97d.nnue");
+                 FileOutputStream output = new FileOutputStream(temporary, false)) {
+                byte[] buffer = new byte[64 * 1024];
+                int count;
+                while ((count = input.read(buffer)) != -1) {
+                    output.write(buffer, 0, count);
+                }
+                output.getFD().sync();
+            }
+            if (network.exists() && !network.delete()) {
+                temporary.delete();
+                throw new IOException("Não foi possível substituir a rede NNUE do Stockfish Lite.");
+            }
+            if (!temporary.renameTo(network)) {
+                temporary.delete();
+                throw new IOException("Não foi possível preparar a rede NNUE do Stockfish Lite.");
             }
         }
-        File executable = nativeStockfishExecutable();
-        return arm64 && executable.isFile() && executable.canExecute();
+        return directory;
     }
 
     private static boolean isProcessAlive(Process process) {
@@ -402,22 +469,31 @@ public final class MainActivity extends Activity {
     }
 
     private boolean startNativeStockfishProcess() {
-        if (!hasNativeArm64Engine()) {
+        return startNativeStockfishProcess(false);
+    }
+
+    private boolean startNativeStockfishProcess(boolean lite) {
+        if (lite ? !hasNativeArm64LiteEngine() : !hasNativeArm64Engine()) {
             return false;
         }
 
         synchronized (nativeEngineLock) {
             if (isProcessAlive(nativeEngineProcess)) {
-                return true;
+                return (lite && "lite".equals(nativeEngineMode)) ||
+                        (!lite && "full".equals(nativeEngineMode));
             }
 
             try {
-                File executable = nativeStockfishExecutable();
-                Process process = new ProcessBuilder(executable.getAbsolutePath())
-                        .redirectErrorStream(true)
-                        .start();
+                File executable = lite ? nativeStockfishLiteExecutable() : nativeStockfishExecutable();
+                ProcessBuilder builder = new ProcessBuilder(executable.getAbsolutePath())
+                        .redirectErrorStream(true);
+                if (lite) {
+                    builder.directory(prepareNativeStockfishLiteDirectory());
+                }
+                Process process = builder.start();
                 long session = ++nativeEngineSession;
                 nativeEngineProcess = process;
+                nativeEngineMode = lite ? "lite" : "full";
                 nativeEngineInput = new BufferedWriter(
                         new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8)
                 );
@@ -431,6 +507,7 @@ public final class MainActivity extends Activity {
                 return true;
             } catch (IOException | SecurityException error) {
                 nativeEngineProcess = null;
+                nativeEngineMode = null;
                 nativeEngineInput = null;
                 return false;
             }
@@ -531,6 +608,7 @@ public final class MainActivity extends Activity {
                 unexpected = session == nativeEngineSession && nativeEngineProcess == process;
                 if (unexpected) {
                     nativeEngineProcess = null;
+                    nativeEngineMode = null;
                     nativeEngineInput = null;
                 }
             }
@@ -597,6 +675,7 @@ public final class MainActivity extends Activity {
             BufferedWriter input = nativeEngineInput;
             nativeEngineSession++;
             nativeEngineProcess = null;
+            nativeEngineMode = null;
             nativeEngineInput = null;
             if (input != null) {
                 try {
@@ -638,7 +717,7 @@ public final class MainActivity extends Activity {
             return;
         }
         webView.evaluateJavascript(
-                "!!window.MoveByMoveAndroid?.supportsNativeStockfish?.() || (!!window.crossOriginIsolated && typeof window.SharedArrayBuffer !== 'undefined')",
+                "!!window.MoveByMoveAndroid?.supportsNativeStockfish?.() || !!window.MoveByMoveAndroid?.supportsNativeLiteStockfish?.() || (!!window.crossOriginIsolated && typeof window.SharedArrayBuffer !== 'undefined')",
                 result -> {
                     if (!threadingWarningShown && "false".equals(result)) {
                         threadingWarningShown = true;

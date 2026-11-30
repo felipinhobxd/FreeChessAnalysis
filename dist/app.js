@@ -2214,13 +2214,12 @@ async function runReview() {
       searchBaseIndexes[index] = searchBaseIndex;
     }
 
-    // Lite is single-threaded. On capable phones, two independent Lite workers
-    // pull positions from one queue. This balances expensive positions without
-    // lowering the requested depth or MultiPV. Other devices keep one worker.
+    // A multithreaded Lite engine already uses the phone's CPU for each position.
+    // Only add a second review worker when the selected Lite build is single-threaded.
     const uncachedPositions = path.reduce((count, node) =>
       count + (!node.terminal && !reviewLinesFor(node.reviewData, cache, depth, 3) ? 1 : 0), 0);
     const useParallelLite = setting('engine-mode') === 'lite' &&
-      isMobileReviewDevice() && mobileReviewWorkerCount() > 1 &&
+      profile.threads <= 1 && isMobileReviewDevice() && mobileReviewWorkerCount() > 1 &&
       uncachedPositions >= 8;
     // Fewer expensive DOM rebuilds keep the main thread responsive while both
     // WebAssembly workers are using CPU time on mobile devices.

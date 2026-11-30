@@ -33,7 +33,7 @@ test('threaded WASM is selected only when cross-origin isolation and SharedArray
   assert.equal(wasmThreadsFor(0, true, true), 1);
 });
 
-function installBrowserMocks({ fetch, Worker, verifiedEngine = false }) {
+function installBrowserMocks({ fetch, Worker, verifiedEngine = false, verifiedFile = 'stockfish-19-lite-single.js' }) {
   const originals = {
     fetch: globalThis.fetch,
     Worker: globalThis.Worker,
@@ -44,7 +44,7 @@ function installBrowserMocks({ fetch, Worker, verifiedEngine = false }) {
   globalThis.fetch = fetch;
   globalThis.Worker = Worker;
   if (verifiedEngine) {
-    const digest = Uint8Array.from(STOCKFISH_INTEGRITY['stockfish-19-lite-single.js'].match(/../g), byte => parseInt(byte, 16));
+    const digest = Uint8Array.from(STOCKFISH_INTEGRITY[verifiedFile].match(/../g), byte => parseInt(byte, 16));
     Object.defineProperty(globalThis, 'crypto', {
       configurable: true,
       value: { subtle: { digest: async () => digest.buffer } },
@@ -62,7 +62,7 @@ function installBrowserMocks({ fetch, Worker, verifiedEngine = false }) {
   };
 }
 
-function respondingWorker() {
+function respondingWorker(maxThreads = 1) {
   return class MockWorker {
     constructor() {
       this.onmessage = null;
@@ -71,7 +71,7 @@ function respondingWorker() {
     postMessage(command) {
       queueMicrotask(() => {
         const data = command === 'uci'
-          ? 'id name Stockfish 19.0.1\noption name Threads type spin default 1 min 1 max 1\nuciok'
+          ? 'id name Stockfish 19.0.1\noption name Threads type spin default 1 min 1 max ' + maxThreads + '\nuciok'
           : 'readyok';
         this.onmessage?.({ data });
       });
@@ -218,6 +218,53 @@ test('Economy analysis limits reduce search work without changing normal profile
 });
 
 
+test('Lite multithreaded WASM is selected only on an isolated browser and uses all but one logical core', async () => {
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const originalIsolation = Object.getOwnPropertyDescriptor(globalThis, 'crossOriginIsolated');
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { hardwareConcurrency: 8, deviceMemory: 4 },
+  });
+  Object.defineProperty(globalThis, 'crossOriginIsolated', { configurable: true, value: true });
+  const sources = [];
+  const commands = [];
+  class CapturingWorker extends respondingWorker(512) {
+    postMessage(command) {
+      commands.push(command);
+      super.postMessage(command);
+    }
+  }
+  const restore = installBrowserMocks({
+    fetch: async source => {
+      sources.push(String(source));
+      return { ok: true, arrayBuffer: async () => new TextEncoder().encode('worker fixture').buffer };
+    },
+    Worker: CapturingWorker,
+    verifiedEngine: true,
+    verifiedFile: 'stockfish-19-lite.js',
+  });
+  const engine = new Engine('lite');
+  try {
+    const profile = await engine.start();
+    assert.equal(profile.name, 'Lite');
+    assert.equal(profile.mode, 'lite');
+    assert.equal(profile.file, 'stockfish-19-lite');
+    assert.equal(profile.threads, 7);
+    assert.equal(profile.hash, 64);
+    assert.equal(profile.native, false);
+    assert.ok(sources.some(source => source.includes('stockfish-19-lite.js')));
+    assert.ok(commands.includes('setoption name Threads value 7'));
+    assert.ok(commands.includes('setoption name Hash value 64'));
+  } finally {
+    engine.dispose();
+    restore();
+    if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator);
+    else delete globalThis.navigator;
+    if (originalIsolation) Object.defineProperty(globalThis, 'crossOriginIsolated', originalIsolation);
+    else delete globalThis.crossOriginIsolated;
+  }
+});
+
 test('Full profile prefers the native ARM64 bridge and configures the device CPU', async () => {
   const originalBridge = Object.getOwnPropertyDescriptor(globalThis, 'MoveByMoveAndroid');
   const commands = [];
@@ -261,6 +308,55 @@ test('Full profile prefers the native ARM64 bridge and configures the device CPU
     assert.equal(stopped, 1);
     if (originalBridge) Object.defineProperty(globalThis, 'MoveByMoveAndroid', originalBridge);
     else delete globalThis.MoveByMoveAndroid;
+  }
+});
+
+test('Lite profile prefers the native ARM64 build and configures its own available CPU threads', async () => {
+  const originalBridge = Object.getOwnPropertyDescriptor(globalThis, 'MoveByMoveAndroid');
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const commands = [];
+  let started = 0;
+  let stopped = 0;
+  const bridge = {
+    supportsNativeLiteStockfish: () => true,
+    getNativeStockfishLiteProcessorCount: () => 12,
+    startNativeLiteStockfish: () => { started++; return true; },
+    sendNativeStockfishCommand(command) {
+      commands.push(command);
+      const response = command === 'uci'
+        ? 'id name Stockfish 19.0.1\noption name Threads type spin default 1 min 1 max 512\nuciok'
+        : command === 'isready' ? 'readyok' : null;
+      if (response) queueMicrotask(() => globalThis.__moveByMoveNativeStockfishReceive?.(response));
+      return true;
+    },
+    stopNativeStockfish: () => { stopped++; },
+  };
+  Object.defineProperty(globalThis, 'MoveByMoveAndroid', { configurable: true, value: bridge });
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { hardwareConcurrency: 8, deviceMemory: 4 },
+  });
+
+  const engine = new Engine('lite');
+  try {
+    const profile = await engine.start();
+    assert.equal(started, 1);
+    assert.equal(profile.name, 'Lite');
+    assert.equal(profile.mode, 'lite');
+    assert.equal(profile.file, 'stockfish-19-lite-arm64');
+    assert.equal(profile.version, '19.0.1');
+    assert.equal(profile.native, true);
+    assert.equal(profile.threads, 11);
+    assert.equal(profile.hash, 64);
+    assert.ok(commands.includes('setoption name Threads value 11'));
+    assert.ok(commands.includes('setoption name Hash value 64'));
+  } finally {
+    engine.dispose();
+    assert.equal(stopped, 1);
+    if (originalBridge) Object.defineProperty(globalThis, 'MoveByMoveAndroid', originalBridge);
+    else delete globalThis.MoveByMoveAndroid;
+    if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator);
+    else delete globalThis.navigator;
   }
 });
 

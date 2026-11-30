@@ -16,10 +16,10 @@ function responseFor(bytes, ok = true) {
 
 test('every supported Stockfish build has pinned SHA-256 digests for JS and WASM', () => {
   for (const [filename, digest] of Object.entries(STOCKFISH_INTEGRITY)) {
-    assert.match(filename, /^stockfish-19(?:-single|-lite-single)?\.(?:js|wasm)$/);
+    assert.match(filename, /^stockfish-19(?:-single|-lite|-lite-single)?\.(?:js|wasm)$/);
     assert.match(digest, /^[a-f0-9]{64}$/);
   }
-  assert.equal(Object.keys(STOCKFISH_INTEGRITY).length, 6);
+  assert.equal(Object.keys(STOCKFISH_INTEGRITY).length, 8);
 });
 
 test('verified assets are accepted only when their SHA-256 digest matches', async () => {
