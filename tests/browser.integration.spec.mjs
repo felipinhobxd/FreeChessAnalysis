@@ -330,6 +330,74 @@ test('a move outside the imported PGN receives progressive Stockfish feedback', 
   await expect(page.locator('#move-list')).toContainText('Nf3');
 });
 
+test('community puzzles load a public Lichess puzzle and solve its full line without changing the game', async ({ page }) => {
+  await openBoard(page);
+  await page.route('https://lichess.org/api/puzzle/daily', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      game: {
+        id: 'FyCFwzjd',
+        pgn: 'not displayed',
+        players: [{ name: 'private-white' }, { name: 'private-black' }],
+      },
+      puzzle: {
+        id: 'm5n0s',
+        rating: 1957,
+        plays: 85080,
+        solution: ['g1h2', 'f6g4', 'd1g4', 'c8g4', 'g5d8'],
+        themes: ['opening', 'advantage', 'long', 'hangingPiece'],
+        fen: 'r1bqr1k1/pp3ppp/2p2n2/3p2B1/8/2P1P3/PP1N1PPb/1BRQ1RK1 w - - 0 1',
+        lastMove: 'e5h2',
+        initialPly: 23,
+      },
+    }),
+  }));
+
+  await page.locator('#tab-puzzles').click();
+  await page.locator('#puzzle-mode-community').click();
+  await page.locator('#community-puzzle-daily').click();
+  await expect(page.locator('#community-puzzle-card')).toContainText('1957');
+  await expect(page.locator('#community-puzzle-card')).toContainText('Find the best move for White.');
+  await expect(page.locator('#puzzle-lives')).toBeVisible();
+
+  for (const [from, to] of [['g1', 'h2'], ['d1', 'g4'], ['g5', 'd8']]) {
+    await square(page, from).click();
+    await square(page, to).click();
+  }
+
+  await expect(page.locator('#community-puzzle-card')).toContainText('Puzzle solved!');
+  await expect(page.locator('#community-puzzle-card')).toContainText('Kxh2 Ng4 Qxg4 Bxg4 Bd8');
+  await expect(page.locator('#community-puzzle-card')).not.toContainText('private-white');
+  await expect(page.locator('#ply-count')).toHaveText('0 moves');
+  await page.locator('#puzzle-mode-game').click();
+  await expect(page.locator('#puzzle-list')).toBeVisible();
+});
+
+test('community puzzles can be loaded from a Lichess puzzle link', async ({ page }) => {
+  await openBoard(page);
+  await page.route('https://lichess.org/api/puzzle/m5n0s', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      puzzle: {
+        id: 'm5n0s',
+        rating: 1957,
+        solution: ['g1h2', 'f6g4', 'd1g4', 'c8g4', 'g5d8'],
+        themes: ['mate', 'long'],
+        fen: 'r1bqr1k1/pp3ppp/2p2n2/3p2B1/8/2P1P3/PP1N1PPb/1BRQ1RK1 w - - 0 1',
+        lastMove: 'e5h2',
+      },
+    }),
+  }));
+  await page.locator('#tab-puzzles').click();
+  await page.locator('#puzzle-mode-community').click();
+  await page.locator('#community-puzzle-id').fill('https://lichess.org/training/m5n0s');
+  await page.locator('#community-puzzle-load').click();
+  await expect(page.locator('#community-puzzle-card')).toContainText('1957');
+  await expect(page.locator('#community-puzzle-id')).toHaveValue('m5n0s');
+});
+
 test('clicks, repeated drags and keyboard input each play a single legal move', async ({ page }) => {
   await openBoard(page);
   await square(page, 'e2').click();
