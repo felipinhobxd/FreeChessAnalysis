@@ -33,7 +33,7 @@ Only the puzzle ID, normalized FEN, UCI solution, rating, themes, previous move 
 
 ## Build and refresh
 
-The GitHub Actions workflow .github/workflows/community-puzzle-catalog.yml downloads the official Lichess dump, installs the zstd decoder, runs tools/build-community-puzzle-catalog.mjs, and commits only the generated static shards and index. It supports manual execution and a monthly refresh. No source dump is committed to the repository.
+The GitHub Actions workflow .github/workflows/community-puzzle-catalog.yml downloads the official Lichess dump, installs the zstd decoder, runs tools/build-community-puzzle-catalog.mjs, and commits only the generated static shards and index. It supports manual execution. The monthly refresh schedule becomes active after this workflow reaches the repository's default branch; on that branch, updated static shards are proposed through a pull request. No source dump is committed to the repository.
 
 ## Validation and privacy
 
