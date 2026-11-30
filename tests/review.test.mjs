@@ -251,7 +251,7 @@ test('endgame insights identify passed pawns and king activity without generic l
 
 
 test('review classification preserves precedence and compares only same-depth MultiPV', async () => {
-  const { classifyReviewMove, multiPvMargin, winPercent, brilliantDecisionEvidence } =
+  const { classifyReviewMove, multiPvMargin, winPercent, brilliantDecisionEvidence, searchComplexityEvidence } =
     await import('../dist/review-classification.js');
   const cp = (white, depth = 16) => ({ type: 'cp', white, value: white, depth });
   const mate = (white, value, depth = 16) => ({ type: 'mate', white, value, depth });
@@ -285,10 +285,30 @@ test('review classification preserves precedence and compares only same-depth Mu
   const brilliantEvidence = brilliantDecisionEvidence({
     side: 'w', before: brilliantBefore, after: cp(0), actual: 'd2d4',
     accepted: true, loss: 0, alternatives: [brilliantRunnerUp], sacrificeEvidence,
+    searchHistory: [
+      {depth: 7, bestMove: 'd2d4'},
+      {depth: 8, bestMove: 'd2d4'},
+      {depth: 9, bestMove: 'd2d4'},
+    ],
   });
   assert.equal(brilliantEvidence.qualifies, true);
   assert.equal(brilliantEvidence.humanFindingDifficulty, 'not-measured');
   assert.equal(brilliantEvidence.viableAlternatives, 1);
+  const complexity = searchComplexityEvidence([
+    {depth: 7, bestMove: 'a2a3'},
+    {depth: 8, bestMove: 'a2a3'},
+    {depth: 9, bestMove: 'e2e4'},
+    {depth: 10, bestMove: 'd2d4'},
+    {depth: 11, bestMove: 'd2d4'},
+    {depth: 12, bestMove: 'd2d4'},
+  ]);
+  assert.equal(complexity.status, 'measured-engine-search-history');
+  assert.equal(complexity.bestMoveSwitches, 2);
+  assert.equal(complexity.firstFinalBestDepth, 10);
+  assert.equal(complexity.finalMoveStableIterations, 3);
+  assert.equal(complexity.searchDifficultyProxy, 'uncertain');
+  assert.equal(complexity.humanFindingDifficulty, 'not-measured');
+  assert.equal(searchComplexityEvidence(null).searchDifficultyProxy, 'unavailable');
   assert.notEqual(classifyReviewMove({
     ...brilliantInput, alternatives: [],
   }), 'brilliant');
