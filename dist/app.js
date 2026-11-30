@@ -14,11 +14,12 @@ import { puzzleHintSquare } from './puzzle-hints.js';
 import { icon, unlockSound, boardSound, setBoardVolume, moveSound, mateCelebration, clearMateCelebration } from './board-ui.js';
 import { exportStudyPgn } from './study-export.js';
 import { initLanguage, setLanguage, getLanguage, translate } from './i18n.js';
-import { recordedRating } from './game-rating.js';
+import { recordedRating, sourcePool } from './game-rating.js';
 import { classifyReviewMove, winPercent } from './review-classification.js';
+import { expectedPointsLoss } from './expected-points-model.js';
 import { isOpeningPosition } from './opening-book.js';
 import { REVIEW_CHART_MARKERS, chartMarkerPoints, chartSelectionFor } from './review-chart.js';
-import { aggregateGameAccuracy, estimatePerformance, moveAccuracyBetween, phaseForPosition, gameTimeClass, getAccuracyModel } from './review-metrics.js';
+import { aggregateGameAccuracy, estimatePerformance, moveAccuracyBetween, phaseForPosition, gameTimeClass } from './review-metrics.js';
 
 const $ = id => document.getElementById(id);
 const languageState = initLanguage();
@@ -1927,14 +1928,24 @@ async function runLive(position, showInReport = false) {
 
 function reviewClass(node, before, after, previousBest, runnersUp, index) {
   const timeClass = gameTimeClass(gameHeaders);
-  const winK = getAccuracyModel(timeClass).winK;
-  const color = node.move.color === 'w' ? 1 : -1;
-  const loss = Math.max(0, color * (winPercent(before, winK) - winPercent(after, winK)));
+  const side = node.move.color;
+  const isChessCom = sourcePool(gameHeaders) === 'chesscom';
+  const ownRating = isChessCom
+    ? recordedRating(gameHeaders[side === 'w' ? 'WhiteElo' : 'BlackElo'])
+    : null;
+  const opponentRating = isChessCom
+    ? recordedRating(gameHeaders[side === 'w' ? 'BlackElo' : 'WhiteElo'])
+    : null;
+  const ratingDifference = ownRating !== null && opponentRating !== null
+    ? ownRating - opponentRating
+    : null;
+  const loss = expectedPointsLoss(before, after, side, ratingDifference, timeClass) * 100;
   const actual = uci(node.move);
   const accepted = acceptedMove(node.coach, actual);
   const opening = root.fen === new Chess().fen() && loss < 5 &&
     isOpeningPosition(node.fen);
   const sacrifice = goodPieceSacrifice(Chess, node);
+  const legalMoveCount = new Chess(node.parent.fen).moves().length;
   return classifyReviewMove({
     side: node.move.color,
     before,
@@ -1947,6 +1958,8 @@ function reviewClass(node, before, after, previousBest, runnersUp, index) {
     alternatives: runnersUp,
     sacrifice,
     timeClass,
+    ratingDifference,
+    legalMoveCount,
   });
 }
 function stopReview(resumeLive = true) {

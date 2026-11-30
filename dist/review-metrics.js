@@ -12,8 +12,10 @@ const mean = values => values.length ? values.reduce((sum, value) => sum + value
 let cachedAccuracyModel = null;
 
 function validAccuracyParams(params) {
+  const cpFloor = params?.centipawnFloorPerPawn ?? 0;
   return Boolean(params && Number.isFinite(params.decay) && params.decay >= 0.005 && params.decay <= 0.3 &&
     Number.isFinite(params.winK) && params.winK >= 0.0005 && params.winK <= 0.01 &&
+    Number.isFinite(cpFloor) && cpFloor >= 0 && cpFloor <= 6 &&
     ['mean','harmonic','blend80'].includes(params.aggregation));
 }
 
@@ -36,9 +38,11 @@ export function getAccuracyModel(timeClass = null) {
 }
 
 export function installAccuracyModel(model) {
+  const cpFloor = model?.centipawnFloorPerPawn ?? 0;
   if (!model || model.version !== 1 || !Number.isFinite(model.decay) ||
       model.decay < 0.005 || model.decay > 0.3 ||
       !Number.isFinite(model.winK) || model.winK < 0.0005 || model.winK > 0.01 ||
+      !Number.isFinite(cpFloor) || cpFloor < 0 || cpFloor > 6 ||
       !['mean','harmonic','blend80'].includes(model.aggregation)) {
     throw new TypeError('Invalid Move by Move calibration model.');
   }
@@ -46,6 +50,7 @@ export function installAccuracyModel(model) {
     winK: params.winK,
     decay: params.decay,
     floor: clamp(Number(params.floor) || 0, 0, 60),
+    centipawnFloorPerPawn: clamp(Number(params.centipawnFloorPerPawn) || 0, 0, 6),
     offset: clamp(Number(params.offset) || 0, -10, 10),
     aggregation: params.aggregation,
     forcedPolicy: params.forcedPolicy === 'exclude' ? 'exclude' : 'include',
@@ -90,7 +95,21 @@ export function moveAccuracyBetween(before, after, side, timeClass = null) {
   const model = getAccuracyModel(timeClass);
   const beforeChance = expectedScore(before, side, model.winK);
   const afterChance = expectedScore(after, side, model.winK);
-  return moveAccuracyFromWinLoss(Math.max(0, beforeChance - afterChance), timeClass);
+  let effectiveLoss = Math.max(0, beforeChance - afterChance);
+
+  // Optional research-only CP floor. Mate scores remain governed by WDL loss.
+  const floorPerPawn = Number(model.centipawnFloorPerPawn) || 0;
+  if (floorPerPawn > 0 && before.type !== 'mate' && after.type !== 'mate') {
+    const sign = side === 'w' ? 1 : -1;
+    const beforeCp = Number(before.white ?? before.value) * sign;
+    const afterCp = Number(after.white ?? after.value) * sign;
+    if (Number.isFinite(beforeCp) && Number.isFinite(afterCp)) {
+      const cpLoss = Math.max(0,
+        clamp(beforeCp, -1500, 1500) - clamp(afterCp, -1500, 1500));
+      effectiveLoss = Math.min(60, Math.max(effectiveLoss, cpLoss / 100 * floorPerPawn));
+    }
+  }
+  return moveAccuracyFromWinLoss(effectiveLoss, timeClass);
 }
 
 function aggregateScores(scores, aggregation) {
@@ -103,9 +122,16 @@ function aggregateScores(scores, aggregation) {
 
 export function aggregateGameAccuracy(path, side, timeClass = null) {
   const model = getAccuracyModel(timeClass);
-  const scores = path.slice(1)
-    .filter(node => node?.move?.color === side && Number.isFinite(node.accuracy) && !(model.forcedPolicy === 'exclude' && node.forced))
-    .map(node => node.accuracy);
+  const sideMoves = path.slice(1)
+    .filter(node => node?.move?.color === side && Number.isFinite(node.accuracy));
+  let scoredMoves = sideMoves;
+  if (model.forcedPolicy === 'exclude') {
+    const nonForced = sideMoves.filter(node => !node.forced);
+    // Match the calibration pipeline: retain forced moves when fewer than five
+    // non-forced decisions remain, instead of scoring a tiny unrepresentative tail.
+    if (nonForced.length >= 5) scoredMoves = nonForced;
+  }
+  const scores = scoredMoves.map(node => node.accuracy);
   const result = aggregateScores(scores, model.aggregation);
   return result === null ? null : Math.round(result * 10) / 10;
 }

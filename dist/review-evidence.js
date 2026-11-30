@@ -92,35 +92,261 @@ function discoveredQueenAttack(Chess, fen, move, side) {
   return null;
 }
 
-// Return true only when the actual move offers a minor/major piece and the
-// opponent's best post-move principal variation concretely captures that piece.
-export function goodPieceSacrifice(Chess, node) {
+// Material values are used only to confirm that the offer leaves a real
+// investment after short, legal recapture sequences. Positional compensation
+// is assessed separately by the engine-based Brilliant eligibility gate.
+const SACRIFICE_PIECES = new Set(['n', 'b', 'r', 'q']);
+const SACRIFICE_MIN_NET_COST = 0.75;
+const SACRIFICE_EXCHANGE_PLIES = 6;
+const SACRIFICE_SEARCH_BUDGET = 192;
+
+function materialDeltaForMove(move, perspective) {
+  const sign = move.color === perspective ? 1 : -1;
+  let delta = 0;
+  if (move.captured) delta += sign * values[move.captured];
+  if (move.promotion) delta += sign * (values[move.promotion] - values.p);
+  return delta;
+}
+
+function hypotheticalOpponentTurn(Chess, fen, side) {
+  const fields = String(fen || '').trim().split(/\s+/);
+  if (fields.length < 6 || !['w', 'b'].includes(fields[1])) {
+    return { error: 'invalid-fen-or-side', fieldsLength: fields.length,
+      sideToMove: fields[1] || null, side: side || null, fen: String(fen || '') };
+  }
+  const board = new Chess(fen);
+  // A move cannot be offered voluntarily while the mover is in check: a
+  // hypothetical pass would not represent a legal chess position.
+  if (board.isCheck()) return { error: 'pre-move-side-in-check' };
+  fields[1] = side === 'w' ? 'b' : 'w';
+  // En-passant rights belong only to the actual side-to-move.
+  fields[3] = '-';
+  try {
+    // This is a local hypothetical turn used only to compare whether an
+    // offer existed before the played move. It is not a legal game transition,
+    // so skip FEN history validation while retaining normal legal move checks.
+    return { board: new Chess(fields.join(' '), { skipValidation: true }) };
+  } catch (error) {
+    return { error: String(error?.message || error) };
+  }
+}
+
+function exchangeContinuation(board, target, perspective, remainingPlies, budget) {
+  if (remainingPlies <= 0) return 0;
+  if (--budget.remaining < 0) {
+    budget.exhausted = true;
+    return null;
+  }
+
+  const captures = board.moves({ verbose: true }).filter(move =>
+    move.to === target && Boolean(move.captured)
+  );
+  if (!captures.length) return 0;
+
+  const maximizing = board.turn() === perspective;
+  let best = 0; // Either side may stop the local exchange.
+  for (const candidate of captures) {
+    let played;
+    try {
+      played = board.move({
+        from: candidate.from,
+        to: candidate.to,
+        promotion: candidate.promotion
+      });
+    } catch {
+      continue;
+    }
+    const continuation = exchangeContinuation(
+      board, target, perspective, remainingPlies - 1, budget
+    );
+    board.undo();
+    if (continuation === null) return null;
+
+    const value = materialDeltaForMove(played, perspective) + continuation;
+    best = maximizing ? Math.max(best, value) : Math.min(best, value);
+  }
+  return best;
+}
+
+// Force the initial offer to be accepted, then let both sides choose the best
+// legal recaptures on that square. The result is from the sacrificing side's
+// material perspective; a negative value is an unrepaid material investment.
+function bestAcceptedExchangeBalance(board, target, perspective, budget) {
+  const captures = board.moves({ verbose: true }).filter(move =>
+    move.to === target && Boolean(move.captured)
+  );
+  if (!captures.length) return null;
+
+  let worstForSacrificer = Infinity;
+  for (const candidate of captures) {
+    let played;
+    try {
+      played = board.move({
+        from: candidate.from,
+        to: candidate.to,
+        promotion: candidate.promotion
+      });
+    } catch {
+      continue;
+    }
+    const continuation = exchangeContinuation(
+      board, target, perspective, SACRIFICE_EXCHANGE_PLIES - 1, budget
+    );
+    board.undo();
+    if (continuation === null) return null;
+
+    const balance = materialDeltaForMove(played, perspective) + continuation;
+    worstForSacrificer = Math.min(worstForSacrificer, balance);
+  }
+  return Number.isFinite(worstForSacrificer) ? worstForSacrificer : null;
+}
+
+function bestCaptureLoss(board, target, perspective, budget) {
+  const balance = bestAcceptedExchangeBalance(board, target, perspective, budget);
+  return balance === null ? null : Math.max(0, -balance);
+}
+
+function inspectOfferedPieceLine(Chess, fen, pv, perspective, target, pieceType) {
+  const board = new Chess(fen);
+  let trackedSquare = target;
+  let capturedOffer = false;
+  let material = 0;
+  let plies = 0;
+
+  for (const uci of (pv || []).slice(0, 8)) {
+    let played;
+    try {
+      played = board.move(decode(uci));
+    } catch {
+      break;
+    }
+    plies++;
+    material += materialDeltaForMove(played, perspective);
+
+    if (played.color !== perspective && played.to === trackedSquare &&
+        played.captured === pieceType) {
+      capturedOffer = true;
+    }
+    if (played.color === perspective && played.from === trackedSquare) {
+      trackedSquare = played.to;
+    }
+    if (played.san.endsWith('#')) break;
+  }
+  return { capturedOffer, material, plies };
+}
+
+// A Brilliant candidate must create a new, legal offer of a knight, bishop,
+// rook or queen. We compare legal exchange cost before and after the move,
+// follow short recaptures, and account for material won by the offered move.
+// The opponent may decline the offer: an engine PV that declines it does not
+// erase a real offer. Equal trades and quick material refunds do not qualify.
+export function inspectPieceSacrifice(Chess, node) {
+  const reject = (reason, details = {}) => ({ eligible: false, reason, ...details });
   const move = node?.move;
-  const pv = node?.coach?.after?.pv;
-  if (!move || !Array.isArray(pv) || !pv.length ||
-      !['n', 'b', 'r', 'q'].includes(move.piece)) return false;
+  const parentFen = node?.parent?.fen;
+  const afterFen = node?.fen || move?.after;
+  if (!move || !parentFen || !afterFen) return reject('missing-position-or-move');
 
   const side = move.color;
-  const board = new Chess(node.fen || move.after);
-  let trackedSquare = move.to;
-  const offered = board.get(trackedSquare);
-  if (!offered || offered.color !== side || offered.type !== move.piece) return false;
-
-  for (const uci of pv.slice(0, 8)) {
-    let reply;
-    try { reply = board.move(decode(uci)); } catch { break; }
-
-    if (reply.color !== side && reply.to === trackedSquare &&
-        reply.captured === move.piece) return true;
-
-    // Follow the offered piece if the side that moved it repositions it
-    // before the opponent takes it.
-    if (reply.color === side && reply.from === trackedSquare) {
-      trackedSquare = reply.to;
-    }
-    if (reply.san.endsWith('#')) break;
+  const before = new Chess(parentFen);
+  const legalBefore = before.moves().length;
+  if (before.isCheck() || legalBefore <= 1) {
+    return reject('not-a-voluntary-choice', { legalMoveCount: legalBefore });
   }
-  return false;
+
+  const after = new Chess(afterFen);
+  if (after.turn() === side) return reject('invalid-after-position');
+  const hypothetical = hypotheticalOpponentTurn(Chess, parentFen, side);
+  if (!hypothetical?.board) {
+    return reject('cannot-form-legal-pre-move-opponent-position', {
+      detail: hypothetical?.error || 'unknown'
+    });
+  }
+  const beforeOpponent = hypothetical.board;
+
+  const budget = { remaining: SACRIFICE_SEARCH_BUDGET, exhausted: false };
+  const moveCredit = materialDeltaForMove(move, side);
+  let candidatesSeen = 0;
+  let legalOffers = 0;
+  let newlyOfferedCandidates = 0;
+  let refundedCandidates = 0;
+
+  for (const type of SACRIFICE_PIECES) {
+    for (const square of after.findPiece({ type, color: side })) {
+      const piece = after.get(square);
+      if (!piece) continue;
+      candidatesSeen++;
+
+      // A moved piece is traced back to its origin. An unmoved piece is traced
+      // to the same square, which catches offers created by removing a defender.
+      const source = square === move.to && piece.type === move.piece
+        ? move.from
+        : square;
+      const priorPiece = before.get(source);
+      const isSamePiece = priorPiece?.color === side && priorPiece.type === piece.type;
+      if (!isSamePiece) continue;
+
+      const priorLoss = bestCaptureLoss(beforeOpponent, source, side, budget);
+      const offeredLoss = bestCaptureLoss(after, square, side, budget);
+      if (budget.exhausted) {
+        return reject('exchange-search-budget-exhausted', {
+          square, candidatesSeen, legalOffers, newlyOfferedCandidates
+        });
+      }
+      if (offeredLoss === null) continue;
+      legalOffers++;
+      if (offeredLoss < SACRIFICE_MIN_NET_COST) continue;
+
+      const newlyOffered = offeredLoss - (priorLoss ?? 0);
+      const netInvestment = newlyOffered - moveCredit;
+      if (netInvestment < SACRIFICE_MIN_NET_COST) continue;
+      newlyOfferedCandidates++;
+
+      const line = inspectOfferedPieceLine(
+        Chess, afterFen, node.coach?.after?.pv || [], side, square, piece.type
+      );
+      if (line.capturedOffer) {
+        // If the main line accepts the offer, include every capture and
+        // promotion in the short continuation. This rejects exchange refunds
+        // and counter-captures on other squares.
+        const actualNetInvestment = moveCredit + line.material;
+        if (actualNetInvestment >= -0.5) {
+          refundedCandidates++;
+          continue;
+        }
+        return {
+          eligible: true,
+          reason: 'unrepaid-material-offer-accepted-in-principal-variation',
+          square,
+          piece: piece.type,
+          estimatedNetInvestment: netInvestment,
+          actualNetInvestment,
+          principalVariationPlies: line.plies,
+          exchangeBudgetRemaining: budget.remaining
+        };
+      }
+
+      // An offer can qualify even when the engine's principal variation
+      // declines it, provided the legal acceptance leaves a real investment.
+      return {
+        eligible: true,
+        reason: 'unrepaid-material-offer-declined-in-principal-variation',
+        square,
+        piece: piece.type,
+        estimatedNetInvestment: netInvestment,
+        exchangeBudgetRemaining: budget.remaining
+      };
+    }
+  }
+
+  return reject('no-new-unrepaid-piece-offer', {
+    candidatesSeen, legalOffers, newlyOfferedCandidates, refundedCandidates,
+    exchangeBudgetRemaining: budget.remaining
+  });
+}
+
+export function goodPieceSacrifice(Chess, node) {
+  return inspectPieceSacrifice(Chess, node).eligible;
 }
 
 export function missedOpportunity(Chess, before, node) {
