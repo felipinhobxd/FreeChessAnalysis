@@ -1,0 +1,58 @@
+# Parte 6 · Padrões táticos avançados e combinações mais longas
+
+**Status:** primeira implementação em validação, isolada em branch de pesquisa.  
+**Ramo:** `research/part6-advanced-tactical-patterns`  
+**Base:** `research/part4-missed-opportunities`.  
+**Produção:** nenhuma alteração em `main` ou no site publicado.
+
+## Origem do escopo
+
+A auditoria da Parte 4 documentou lacunas em atração/remoção de defensores, peças presas e combinações longas. Esta etapa começa pelos casos em que já existe uma prova reproduzível na linha principal do Stockfish: remoção do único defensor e padrões táticos que surgem depois do primeiro lance da PV.
+
+## Mudanças implementadas
+
+### 1. Remoção de defensor
+
+O detector só informa `remove-defender` se a sequência legal comprovar todos estes pontos:
+
+1. A peça-alvo é uma dama ou torre adversária e já estava atacada pelo jogador.
+2. Uma peça adversária era o único defensor identificado pela posição.
+3. A linha do Stockfish captura esse defensor.
+4. A resposta do adversário não recoloca um defensor na casa da peça-alvo.
+5. O próximo lance do jogador captura legalmente a peça-alvo.
+
+A detecção informa as casas e peças do defensor e do alvo, além do meio-lance da linha em que o padrão foi concluído. Não basta encontrar uma peça atacada ou uma captura isolada.
+
+### 2. Motivos táticos em qualquer ponto da PV
+
+A verificação de garfos, cravadas, espetos e ataques descobertos agora percorre os lances legais da principal variação, até o limite já usado pelo leitor da PV (12 meios-lances). Assim, uma combinação pode começar com um lance preparatório e só criar o padrão tático no segundo, terceiro ou lance posterior.
+
+O resultado inclui `linePly`, indicando em qual meio-lance o padrão apareceu. Os mesmos filtros conservadores de avaliação, diferença de pontuação e profundidade continuam obrigatórios.
+
+### 3. Identidade dos padrões
+
+A comparação entre a posição anterior e posterior agora inclui o quadrado do atacante, além do motivo e dos dois alvos. Isso evita que uma cravada ou espeto que já existia seja rotulada novamente como uma tática recém-criada.
+
+## Custo e qualidade
+
+- O trabalho reutiliza a PV/MultiPV produzida pela revisão normal.
+- Não adiciona chamadas ou buscas extras ao Stockfish.
+- A inspeção adicional fica limitada à sequência já disponível, com no máximo 12 meios-lances.
+- Quando a linha é incompleta, ilegal ou não comprova todas as etapas, o detector deve se abster.
+
+## Testes adicionados
+
+- Remoção do único defensor seguido pela captura da dama.
+- Garfo que só aparece no terceiro meio-lance da combinação.
+- Cravada preexistente que não pode ser rotulada como recém-criada.
+- Caso em que a peça-alvo possui um segundo defensor, impedindo o rótulo específico de remoção de defensor.
+
+O benchmark continua sendo sintético e não mede precisão/recall em partidas reais. A promoção depende de build, testes, CI e validação independente em posições reais com Stockfish 19 Lite.
+
+## Limites que permanecem
+
+Esta implementação não declara resolvidos todos os padrões listados na auditoria anterior. Atração/isco, peças realmente presas e combinações que exigem explorar respostas alternativas fora da PV ainda precisam de provas próprias, fixtures positivas e negativas e controle de orçamento antes de serem ativadas. Não são inferidas apenas porque uma sequência parece tática.
+
+## Integração
+
+A Parte 6 está empilhada sobre a Parte 4 para preservar a ordem de pesquisa. A antiga proposta de puzzles comunitários (PR #25) foi fechada sem merge e não faz parte desta branch. Não integrar fora de ordem nem publicar antes da validação.
