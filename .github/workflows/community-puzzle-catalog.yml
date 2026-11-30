@@ -1,0 +1,88 @@
+name: Build community puzzle catalog
+
+on:
+  push:
+    branches:
+      - research/part5-community-puzzles
+    paths:
+      - .github/workflows/community-puzzle-catalog.yml
+      - tools/build-community-puzzle-catalog.mjs
+      - dist/community-puzzle-catalog.js
+  workflow_dispatch:
+  schedule:
+    - cron: "31 5 12 * *"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: community-puzzle-catalog-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install project dependencies
+        run: npm ci --include=dev
+
+      - name: Run project checks and unit tests
+        run: npm run build
+
+      - name: Install Zstandard decoder
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends zstd
+
+      - name: Download official Lichess puzzle database
+        run: |
+          curl --fail --location --retry 4 --retry-delay 10 \
+            --output "$RUNNER_TEMP/lichess_db_puzzle.csv.zst" \
+            https://database.lichess.org/lichess_db_puzzle.csv.zst
+
+      - name: Build and validate the 50,000-puzzle catalog
+        run: |
+          node tools/build-community-puzzle-catalog.mjs \
+            --input "$RUNNER_TEMP/lichess_db_puzzle.csv.zst" \
+            --out dist/puzzle-catalog
+
+      - name: Commit catalog to the Part 5 branch
+        if: github.ref_name != 'main'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dist/puzzle-catalog/
+          if git diff --cached --quiet; then
+            echo "The local puzzle catalog is already up to date."
+          else
+            git commit -m "chore(puzzles): build 50k local Lichess catalog"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+      - name: Open a pull request for catalog refreshes on main
+        if: github.ref_name == 'main'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: automation/community-puzzle-catalog-refresh
+          base: main
+          delete-branch: true
+          add-paths: dist/puzzle-catalog/
+          commit-message: "chore(puzzles): refresh 50k local Lichess catalog"
+          title: "chore(puzzles): refresh the local Lichess puzzle catalog"
+          body: |
+            Automated monthly refresh of the 50,000-puzzle static catalog from the official Lichess public-domain database.
+
+            The update contains only puzzle IDs, normalized positions, legal UCI solution lines, ratings, themes, previous moves and play counts. Source-game metadata is not copied.
