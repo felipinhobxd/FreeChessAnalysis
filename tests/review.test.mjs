@@ -248,6 +248,35 @@ test('deflection is not reported when the move creates no new attack on the defe
   assert.notEqual(result?.motif, 'deflection');
 });
 
+
+test('missed-opportunity detector recognizes a trapped knight with no safe legal escape', () => {
+  const fen = 'k7/1p2B2n/8/5P2/4B3/4Q3/8/K7 w - - 0 1';
+  const opportunity = position(
+    fen,
+    'Kb1',
+    cp(550, ['f5f6', 'a8b8', 'e4h7'], 14),
+    cp(-400, [], 14),
+  );
+  const result = missedOpportunity(Chess, opportunity.parent, opportunity);
+  assert.equal(result?.kind, 'attack');
+  assert.equal(result?.motif, 'trapped-piece');
+  assert.deepEqual(result?.targets, [{ square: 'h7', piece: 'n' }]);
+  assert.equal(result?.linePly, 1);
+  assert.match(result?.reason || '', /prendia o cavalo em h7.*saídas legais permitiam captura/);
+});
+
+test('a piece with at least one safe legal escape is not called trapped', () => {
+  const fen = 'k7/1p5n/8/5P2/4B3/4Q3/8/K7 w - - 0 1';
+  const opportunity = position(
+    fen,
+    'Kb1',
+    cp(550, ['f5f6', 'a8b8', 'e4h7'], 14),
+    cp(-400, [], 14),
+  );
+  const result = missedOpportunity(Chess, opportunity.parent, opportunity);
+  assert.notEqual(result?.motif, 'trapped-piece');
+});
+
 test('defender removal is not claimed when the target has a second defender', () => {
   const fen = '3q3k/p1b2n2/8/1N6/8/8/7P/3R2K1 w - - 0 1';
   const opportunity = position(
