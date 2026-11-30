@@ -6,6 +6,7 @@ const FALLBACK_LITE = 'https://chessanalysis.dev/engine/sf19.0.1/stockfish-19-li
 
 const MAX_FULL_THREADS = 32;
 const MAX_FULL_HASH_MB = 512;
+const MAX_LITE_HASH_MB = 256;
 
 // Reserve one logical processor for the browser UI, but let powerful desktops
 // and phones use more than the previous eight-thread ceiling.
@@ -29,13 +30,21 @@ export function wasmThreadsFor(available, crossOriginIsolated, sharedArrayBuffer
     : 1;
 }
 
-function availableThreads() {
+function liteHashSizeForDeviceMemory(deviceMemory) {
+  const memory = Number(deviceMemory);
+  if (!Number.isFinite(memory) || memory <= 0) return 64;
+  return Math.max(32, Math.min(MAX_LITE_HASH_MB, Math.round(memory * 16)));
+}
+
+function availableThreads(engineMode = 'full') {
   let reported = Number(globalThis.navigator?.hardwareConcurrency);
-  if (nativeStockfishAvailable()) {
+  const nativeAvailable = engineMode === 'lite' ? nativeLiteStockfishAvailable() : nativeStockfishAvailable();
+  if (nativeAvailable) {
     try {
-      // WebView may expose a lower or privacy-capped hardwareConcurrency value.
-      // Ask the Android process that will actually host native Stockfish.
-      const nativeCount = Number(globalThis.MoveByMoveAndroid.getNativeStockfishProcessorCount?.());
+      const getter = engineMode === 'lite'
+        ? globalThis.MoveByMoveAndroid.getNativeStockfishLiteProcessorCount
+        : globalThis.MoveByMoveAndroid.getNativeStockfishProcessorCount;
+      const nativeCount = Number(getter?.call(globalThis.MoveByMoveAndroid));
       if (Number.isFinite(nativeCount) && nativeCount > 0) reported = nativeCount;
     } catch {
       // Fall back to the browser's hardwareConcurrency value.
@@ -57,6 +66,15 @@ function nativeStockfishAvailable() {
   }
 }
 
+function nativeLiteStockfishAvailable() {
+  try {
+    return typeof globalThis.MoveByMoveAndroid?.supportsNativeLiteStockfish === 'function' &&
+      globalThis.MoveByMoveAndroid.supportsNativeLiteStockfish() === true;
+  } catch {
+    return false;
+  }
+}
+
 function engineBuilds(mode) {
   const lite = {
     name: 'Lite',
@@ -68,6 +86,31 @@ function engineBuilds(mode) {
     timeout: 20000,
   };
   if (mode === 'economy') return [{ ...lite, name: 'Eco', mode: 'economy', hash: 8 }];
+  if (mode === 'lite') {
+    const threads = availableThreads('lite');
+    const hash = liteHashSizeForDeviceMemory(globalThis.navigator?.deviceMemory);
+    const native = nativeLiteStockfishAvailable() ? [{
+      ...lite,
+      file: 'stockfish-19-lite-arm64',
+      threads,
+      hash,
+      timeout: 30000,
+      native: true,
+    }] : [];
+    const wasmThreads = wasmThreadsFor(
+      threads,
+      globalThis.crossOriginIsolated,
+      typeof globalThis.SharedArrayBuffer !== 'undefined',
+    );
+    const wasm = wasmThreads > 1 ? [{
+      ...lite,
+      file: 'stockfish-19-lite',
+      threads: wasmThreads,
+      hash,
+      timeout: 30000,
+    }] : [];
+    return [...native, ...wasm, lite];
+  }
   if (mode !== 'full') return [lite];
 
   const threads = availableThreads();
@@ -113,11 +156,12 @@ export function analysisLimits(mode, purpose, requestedDepth, requestedLines = 1
 }
 
 class AndroidNativeStockfishWorker {
-  constructor() {
+  constructor(engineMode = 'full') {
     const bridge = globalThis.MoveByMoveAndroid;
-    if (typeof bridge?.startNativeStockfish !== 'function' ||
+    const start = engineMode === 'lite' ? bridge?.startNativeLiteStockfish : bridge?.startNativeStockfish;
+    if (typeof start !== 'function' ||
         typeof bridge?.sendNativeStockfishCommand !== 'function' ||
-        !bridge.startNativeStockfish()) {
+        !start.call(bridge)) {
       throw new Error('O Stockfish nativo ARM64 não pôde ser iniciado.');
     }
 
@@ -194,7 +238,7 @@ export class Engine {
       if (build.native) {
         try {
           signal.throwIfAborted();
-          this.attachWorker(new AndroidNativeStockfishWorker());
+          this.attachWorker(new AndroidNativeStockfishWorker(build.mode));
           return await this.configureWorker(build);
         } catch (error) {
           this.closeWorker();
@@ -205,7 +249,7 @@ export class Engine {
       }
 
       const sources = MIRRORS.map(prefix => prefix + PACKAGE + build.file + '.js');
-      if (build.name === 'Lite') sources.push(FALLBACK_LITE);
+      if (build.file === 'stockfish-19-lite-single') sources.push(FALLBACK_LITE);
       for (const source of sources) {
         try {
           signal.throwIfAborted();
