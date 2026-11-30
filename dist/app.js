@@ -1794,8 +1794,9 @@ function render() {
   syncReviewLayout();
   $('export').hidden = training;
   const feedback = $('board-feedback');
+  const liveFeedback = !puzzle && !training && cursor.userEdited ? cursor.liveMoveFeedback : null;
   const rating = !puzzle && !training && CLASSIFICATIONS[cursor.classification] ? CLASSIFICATIONS[cursor.classification] : null;
-  feedback.hidden = !puzzle && !rating && !demo;
+  feedback.hidden = !puzzle && !rating && !demo && !liveFeedback;
   feedback.dataset.demo = String(Boolean(demo));
   if (demo) {
     const frame = demo.frames[demo.index];
@@ -1816,6 +1817,21 @@ function render() {
           : puzzle.lastAttempt
             ? puzzle.lastAttempt + ' não resolve. ' + (puzzle.lives === 1 ? 'Resta uma vida.' : 'Restam duas vidas.')
             : 'Jogue a melhor opção no tabuleiro.';
+  } else if (liveFeedback) {
+    const progress = ' · profundidade ' + liveFeedback.depth + '/' + liveFeedback.maxDepth;
+    if (liveFeedback.classification && CLASSIFICATIONS[liveFeedback.classification]) {
+      const label = CLASSIFICATIONS[liveFeedback.classification][1];
+      const provisional = liveFeedback.final ? '' : ' · provisório';
+      feedback.replaceChildren(
+        badge(liveFeedback.classification),
+        document.createTextNode(cursor.move.san + ' · ' + label + provisional + progress),
+      );
+    } else {
+      const message = liveFeedback.stage === 'reference'
+        ? 'Preparando avaliação da posição anterior'
+        : 'Analisando o lance';
+      feedback.textContent = message + progress + '…';
+    }
   } else if (rating) {
     feedback.replaceChildren(badge(cursor.classification), document.createTextNode(cursor.move.san + ' · ' + rating[1]));
   }
