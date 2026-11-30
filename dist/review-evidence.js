@@ -114,7 +114,7 @@ function hypotheticalOpponentTurn(Chess, fen, side) {
   const board = new Chess(fen);
   // A move cannot be offered voluntarily while the mover is in check: a
   // hypothetical pass would not represent a legal chess position.
-  if (board.isCheck()) return null;
+  if (board.isCheck()) return { error: 'pre-move-side-in-check' };
   fields[1] = side === 'w' ? 'b' : 'w';
   // En-passant rights belong only to the actual side-to-move.
   fields[3] = '-';
@@ -122,9 +122,9 @@ function hypotheticalOpponentTurn(Chess, fen, side) {
     // This is a local hypothetical turn used only to compare whether an
     // offer existed before the played move. It is not a legal game transition,
     // so skip FEN history validation while retaining normal legal move checks.
-    return new Chess(fields.join(' '), { skipValidation: true });
-  } catch {
-    return null;
+    return { board: new Chess(fields.join(' '), { skipValidation: true }) };
+  } catch (error) {
+    return { error: String(error?.message || error) };
   }
 }
 
@@ -253,8 +253,13 @@ export function inspectPieceSacrifice(Chess, node) {
 
   const after = new Chess(afterFen);
   if (after.turn() === side) return reject('invalid-after-position');
-  const beforeOpponent = hypotheticalOpponentTurn(Chess, parentFen, side);
-  if (!beforeOpponent) return reject('cannot-form-legal-pre-move-opponent-position');
+  const hypothetical = hypotheticalOpponentTurn(Chess, parentFen, side);
+  if (!hypothetical?.board) {
+    return reject('cannot-form-legal-pre-move-opponent-position', {
+      detail: hypothetical?.error || 'unknown'
+    });
+  }
+  const beforeOpponent = hypothetical.board;
 
   const budget = { remaining: SACRIFICE_SEARCH_BUDGET, exhausted: false };
   const moveCredit = materialDeltaForMove(move, side);
