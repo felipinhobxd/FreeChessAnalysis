@@ -1,6 +1,6 @@
 # Parte 6 · Padrões táticos avançados e combinações mais longas
 
-**Status:** primeira fatia implementada e com CI verde; ainda requer validação em posições reais, isolada em branch de pesquisa.  
+**Status:** melhorias táticas ampliadas e CI completa verde; ainda requer validação independente em posições reais, isolada em branch de pesquisa.  
 **Ramo:** `research/part6-advanced-tactical-patterns`  
 **Base:** `research/part4-missed-opportunities`.  
 **Produção:** nenhuma alteração em `main` ou no site publicado.
@@ -79,7 +79,8 @@ O resultado informa a casa da peça e o meio-lance em que o cerco foi criado. O 
 
 - Remoção do único defensor seguido pela captura da dama.
 - Desvio do único defensor por uma ameaça recém-criada, seguido da captura da dama.
-- Cavalo atacado sem casas seguras de fuga, seguido da captura legal; caso negativo com uma saída segura disponível.\n- Dama atraída para uma casa recém-atacada após um xeque descoberto; caso negativo quando a casa de destino já estava atacada antes.
+- Cavalo atacado sem casas seguras de fuga, seguido da captura legal; caso negativo com uma saída segura disponível.
+- Dama atraída para uma casa recém-atacada após um xeque descoberto; caso negativo quando a casa de destino já estava atacada antes.
 - Casos negativos de desvio com segundo defensor e sem ataque novo ao defensor.
 - Garfo que só aparece no terceiro meio-lance da combinação.
 - Cravada preexistente que não pode ser rotulada como recém-criada.
@@ -88,14 +89,15 @@ O benchmark continua sendo sintético e não mede precisão/recall em partidas r
 
 ### Última validação de CI
 
-[Execução #46512293380](https://github.com/felipinhobxd/FreeChessAnalysis/actions/runs/46512293380), concluída com sucesso no commit `0ae900b5990a6c9a379230a2357095d4aa291f01`:
+[Execução #46517037830](https://github.com/felipinhobxd/FreeChessAnalysis/actions/runs/46517037830), concluída com sucesso no commit `058632bea6981e37903c902061393f226815e442`:
 
-- Build e **196 testes unitários**: sucesso.
-- Benchmark sintético: **22 casos**, 18 positivos e 4 negativos; 18/18 positivos reconhecidos, 0 falsos negativos e 0 falsos positivos.
-- Chromium / Playwright: **29 passaram, 1 ignorado** (benchmark mobile condicionado).
+- Build e **200 testes unitários**: sucesso.
+- Benchmark sintético: **24 casos**, 20 positivos e 4 negativos; 20/20 positivos reconhecidos, 0 falsos negativos e 0 falsos positivos.
+- Chromium / Playwright: **29 testes passaram**.
 - PostgreSQL e type-check Deno: sucesso.
+- Benchmark mobile real: ignorado pela condição do workflow, não por falha.
 
-Os indicadores do benchmark valem somente para os fixtures sintéticos deste repositório. Eles não representam precisão em partidas reais nem substituem a validação independente com Stockfish 19 Lite.
+O benchmark usa posições e avaliações sintéticas/manualmente especificadas. Seus indicadores demonstram cobertura das fixtures, não precisão em partidas reais. A validação independente com Stockfish 19 Lite em posições reais continua pendente.
 
 ## Limites que permanecem
 
