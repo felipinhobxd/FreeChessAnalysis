@@ -1,4 +1,4 @@
-import { classifyByLoss } from './move-classification.js';
+import { classifyByLoss, LOSS_THRESHOLDS } from './move-classification.js';
 import { expectedPointsFromScore, expectedPointsLoss } from './expected-points-model.js';
 
 const DEFAULT_WIN_K = 0.00368208;
@@ -220,7 +220,10 @@ export function classifyReviewMove({
   const afterChance = side === 'w' ? afterWhite : 100 - afterWhite;
   const loss = expectedPointsLoss(before, after, side, ratingDifference, timeClass) * 100;
 
-  if (chanceLost) return 'chance-lost';
+  // A missed tactical opportunity must not hide a more serious blunder.
+  // Keep the dedicated label for misses whose overall Expected Points loss
+  // remains within the ordinary mistake threshold.
+  if (chanceLost && loss <= LOSS_THRESHOLDS.mistake) return 'chance-lost';
   if (opening) return 'theory';
 
   const brilliant = brilliantDecisionEvidence({
