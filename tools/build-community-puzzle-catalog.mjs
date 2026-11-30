@@ -210,13 +210,16 @@ async function buildCatalog(inputPath, outputDirectory) {
     const band = CATALOG_BANDS[index];
     const strictRows = strict[index].pool;
     const fallbackRows = fallback[index].pool;
-    const candidates = new Map();
-    for (const row of [...strictRows, ...fallbackRows]) candidates.set(row.id, row);
-
     const random = createRandom(0xabc123 + band.min);
+    const strictIds = new Set(strictRows.map(row => row.id));
+    const candidates = [
+      ...shuffle([...strictRows], random),
+      ...shuffle(fallbackRows.filter(row => !strictIds.has(row.id)), random),
+    ];
+
     const selected = [];
     const rejected = [];
-    for (const row of shuffle([...candidates.values()], random)) {
+    for (const row of candidates) {
       try {
         selected.push(convertLichessPuzzleRow(row, Chess));
       } catch (error) {
