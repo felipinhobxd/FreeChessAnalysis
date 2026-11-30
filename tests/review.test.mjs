@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
-import { missedOpportunity, goodPieceSacrifice, shortMateAfter, aspectEvidence, aspectGrade } from '../dist/review-evidence.js';
+import { missedOpportunity, goodPieceSacrifice, inspectPieceSacrifice, shortMateAfter, aspectEvidence, aspectGrade } from '../dist/review-evidence.js';
 import { aggregateGameAccuracy, estimatePerformance, moveAccuracyBetween, phaseForPosition, gameTimeClass, getAccuracyModel, installAccuracyModel } from '../dist/review-metrics.js';
 import { decisionProfile, predictBand, sideDecisions } from '../dist/decision-profile.js';
 import { performanceModel } from '../dist/performance-model.js';
@@ -389,7 +389,8 @@ test('Brilliant evidence detects declined offers, rejects equal trades and ignor
     move, parent: { fen }, fen: move.after,
     coach: { after: { pv: ['e6d5'] } },
   };
-  assert.equal(goodPieceSacrifice(Chess, node), true);
+  assert.equal(goodPieceSacrifice(Chess, node), true,
+    JSON.stringify(inspectPieceSacrifice(Chess, node)));
 
   // The opponent may decline a sound offer; legal exchange evidence still
   // recognizes the voluntary investment.
