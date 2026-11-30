@@ -489,6 +489,30 @@ test.describe('touch board', () => {
   });
 });
 
+test('a mouse-clicked focused square cannot cover a piece sprite during move navigation', async ({ page }) => {
+  await openBoard(page);
+  await page.locator('#example').click();
+
+  // d1 is White's queen square in the starting position.
+  await square(page, 'd1').click();
+  await square(page, 'd1').press('ArrowRight');
+  await expect(page.locator('#move-list [aria-current="step"]')).toContainText('e4');
+
+  const layerOrder = await page.evaluate(() => ({
+    squareZ: getComputedStyle(document.querySelector('#board [data-square="d1"]')).zIndex,
+    pieceLayerZ: getComputedStyle(document.querySelector('#piece-layer')).zIndex,
+    focused: document.activeElement?.dataset.square,
+  }));
+  expect(layerOrder.focused).toBe('d1');
+  expect(layerOrder.squareZ).toBe('auto');
+  expect(Number(layerOrder.pieceLayerZ)).toBeGreaterThan(Number(layerOrder.squareZ === 'auto' ? 0 : layerOrder.squareZ));
+
+  await square(page, 'd1').press('ArrowLeft');
+  await expect(page.locator('#move-list [aria-current="step"]')).toContainText('Position');
+  const afterReturn = await page.evaluate(() => getComputedStyle(document.querySelector('#board [data-square="d1"]')).zIndex);
+  expect(afterReturn).toBe('auto');
+});
+
 test('left and right arrows navigate game moves even when a board square has focus', async ({ page }) => {
   await openBoard(page);
   await page.locator('#example').click();
