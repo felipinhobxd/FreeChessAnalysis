@@ -93,6 +93,38 @@ function discoveredQueenAttack(Chess, fen, move, side) {
   return null;
 }
 
+function newlyForkedTargets(Chess, fen, move, side) {
+  if (!move?.from || !move?.to || !move.after) return [];
+  const before = new Chess(fen);
+  const after = new Chess(move.after);
+  const enemy = side === 'w' ? 'b' : 'w';
+  const targets = [];
+  const priority = { k: 100, q: 9, r: 5, b: 3, n: 3 };
+
+  for (const [square, piece] of boardSquares(after.fen())) {
+    if (piece.color !== enemy || priority[piece.type] < 3) continue;
+    const attackedByMovedPiece = after.attackers(square, side).includes(move.to);
+    const wasAttackedByMovedPiece = before.attackers(square, side).includes(move.from);
+    if (!attackedByMovedPiece || wasAttackedByMovedPiece) continue;
+    targets.push({ square, piece: piece.type });
+  }
+
+  const checksKing = targets.some(target => target.piece === 'k') &&
+    (move.san?.includes('+') || move.san?.includes('#'));
+  const attacksMajor = targets.some(target => ['q', 'r'].includes(target.piece));
+  if (targets.length < 2 || (!checksKing && !attacksMajor)) return [];
+  return targets;
+}
+
+function forkReason(targets) {
+  const names = { k: 'rei', q: 'dama', r: 'torre', b: 'bispo', n: 'cavalo' };
+  const description = targets
+    .map(target => names[target.piece] + ' em ' + target.square)
+    .join(' e ');
+  return 'O lance criava um garfo sobre ' + description +
+    ', atacando duas peças importantes ao mesmo tempo.';
+}
+
 // Backward-compatible boolean wrapper around the bounded board-evidence detector.
 export function goodPieceSacrifice(Chess, node) {
   return analyzePieceSacrifice(Chess, node).qualifies === true;
@@ -130,6 +162,13 @@ export function missedOpportunity(Chess, before, node) {
   const depth = Number(best.depth || coach.before.depth || 0);
   const afterDepth = Number(coach.after.depth || 0);
   if (depth >= 12 && afterDepth >= 10 && bestScore >= -175 && playedScore <= -300 && lost >= 325) {
+    const fork = newlyForkedTargets(Chess, before.fen, first, side);
+    if (fork.length) {
+      return { ...base, kind: 'attack', motif: 'fork', targets: fork,
+        reason: first.san + ' criava um garfo sobre ' + fork.map(target =>
+          ({ k: 'rei', q: 'dama', r: 'torre', b: 'bispo', n: 'cavalo' })[target.piece] +
+          ' em ' + target.square).join(' e ') + '.' };
+    }
     const queen = discoveredQueenAttack(Chess, before.fen, first, side);
     if (queen) return { ...base, kind: 'attack', reason: first.san + ' abria um ataque descoberto sobre a dama em ' + queen + '.' };
   }
