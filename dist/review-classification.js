@@ -126,6 +126,7 @@ export function brilliantDecisionEvidence({
   timeClass = null,
   ratingDifference = null,
   searchHistory = null,
+  searchComplexity = null,
 }) {
   if (!accepted) return { qualifies: false, reason: 'move-is-not-best-or-nearly-best' };
   if (sacrificeEvidence?.qualifies !== true) {
@@ -191,7 +192,7 @@ export function brilliantDecisionEvidence({
     bestSecondGap,
     viableAlternatives,
     uniqueness,
-    searchComplexity: searchComplexityEvidence(searchHistory),
+    searchComplexity: searchComplexity || searchComplexityEvidence(searchHistory),
     humanFindingDifficulty: 'not-measured',
     evidence: sacrificeEvidence
   };
@@ -211,6 +212,7 @@ export function classifyReviewMove({
   timeClass = null,
   ratingDifference = null,
   searchHistory = null,
+  searchComplexity = null,
 }) {
   const beforeWhite = winPercent(before);
   const afterWhite = winPercent(after);
@@ -224,7 +226,7 @@ export function classifyReviewMove({
   const brilliant = brilliantDecisionEvidence({
     side, before, after, actual, accepted, loss, alternatives,
     sacrificeEvidence,
-    timeClass, ratingDifference, searchHistory
+    timeClass, ratingDifference, searchHistory, searchComplexity
   });
   if (brilliant.qualifies) return 'brilliant';
 
