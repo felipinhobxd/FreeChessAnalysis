@@ -1021,8 +1021,8 @@ function tacticalPosition(before,node){
 function openingPresentation(name) {
   const [base, ...tail] = String(name || '').split(':');
   const variation = tail.join(':').trim();
-  const baseIsDefense = /\\bdefen[cs]e\\b/i.test(base);
-  const variationIsDefense = /\\bdefen[cs]e\\b/i.test(variation);
+  const baseIsDefense = /defense|defence/i.test(base);
+  const variationIsDefense = /defense|defence/i.test(variation);
   if (baseIsDefense) {
     return {
       w: { label: 'Contra a ' + base.trim(), role: 'As brancas enfrentaram' },
