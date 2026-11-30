@@ -234,29 +234,37 @@ function inspectOfferedPieceLine(Chess, fen, pv, perspective, target, pieceType)
 // follow short recaptures, and account for material won by the offered move.
 // The opponent may decline the offer: an engine PV that declines it does not
 // erase a real offer. Equal trades and quick material refunds do not qualify.
-export function goodPieceSacrifice(Chess, node) {
+export function inspectPieceSacrifice(Chess, node) {
+  const reject = (reason, details = {}) => ({ eligible: false, reason, ...details });
   const move = node?.move;
   const parentFen = node?.parent?.fen;
   const afterFen = node?.fen || move?.after;
-  if (!move || !parentFen || !afterFen) return false;
+  if (!move || !parentFen || !afterFen) return reject('missing-position-or-move');
 
   const side = move.color;
   const before = new Chess(parentFen);
-  if (before.isCheck() || before.moves().length <= 1) return false;
+  const legalBefore = before.moves().length;
+  if (before.isCheck() || legalBefore <= 1) {
+    return reject('not-a-voluntary-choice', { legalMoveCount: legalBefore });
+  }
 
   const after = new Chess(afterFen);
-  if (after.turn() === side) return false;
-
+  if (after.turn() === side) return reject('invalid-after-position');
   const beforeOpponent = hypotheticalOpponentTurn(Chess, parentFen, side);
-  if (!beforeOpponent) return false;
+  if (!beforeOpponent) return reject('cannot-form-legal-pre-move-opponent-position');
 
   const budget = { remaining: SACRIFICE_SEARCH_BUDGET, exhausted: false };
   const moveCredit = materialDeltaForMove(move, side);
+  let candidatesSeen = 0;
+  let legalOffers = 0;
+  let newlyOfferedCandidates = 0;
+  let refundedCandidates = 0;
 
   for (const type of SACRIFICE_PIECES) {
     for (const square of after.findPiece({ type, color: side })) {
       const piece = after.get(square);
       if (!piece) continue;
+      candidatesSeen++;
 
       // A moved piece is traced back to its origin. An unmoved piece is traced
       // to the same square, which catches offers created by removing a defender.
@@ -269,12 +277,19 @@ export function goodPieceSacrifice(Chess, node) {
 
       const priorLoss = bestCaptureLoss(beforeOpponent, source, side, budget);
       const offeredLoss = bestCaptureLoss(after, square, side, budget);
-      if (budget.exhausted) return false;
-      if (offeredLoss === null || offeredLoss < SACRIFICE_MIN_NET_COST) continue;
+      if (budget.exhausted) {
+        return reject('exchange-search-budget-exhausted', {
+          square, candidatesSeen, legalOffers, newlyOfferedCandidates
+        });
+      }
+      if (offeredLoss === null) continue;
+      legalOffers++;
+      if (offeredLoss < SACRIFICE_MIN_NET_COST) continue;
 
       const newlyOffered = offeredLoss - (priorLoss ?? 0);
       const netInvestment = newlyOffered - moveCredit;
       if (netInvestment < SACRIFICE_MIN_NET_COST) continue;
+      newlyOfferedCandidates++;
 
       const line = inspectOfferedPieceLine(
         Chess, afterFen, node.coach?.after?.pv || [], side, square, piece.type
@@ -284,13 +299,43 @@ export function goodPieceSacrifice(Chess, node) {
         // promotion in the short continuation. This rejects exchange refunds
         // and counter-captures on other squares.
         const actualNetInvestment = moveCredit + line.material;
-        if (actualNetInvestment >= -0.5) continue;
+        if (actualNetInvestment >= -0.5) {
+          refundedCandidates++;
+          continue;
+        }
+        return {
+          eligible: true,
+          reason: 'unrepaid-material-offer-accepted-in-principal-variation',
+          square,
+          piece: piece.type,
+          estimatedNetInvestment: netInvestment,
+          actualNetInvestment,
+          principalVariationPlies: line.plies,
+          exchangeBudgetRemaining: budget.remaining
+        };
       }
 
-      return true;
+      // An offer can qualify even when the engine's principal variation
+      // declines it, provided the legal acceptance leaves a real investment.
+      return {
+        eligible: true,
+        reason: 'unrepaid-material-offer-declined-in-principal-variation',
+        square,
+        piece: piece.type,
+        estimatedNetInvestment: netInvestment,
+        exchangeBudgetRemaining: budget.remaining
+      };
     }
   }
-  return false;
+
+  return reject('no-new-unrepaid-piece-offer', {
+    candidatesSeen, legalOffers, newlyOfferedCandidates, refundedCandidates,
+    exchangeBudgetRemaining: budget.remaining
+  });
+}
+
+export function goodPieceSacrifice(Chess, node) {
+  return inspectPieceSacrifice(Chess, node).eligible;
 }
 
 export function missedOpportunity(Chess, before, node) {
