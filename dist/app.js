@@ -1101,6 +1101,8 @@ async function reviewExploration(node, engine, cache, depth, count, task, status
     stage: 'reference', depth: 0, maxDepth: depth,
     classification: null, final: false,
   };
+  node.classification = null;
+  node.chanceLost = null;
   render();
 
   async function ensureReference(position, role) {
@@ -1165,10 +1167,11 @@ async function reviewExploration(node, engine, cache, depth, count, task, status
   // Once a position has been evaluated as the current node, its depth-by-depth
   // results become the reference for the next move. Reuse them instead of
   // searching both sides of every move again.
-  const cachedAfter = nodeProgress.get(depth);
+  const cachedAfter = nodeProgress.get(depth) || liveLinesFor(node.reviewData, cache, depth, count);
   if (cachedAfter?.length === count) {
-    node.lines = cachedAfter;
-    node.evaluation = cachedAfter[0];
+    const afterLines = rememberLiveProgress(node, cachedAfter, cache, count);
+    node.lines = afterLines;
+    node.evaluation = afterLines[0];
     node.depth = cachedAfter[0].depth;
     node.best = node.liveSearchHistory.find(item => item.depth === depth)?.bestMove || cachedAfter[0].pv[0];
     gradeMove(node, before.lines, before.best, pathTo(node).length, before.searchHistory);
