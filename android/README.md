@@ -41,7 +41,7 @@ Lite engine:
 
 - Pinned source: https://github.com/nmrugg/stockfish.js/tree/v19.0.1
 - Source commit: `0d5dd7944f88c817c07a26bc4fb1905d5f9c46d6`
-- Build configuration: `ARCH=arm64-universal COMP=ndk OS=Android LITE_NET=yes`
+- Build configuration: `ARCH=armv8 COMP=ndk OS=Android LITE_NET=yes`
 - Network: `nn-61e7af4bb97d.nnue`
 
 The Lite engine is compiled from upstream C++ source, not rewritten in C or Rust. The build applies one guarded native-entry-point compatibility edit (`uci.loop()` to `uci->loop()`) required by the upstream `unique_ptr` interface; search, evaluation, and NNUE code are not changed. This avoids introducing a different engine or losing strength through an unvalidated port. See `THIRD_PARTY_NOTICES.md` for licenses and attribution.
