@@ -90,7 +90,7 @@ test('wrong legal moves cost one life without changing the puzzle position', () 
 
 test('provides a SAN solution line for review after a puzzle ends', () => {
   const puzzle = freshPuzzle();
-  assert.equal(communityPuzzleSolutionSan(puzzle, Chess), 'Kxh2 Ng4 Qxg4 Bxg4 Bd8');
+  assert.equal(communityPuzzleSolutionSan(puzzle, Chess), 'Kxh2 Ng4 Qxg4 Bxg4 Bxd8');
 });
 
 test('ignores an illegal move without consuming a life', () => {
