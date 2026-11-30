@@ -10,8 +10,8 @@ O comando também é executado por `npm test`, portanto faz parte da validação
 
 ## Cobertura atual
 
-- Positivos: mate, mate mais rápido, ataque à dama, ganho material durável e garfo de cavalo recém-criado contra rei e torre.
-- Negativos: recaptura que anula o ganho, alternativas MultiPV quase equivalentes e profundidade insuficiente.
+- Positivos: mate, mate mais rápido, ataque à dama, ganho material durável, garfo recém-criado, remoção do único defensor e desvio do defensor.
+- Negativos: recaptura que anula o ganho, alternativas MultiPV quase equivalentes, profundidade insuficiente, alvo com segundo defensor e ausência de ataque novo ao defensor.
 - Confere os rótulos esperados nos casos positivos e exige abstenção nos negativos.
 - Emite TP, FN, FP, precisão e recall do conjunto sintético.
 
@@ -19,4 +19,4 @@ O comando também é executado por `npm test`, portanto faz parte da validação
 
 O novo padrão de garfo identifica quando a peça movida passa a atacar pelo menos duas peças inimigas importantes, incluindo rei em xeque ou uma peça maior. Ele é combinado com a perda de avaliação já exigida pelo detector. Isso é evidência tática estrutural, não uma prova completa de que a sequência vence material: o motor ainda precisa confirmar a consequência na avaliação.
 
-O corpus ainda não cobre de forma ampla garfos sem xeque, cravadas, atração, desvio, ataques descobertos variados, promoções, lances tranquilos, recursos defensivos, zugzwang ou táticas complexas de vários lances. O fixture de garfo também usa avaliação/PV sintéticas. Não use os números deste benchmark como taxa real de precisão, recall ou falsos positivos. Posições futuras devem ter a melhor jogada, alternativas, profundidades e resultado verificados independentemente por Stockfish 19 Lite ou por uma segunda referência de motor.
+O corpus ainda não cobre de forma ampla garfos sem xeque, cravadas, atração/isco em geral, peças presas, ataques descobertos variados, promoções, lances tranquilos, recursos defensivos, zugzwang ou táticas complexas de vários lances. O novo desvio exige ataque recém-criado ao único defensor, deslocamento da mesma peça e captura legal do alvo na sequência. O fixture de garfo também usa avaliação/PV sintéticas. Não use os números deste benchmark como taxa real de precisão, recall ou falsos positivos. Posições futuras devem ter a melhor jogada, alternativas, profundidades e resultado verificados independentemente por Stockfish 19 Lite ou por uma segunda referência de motor.
