@@ -79,18 +79,23 @@ function missedMate(Chess, best, after, actualLine, candidate, move, sign) {
   return null;
 }
 
-function discoveredQueenAttack(Chess, fen, move, side) {
+function discoveredMajorAttacks(Chess, fen, move, side) {
+  if (!move?.from || !move?.to || !move.after) return [];
   const before = new Chess(fen);
   const after = new Chess(move.after);
-  for (const square of after.findPiece({ type: 'q', color: side === 'w' ? 'b' : 'w' })) {
-    const previous = before.attackers(square, side);
+  const enemy = side === 'w' ? 'b' : 'w';
+  const discoveries = [];
+
+  for (const [square, target] of boardSquares(after.fen())) {
+    if (target.color !== enemy || !['q', 'r'].includes(target.type)) continue;
+    const previousAttackers = new Set(before.attackers(square, side));
     const attacker = after.attackers(square, side).find(from => {
-      if (from === move.to || previous.includes(from)) return false;
-      return 'brq'.includes(after.get(from)?.type ?? ' ');
+      if (from === move.to || previousAttackers.has(from)) return false;
+      return ['b', 'r', 'q'].includes(after.get(from)?.type ?? ' ');
     });
-    if (attacker) return square;
+    if (attacker) discoveries.push({ square, piece: target.type, attacker });
   }
-  return null;
+  return discoveries;
 }
 
 function newlyForkedTargets(Chess, fen, move, side) {
@@ -111,8 +116,12 @@ function newlyForkedTargets(Chess, fen, move, side) {
 
   const checksKing = targets.some(target => target.piece === 'k') &&
     (move.san?.includes('+') || move.san?.includes('#'));
-  const attacksMajor = targets.some(target => ['q', 'r'].includes(target.piece));
-  if (targets.length < 2 || (!checksKing && !attacksMajor)) return [];
+  const materialTargetValue = targets.reduce((total, target) =>
+    total + (target.piece === 'q' ? 9 : target.piece === 'r' ? 5 : target.piece === 'b' || target.piece === 'n' ? 3 : 0), 0);
+  const kingAndPiece = checksKing && targets.some(target => target.piece !== 'k');
+  // Two minor pieces (3+3), a rook plus a minor, or any stronger pair
+  // can form a meaningful fork. A checking king fork remains sufficient.
+  if (targets.length < 2 || (!kingAndPiece && materialTargetValue < 6)) return [];
   return targets;
 }
 
@@ -169,8 +178,20 @@ export function missedOpportunity(Chess, before, node) {
           ({ k: 'rei', q: 'dama', r: 'torre', b: 'bispo', n: 'cavalo' })[target.piece] +
           ' em ' + target.square).join(' e ') + '.' };
     }
-    const queen = discoveredQueenAttack(Chess, before.fen, first, side);
-    if (queen) return { ...base, kind: 'attack', reason: first.san + ' abria um ataque descoberto sobre a dama em ' + queen + '.' };
+    const discoveries = discoveredMajorAttacks(Chess, before.fen, first, side);
+    if (discoveries.length) {
+      const names = { q: 'dama', r: 'torre' };
+      const description = discoveries.map(target =>
+        names[target.piece] + ' em ' + target.square
+      ).join(' e ');
+      return {
+        ...base,
+        kind: 'attack',
+        motif: 'discovered-attack',
+        targets: discoveries,
+        reason: first.san + ' revelava um ataque descoberto sobre ' + description + '.'
+      };
+    }
   }
 
   const actual = inspectLine(Chess, node.fen ?? node.move.after, coach.after.pv || [], side);

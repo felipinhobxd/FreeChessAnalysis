@@ -151,6 +151,40 @@ test('missed-opportunity detector recognizes a newly created knight fork on king
   assert.match(result?.reason || '', /garfo/);
 });
 
+test('missed-opportunity detector recognizes a fork between two minor pieces', () => {
+  const fen = '4k3/2b3b1/8/8/3N4/8/8/4K3 w - - 0 1';
+  const fork = position(
+    fen,
+    'Kf2',
+    cp(550, ['d4e6', 'e8d8', 'e6c7'], 14),
+    cp(-400, [], 14),
+  );
+  const result = missedOpportunity(Chess, fork.parent, fork);
+  assert.equal(result?.kind, 'attack');
+  assert.equal(result?.motif, 'fork');
+  assert.deepEqual(result?.targets, [
+    { square: 'c7', piece: 'b' },
+    { square: 'g7', piece: 'b' },
+  ]);
+});
+
+test('missed-opportunity detector recognizes a discovered attack against a queen', () => {
+  const fen = 'q6k/8/8/8/N7/8/8/R3K3 w - - 0 1';
+  const discovery = position(
+    fen,
+    'Kf2',
+    cp(550, ['a4c5', 'h8g8', 'a1a8'], 14),
+    cp(-400, [], 14),
+  );
+  const result = missedOpportunity(Chess, discovery.parent, discovery);
+  assert.equal(result?.kind, 'attack');
+  assert.equal(result?.motif, 'discovered-attack');
+  assert.deepEqual(result?.targets?.map(({ square, piece }) => ({ square, piece })), [
+    { square: 'a8', piece: 'q' },
+  ]);
+  assert.match(result?.reason || '', /ataque descoberto.*dama em a8/);
+});
+
 test('aspect grades reflect excellent play and serious mistakes', () => {
   const excellent = aspectGrade([{classification:'excellent'},{classification:'best'},{classification:'great'}]);
   const veryBad = aspectGrade([{classification:'blunder'},{classification:'chance-lost'},{classification:'mistake'}]);
