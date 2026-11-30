@@ -153,6 +153,28 @@ test('MultiPV publishes lines from one depth even when a newer iteration is inco
   assert.equal(result.lines[0].pv[0], result.best);
 });
 
+test('progressive search can publish complete MultiPV from depth one', async () => {
+  const engine = new Engine('lite');
+  engine.exchange = async (_commands, parse) => {
+    parse('info depth 1 multipv 1 score cp 12 pv e2e4 e7e5');
+    parse('info depth 1 multipv 2 score cp 8 pv d2d4 d7d5');
+    parse('info depth 2 multipv 1 score cp 18 pv e2e4 e7e5');
+    parse('info depth 2 multipv 2 score cp 11 pv d2d4 d7d5');
+    parse('info depth 3 multipv 1 score cp 19 pv e2e4 e7e5');
+    return parse('bestmove e2e4');
+  };
+  const updates = [];
+  try {
+    await engine.search('fixture', [], 3, 2, {
+      minPublishDepth: 1,
+      update: batch => updates.push(batch),
+    });
+    assert.deepEqual(updates.map(batch => batch.map(line => line.depth)), [[1, 1], [2, 2]]);
+  } finally {
+    engine.dispose();
+  }
+});
+
 test('Economy profile reuses the verified Stockfish 19 Lite worker with a smaller hash', async () => {
   const commands = [];
   const sources = [];
