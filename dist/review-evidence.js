@@ -476,65 +476,67 @@ function trappedPieceCapturedInLine(Chess, moves, side) {
     }
     if (afterReply.turn() !== side) continue;
 
-    for (const [square, piece] of boardSquares(setup.after)) {
-      if (piece.color !== enemy || !eligible.has(piece.type)) continue;
-      if (!trappedPosition.attackers(square, side).length) continue;
+    // The candidate must be the actual piece captured by this PV segment.
+    // This avoids scanning every enemy piece in every intermediate position.
+    const targetSquare = capture.to;
+    const piece = trappedPosition.get(targetSquare);
+    if (!piece || piece.color !== enemy || !eligible.has(piece.type) ||
+        piece.type !== capture.captured) continue;
+    if (!trappedPosition.attackers(targetSquare, side).length) continue;
 
-      const escapes = trappedPosition.moves({ square, verbose: true });
-      // A piece with no legal moves may be pinned or immobilized; do not
-      // confuse that with a demonstrated trapped-piece combination.
-      if (!escapes.length) continue;
+    const stillThere = afterReply.get(targetSquare);
+    if (!stillThere || stillThere.color !== enemy || stillThere.type !== piece.type) continue;
 
-      let hasSafeEscape = false;
-      for (const escape of escapes) {
-        let afterEscape;
-        let moved;
-        try {
-          afterEscape = new Chess(trappedPosition.fen());
-          moved = afterEscape.move({
-            from: escape.from,
-            to: escape.to,
-            ...(escape.promotion ? { promotion: escape.promotion } : {}),
-          });
-        } catch {
-          moved = null;
-        }
-        if (!moved) continue;
+    const escapes = trappedPosition.moves({ square: targetSquare, verbose: true });
+    // A piece with no legal moves may be pinned or immobilized; do not
+    // confuse that with a demonstrated trapped-piece combination.
+    if (!escapes.length) continue;
 
-        // Use legal captures, not pseudo-attacks. This avoids treating a
-        // pinned attacker as proof that the destination is unsafe.
-        const canBeCaptured = afterEscape.moves({ verbose: true }).some(candidate =>
-          candidate.to === moved.to && candidate.captured === piece.type
-        );
-        if (!canBeCaptured) {
-          hasSafeEscape = true;
-          break;
-        }
-      }
-      if (hasSafeEscape) continue;
-
-      const stillThere = afterReply.get(square);
-      if (!stillThere || stillThere.color !== enemy || stillThere.type !== piece.type) continue;
-      if (capture.to !== square || capture.captured !== piece.type) continue;
-
-      let verifiedCapture;
+    let hasSafeEscape = false;
+    for (const escape of escapes) {
+      let afterEscape;
+      let moved;
       try {
-        verifiedCapture = afterReply.move({
-          from: capture.from,
-          to: capture.to,
-          ...(capture.promotion ? { promotion: capture.promotion } : {}),
+        afterEscape = new Chess(trappedPosition.fen());
+        moved = afterEscape.move({
+          from: escape.from,
+          to: escape.to,
+          ...(escape.promotion ? { promotion: escape.promotion } : {}),
         });
       } catch {
-        verifiedCapture = null;
+        moved = null;
       }
-      if (!verifiedCapture || verifiedCapture.captured !== piece.type) continue;
+      if (!moved) continue;
 
-      return {
-        target: { square, piece: piece.type },
-        setupSan: setup.san,
-        linePly: index + 1,
-      };
+      // Use legal captures, not pseudo-attacks. This avoids treating a
+      // pinned attacker as proof that the destination is unsafe.
+      const canBeCaptured = afterEscape.moves({ verbose: true }).some(candidate =>
+        candidate.to === moved.to && candidate.captured === piece.type
+      );
+      if (!canBeCaptured) {
+        hasSafeEscape = true;
+        break;
+      }
     }
+    if (hasSafeEscape) continue;
+
+    let verifiedCapture;
+    try {
+      verifiedCapture = afterReply.move({
+        from: capture.from,
+        to: capture.to,
+        ...(capture.promotion ? { promotion: capture.promotion } : {}),
+      });
+    } catch {
+      verifiedCapture = null;
+    }
+    if (!verifiedCapture || verifiedCapture.captured !== piece.type) continue;
+
+    return {
+      target: { square: targetSquare, piece: piece.type },
+      setupSan: setup.san,
+      linePly: index + 1,
+    };
   }
   return null;
 }
