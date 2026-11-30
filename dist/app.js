@@ -16,7 +16,7 @@ import { icon, unlockSound, boardSound, setBoardVolume, moveSound, mateCelebrati
 import { exportStudyPgn } from './study-export.js';
 import { initLanguage, setLanguage, getLanguage, translate } from './i18n.js';
 import { recordedRating, sourcePool } from './game-rating.js';
-import { classifyReviewMove, winPercent, expectedPointsLoss } from './review-classification.js';
+import { classifyReviewMove, winPercent, expectedPointsLoss, searchComplexityEvidence } from './review-classification.js';
 import { isOpeningPosition } from './opening-book.js';
 import { REVIEW_CHART_MARKERS, chartMarkerPoints, chartSelectionFor } from './review-chart.js';
 import { aggregateGameAccuracy, estimatePerformance, moveAccuracyBetween, phaseForPosition, gameTimeClass } from './review-metrics.js';
@@ -1099,7 +1099,8 @@ async function reviewExploration(node, engine, cache, depth, task) {
 
 function gradeMove(node, choices, best, index, searchHistory = null) {
   const before = choices[0];
-  node.coach = {before,after:node.evaluation,best,choices,searchHistory};
+  const searchComplexity = searchComplexityEvidence(searchHistory);
+  node.coach = {before,after:node.evaluation,best,choices,searchHistory,searchComplexity};
   node.forced = new Chess(node.parent.fen).moves().length <= 1;
   node.accuracy = moveAccuracyBetween(before,node.evaluation,node.move.color,gameTimeClass(gameHeaders));
   node.aspects = null;
@@ -1976,6 +1977,7 @@ function reviewClass(node, before, after, previousBest, runnersUp, index) {
     timeClass,
     ratingDifference,
     searchHistory: node.coach?.searchHistory || null,
+    searchComplexity: node.coach?.searchComplexity || null,
   });
 }
 function stopReview(resumeLive = true) {
