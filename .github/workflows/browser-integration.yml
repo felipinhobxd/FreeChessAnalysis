@@ -2,7 +2,7 @@ name: Browser integration
 
 on:
   push:
-    branches: [main]
+    branches: [main, research/part6-mobile-review-performance]
   pull_request:
     branches: [main]
   workflow_dispatch:
