@@ -45,6 +45,19 @@ O detector também reconhece um desvio de defensor quando a PV legal comprova es
 
 O resultado usa o motivo `deflection`, aponta as casas do defensor e do alvo e registra o meio-lance que iniciou o desvio. O detector se abstém se a ameaça ao defensor já existia, houver outro defensor, a resposta mover outra peça ou a captura final não for legal.
 
+### 5. Peças presas
+
+O motivo `trapped-piece` só é emitido quando a posição após um lance da nossa linha prova que:
+
+1. A peça adversária é cavalo, bispo, torre ou dama e está atacada.
+2. Ela possui pelo menos um lance legal, mas cada saída legal permite uma captura legal imediata.
+3. A resposta adversária da PV não move essa peça para longe.
+4. O próximo lance da nossa linha captura legalmente a peça na casa original.
+
+As casas de fuga são verificadas com lances legais e as capturas são testadas pela lista de respostas legais. Isso evita depender apenas de ataques geométricos, que poderiam contar uma peça cravada como atacante. Peças sem nenhum lance legal são excluídas para não confundir uma peça presa com uma peça imobilizada ou cravada.
+
+O resultado informa a casa da peça e o meio-lance em que o cerco foi criado. O detector exige a captura na mesma linha legal; não chama de peça presa uma peça que ainda consegue fugir para uma casa segura.
+
 ## Custo e qualidade
 
 - O trabalho reutiliza a PV/MultiPV produzida pela revisão normal.
@@ -56,6 +69,7 @@ O resultado usa o motivo `deflection`, aponta as casas do defensor e do alvo e r
 
 - Remoção do único defensor seguido pela captura da dama.
 - Desvio do único defensor por uma ameaça recém-criada, seguido da captura da dama.
+- Cavalo atacado sem casas seguras de fuga, seguido da captura legal; caso negativo com uma saída segura disponível.
 - Casos negativos de desvio com segundo defensor e sem ataque novo ao defensor.
 - Garfo que só aparece no terceiro meio-lance da combinação.
 - Cravada preexistente que não pode ser rotulada como recém-criada.
@@ -75,7 +89,7 @@ Os indicadores do benchmark valem somente para os fixtures sintéticos deste rep
 
 ## Limites que permanecem
 
-Esta implementação não declara resolvidos todos os padrões listados na auditoria anterior. Atração/isco que não termina no desvio comprovado de um único defensor, peças realmente presas e combinações que exigem explorar respostas alternativas fora da PV ainda precisam de provas próprias, fixtures positivas e negativas e controle de orçamento antes de serem ativadas. Não são inferidas apenas porque uma sequência parece tática.
+Esta implementação não declara resolvidos todos os padrões listados na auditoria anterior. Atração/isco fora das sequências já cobertas e combinações que exigem explorar respostas alternativas fora da PV ainda precisam de provas próprias, fixtures positivas e negativas e controle de orçamento antes de serem ativadas. Não são inferidas apenas porque uma sequência parece tática.
 
 ## Integração
 
