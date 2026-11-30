@@ -1697,9 +1697,6 @@ function setPuzzleMode(mode) {
   puzzleMode = mode === 'community' ? 'community' : 'game';
   selected = null;
   render();
-  if (puzzleMode === 'community' && !activeCommunityPuzzle && !communityPuzzleLoading) {
-    void requestCommunityPuzzle();
-  }
 }
 
 function renderCommunityPuzzles() {
