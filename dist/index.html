@@ -235,9 +235,31 @@
           <div id="pv-lines" class="pv-lines"></div>
         </section>
         <section id="puzzles" class="panel" role="tabpanel" aria-labelledby="tab-puzzles" hidden>
-          <div class="section-head"><div><h3>Puzzles da partida</h3><p class="muted" id="puzzle-summary"></p></div><div id="puzzle-lives" hidden></div></div>
-          <div id="puzzle-content"></div>
-          <div class="puzzle-list" id="puzzle-list"></div>
+          <div class="section-head"><div><h3 id="puzzle-panel-heading">Puzzles da partida</h3><p class="muted" id="puzzle-summary"></p></div><div id="puzzle-lives" hidden></div></div>
+          <div class="puzzle-mode-switch" role="group" aria-label="Modo dos puzzles">
+            <button id="puzzle-mode-game" type="button" aria-pressed="true">Da partida</button>
+            <button id="puzzle-mode-community" type="button" aria-pressed="false">Comunidade</button>
+          </div>
+          <div id="game-puzzle-panel">
+            <div id="puzzle-content"></div>
+            <div class="puzzle-list" id="puzzle-list"></div>
+          </div>
+          <section id="community-puzzle-panel" class="community-puzzle-panel" hidden>
+            <div class="community-puzzle-controls">
+              <button class="secondary" id="community-puzzle-daily" type="button">Puzzle do dia</button>
+              <div class="community-puzzle-id-control">
+                <label for="community-puzzle-id">Cole o ID ou link do Lichess</label>
+                <div class="community-puzzle-id-row">
+                  <input id="community-puzzle-id" type="text" maxlength="160" autocomplete="off" spellcheck="false" placeholder="Ex.: lichess.org/training/m5n0s">
+                  <button class="primary" id="community-puzzle-load" type="button">Carregar</button>
+                </div>
+              </div>
+            </div>
+            <p id="community-puzzle-status" class="muted" role="status" hidden></p>
+            <p id="community-puzzle-error" class="error" role="status" hidden></p>
+            <div id="community-puzzle-card"></div>
+            <p class="footnote community-puzzle-attribution">Puzzles da base pública do Lichess, em domínio público. <a href="https://database.lichess.org/#puzzles" target="_blank" rel="noreferrer">Sobre a base</a></p>
+          </section>
         </section>
         </div>
         <section class="history" id="game-history" aria-label="Histórico de lances"><div class="history-head"><h3><i data-icon="list" aria-hidden="true"></i> Histórico de lances</h3><span id="ply-count">0 lances</span></div><div id="move-list"></div></section>
