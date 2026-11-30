@@ -1687,7 +1687,7 @@ async function loadCommunityCatalogIndex() {
   }
   communityCatalogIndex = payload;
   $('community-puzzle-catalog-count').textContent =
-    new Intl.NumberFormat(getLanguage() || 'pt-BR').format(payload.total) + ' puzzles locais do Lichess';
+    new Intl.NumberFormat(getLanguage() || 'pt-BR').format(payload.total) + ' ' + translate('puzzles locais do Lichess');
   return payload;
 }
 
@@ -1812,7 +1812,7 @@ function setPuzzleMode(mode) {
 function renderCommunityPuzzles() {
   $('puzzle-summary').textContent = translate('Biblioteca com milhares de puzzles do Lichess, selecionados por dificuldade e tema.');
   if (communityCatalogIndex?.total) {
-    $('community-puzzle-catalog-count').textContent = new Intl.NumberFormat(getLanguage() || 'pt-BR').format(communityCatalogIndex.total) + ' puzzles locais do Lichess';
+    $('community-puzzle-catalog-count').textContent = new Intl.NumberFormat(getLanguage() || 'pt-BR').format(communityCatalogIndex.total) + ' ' + translate('puzzles locais do Lichess');
   }
   const puzzle = activeCommunityPuzzle;
   const card = $('community-puzzle-card');
