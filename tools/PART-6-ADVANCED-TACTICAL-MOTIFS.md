@@ -1,6 +1,6 @@
 # Parte 6 · Padrões táticos avançados e combinações mais longas
 
-**Status:** primeira implementação em validação, isolada em branch de pesquisa.  
+**Status:** primeira fatia implementada e com CI verde; ainda requer validação em posições reais, isolada em branch de pesquisa.  
 **Ramo:** `research/part6-advanced-tactical-patterns`  
 **Base:** `research/part4-missed-opportunities`.  
 **Produção:** nenhuma alteração em `main` ou no site publicado.
@@ -61,6 +61,17 @@ O resultado usa o motivo `deflection`, aponta as casas do defensor e do alvo e r
 - Cravada preexistente que não pode ser rotulada como recém-criada.
 
 O benchmark continua sendo sintético e não mede precisão/recall em partidas reais. A promoção depende de build, testes, CI e validação independente em posições reais com Stockfish 19 Lite.
+
+### Última validação de CI
+
+[Execução #46512293380](https://github.com/felipinhobxd/FreeChessAnalysis/actions/runs/46512293380), concluída com sucesso no commit `0ae900b5990a6c9a379230a2357095d4aa291f01`:
+
+- Build e **196 testes unitários**: sucesso.
+- Benchmark sintético: **22 casos**, 18 positivos e 4 negativos; 18/18 positivos reconhecidos, 0 falsos negativos e 0 falsos positivos.
+- Chromium / Playwright: **29 passaram, 1 ignorado** (benchmark mobile condicionado).
+- PostgreSQL e type-check Deno: sucesso.
+
+Os indicadores do benchmark valem somente para os fixtures sintéticos deste repositório. Eles não representam precisão em partidas reais nem substituem a validação independente com Stockfish 19 Lite.
 
 ## Limites que permanecem
 
