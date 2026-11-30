@@ -153,7 +153,7 @@ function newlyCreatedLineTactics(Chess, fen, side, previousFen) {
   };
 
   const beforeKeys = new Set(inspect(previousFen).map(item =>
-    [item.motif, item.attacker, item.front.square, item.back.square].join(':')
+    [item.motif, item.front.square, item.back.square].join(':')
   ));
   return inspect(fen).filter(item =>
     !beforeKeys.has([item.motif, item.attacker, item.front.square, item.back.square].join(':'))
@@ -240,20 +240,6 @@ export function missedOpportunity(Chess, before, node) {
           ({ k: 'rei', q: 'dama', r: 'torre', b: 'bispo', n: 'cavalo' })[target.piece] +
           ' em ' + target.square).join(' e ') + '.' };
     }
-    const discoveries = discoveredMajorAttacks(Chess, before.fen, first, side);
-    if (discoveries.length) {
-      const names = { q: 'dama', r: 'torre' };
-      const description = discoveries.map(target =>
-        names[target.piece] + ' em ' + target.square
-      ).join(' e ');
-      return {
-        ...base,
-        kind: 'attack',
-        motif: 'discovered-attack',
-        targets: discoveries,
-        reason: first.san + ' revelava um ataque descoberto sobre ' + description + '.'
-      };
-    }
     const lineTactics = newlyCreatedLineTactics(Chess, first.after, side, before.fen);
     if (lineTactics.length) {
       const tactic = lineTactics[0];
@@ -276,7 +262,21 @@ export function missedOpportunity(Chess, before, node) {
         reason: first.san + ' criava um espeto: atacava o ' + frontName + ' em ' +
           tactic.front.square + ' e deixava o ' + backName + ' em ' + tactic.back.square + ' atrás dele.'
       };
+    }    const discoveries = discoveredMajorAttacks(Chess, before.fen, first, side);
+    if (discoveries.length) {
+      const names = { q: 'dama', r: 'torre' };
+      const description = discoveries.map(target =>
+        names[target.piece] + ' em ' + target.square
+      ).join(' e ');
+      return {
+        ...base,
+        kind: 'attack',
+        motif: 'discovered-attack',
+        targets: discoveries,
+        reason: first.san + ' revelava um ataque descoberto sobre ' + description + '.'
+      };
     }
+
   }
 
   const actual = inspectLine(Chess, node.fen ?? node.move.after, coach.after.pv || [], side);
