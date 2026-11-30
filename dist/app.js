@@ -1944,6 +1944,7 @@ function reviewClass(node, before, after, previousBest, runnersUp, index) {
   const opening = root.fen === new Chess().fen() && loss < 5 &&
     isOpeningPosition(node.fen);
   const sacrifice = goodPieceSacrifice(Chess, node);
+  const legalMoveCount = new Chess(node.parent.fen).moves().length;
   return classifyReviewMove({
     side: node.move.color,
     before,
@@ -1957,6 +1958,7 @@ function reviewClass(node, before, after, previousBest, runnersUp, index) {
     sacrifice,
     timeClass,
     ratingDifference,
+    legalMoveCount,
   });
 }
 function stopReview(resumeLive = true) {
