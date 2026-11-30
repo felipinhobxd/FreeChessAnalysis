@@ -153,7 +153,7 @@ function newlyCreatedLineTactics(Chess, fen, side, previousFen) {
   };
 
   const beforeKeys = new Set(inspect(previousFen).map(item =>
-    [item.motif, item.front.square, item.back.square].join(':')
+    [item.motif, item.attacker, item.front.square, item.back.square].join(':')
   ));
   return inspect(fen).filter(item =>
     !beforeKeys.has([item.motif, item.attacker, item.front.square, item.back.square].join(':'))
