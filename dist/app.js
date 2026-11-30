@@ -20,6 +20,7 @@ import { classifyReviewMove, winPercent, searchComplexityEvidence } from './revi
 import { expectedPointsLoss } from './expected-points-model.js';
 import { isOpeningPosition, identifyOpening } from './opening-book.js';
 import { isOpeningTheoryNode } from './opening-theory.js';
+import { summarizeReview } from './review-insights.js';
 import { REVIEW_CHART_MARKERS, chartMarkerPoints, chartSelectionFor } from './review-chart.js';
 import { aggregateGameAccuracy, estimatePerformance, moveAccuracyBetween, phaseForPosition, gameTimeClass } from './review-metrics.js';
 
@@ -1089,6 +1090,78 @@ function renderOpeningSummary(path) {
   return container;
 }
 
+function renderLearningInsights(path) {
+  const isChessCom = sourcePool(gameHeaders) === 'chesscom';
+  const ratingDifference = {};
+  for (const side of ['w', 'b']) {
+    const own = isChessCom
+      ? recordedRating(gameHeaders[side === 'w' ? 'WhiteElo' : 'BlackElo'])
+      : null;
+    const opponent = isChessCom
+      ? recordedRating(gameHeaders[side === 'w' ? 'BlackElo' : 'WhiteElo'])
+      : null;
+    ratingDifference[side] = own !== null && opponent !== null ? own - opponent : null;
+  }
+  const insights = summarizeReview(path, {
+    phaseForPosition,
+    expectedPointsLoss,
+    ratingDifference,
+    timeClass: gameTimeClass(gameHeaders),
+  });
+  const section = element('section', undefined, 'learning-insights');
+  section.append(
+    element('h4', translate('Foco de treino desta partida')),
+    element('p', translate('Padrões calculados apenas com os lances avaliados desta partida.'), 'learning-insights-intro')
+  );
+  const grid = element('div', undefined, 'learning-insight-grid');
+  for (const insight of insights) {
+    const card = element('article', undefined, 'learning-insight-card');
+    card.append(element('strong', displayName(insight.color), 'learning-insight-player'));
+    card.append(element('small',
+      insight.decisions + ' ' + translate('decisões avaliadas') + ' · ' +
+      insight.errors + ' ' + translate('imprecisões ou erros'),
+      'learning-insight-count'
+    ));
+
+    if (insight.status === 'short') {
+      card.append(
+        element('b', translate('Amostra curta'), 'learning-insight-label'),
+        element('p', translate('Ainda não há decisões suficientes para detectar um padrão confiável.'), 'learning-insight-advice')
+      );
+    } else if (insight.focus) {
+      const focusLabel = insight.focus.kind === 'phase'
+        ? translate('Fase com mais erros nesta partida') + ': ' + translate(insight.focus.label)
+        : insight.focus.kind === 'error-class'
+          ? translate('Categoria de erro mais frequente') + ': ' + translate(insight.focus.label)
+          : translate('Padrão recorrente') + ': ' + translate(insight.focus.label);
+      card.append(
+        element('b', focusLabel, 'learning-insight-label'),
+        element('p', translate(insight.focus.advice), 'learning-insight-advice')
+      );
+    } else {
+      card.append(
+        element('b', translate('Padrão recorrente'), 'learning-insight-label'),
+        element('p', translate('Não apareceu um padrão recorrente claro nesta partida.'), 'learning-insight-advice')
+      );
+    }
+
+    if (insight.worstMove) {
+      const link = element('button', undefined, 'text-button learning-insight-worst');
+      link.type = 'button';
+      link.title = translate('Ver lance');
+      link.append(
+        element('span', translate('Maior perda de pontos esperados')),
+        element('strong', moveNumber(insight.worstMove) + insight.worstMove.move.san)
+      );
+      link.onclick = () => goTo(insight.worstMove);
+      card.append(link);
+    }
+    grid.append(card);
+  }
+  section.append(grid);
+  return section;
+}
+
 function renderPhaseReport(path) {
   const target=$('phase-insights');if(!target)return;
   const entries=path.slice(1).flatMap(node=>{
@@ -1129,7 +1202,7 @@ function renderPhaseReport(path) {
   sections.forEach((section,index)=>section.open=previous.length?Boolean(previous[index]):index<2);
   const headings=element('div',undefined,'aspect-columns');
   headings.append(element('span','Aspecto'),element('span',displayName('w')),element('span',displayName('b')));
-  target.replaceChildren(renderOpeningSummary(path), headings, ...sections);
+  target.replaceChildren(renderOpeningSummary(path), renderLearningInsights(path), headings, ...sections);
   target.append(element('p','As notas avaliam os lances relevantes de cada fase; áreas sem amostra não recebem nota.','muted phase-opening'));
 }
 
