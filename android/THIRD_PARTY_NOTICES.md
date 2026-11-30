@@ -18,7 +18,7 @@ The complete corresponding Stockfish source for the distributed version is avail
 
 ## Stockfish 19.0.1 Lite (native ARM64)
 
-The Android Lite executable is compiled from the pinned Stockfish.js source release. The original engine implementation is C++ and remains unmodified; the upstream Lite build configuration selects the small mirrored piece-square feature set and Lite NNUE network.
+The Android Lite executable is compiled from the pinned Stockfish.js source release. The engine implementation remains the upstream C++ search/evaluation code, compiled with the upstream Lite configuration and small NNUE network. The build script applies one guarded entry-point compatibility edit in `main.cpp` (`uci.loop()` to `uci->loop()`) because native Stockfish 19 constructs `UCIEngine` as a `std::unique_ptr`; this does not alter search or evaluation.
 
 - Upstream project: https://github.com/nmrugg/stockfish.js/tree/v19.0.1
 - Exact source commit: https://github.com/nmrugg/stockfish.js/commit/0d5dd7944f88c817c07a26bc4fb1905d5f9c46d6
