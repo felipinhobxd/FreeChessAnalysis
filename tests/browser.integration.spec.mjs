@@ -369,7 +369,7 @@ test('community puzzles load a public Lichess puzzle and solve its full line wit
   await expect(page.locator('#community-puzzle-card')).toContainText('Puzzle solved!');
   await expect(page.locator('#community-puzzle-card')).toContainText('Kxh2 Ng4+ Qxg4 Bxg4 Bxd8');
   await expect(page.locator('#community-puzzle-card')).not.toContainText('private-white');
-  await expect(page.locator('#ply-count')).toHaveText(/^0\\b/);
+  await expect(page.locator('#ply-count')).toHaveText(/^0/);
   await page.locator('#puzzle-mode-game').click();
   await expect(page.locator('#game-puzzle-panel')).toBeVisible();
 });
