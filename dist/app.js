@@ -1958,7 +1958,6 @@ function reviewClass(node, before, after, previousBest, runnersUp, index) {
     chanceLost: node.chanceLost,
     opening,
     alternatives: runnersUp,
-    sacrifice: Boolean(sacrificeEvidence?.qualifies),
     sacrificeEvidence,
     timeClass,
     ratingDifference,
