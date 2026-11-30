@@ -133,6 +133,24 @@ test('missed-opportunity detector ignores near-equivalent MultiPV alternatives',
   assert.equal(missedOpportunity(Chess,close.parent,close), null);
 });
 
+test('missed-opportunity detector recognizes a newly created knight fork on king and rook', () => {
+  const fen = 'k1r5/8/8/3N4/8/8/8/4K3 w - - 0 1';
+  const fork = position(
+    fen,
+    'Kf2',
+    cp(550, ['d5b6', 'a8b8', 'b6c8'], 14),
+    cp(-400, [], 14),
+  );
+  const result = missedOpportunity(Chess, fork.parent, fork);
+  assert.equal(result?.kind, 'attack');
+  assert.equal(result?.motif, 'fork');
+  assert.deepEqual(result?.targets, [
+    { square: 'a8', piece: 'k' },
+    { square: 'c8', piece: 'r' },
+  ]);
+  assert.match(result?.reason || '', /garfo/);
+});
+
 test('aspect grades reflect excellent play and serious mistakes', () => {
   const excellent = aspectGrade([{classification:'excellent'},{classification:'best'},{classification:'great'}]);
   const veryBad = aspectGrade([{classification:'blunder'},{classification:'chance-lost'},{classification:'mistake'}]);
