@@ -364,11 +364,27 @@ test('brilliant evidence requires the offered piece to be captured in the oppone
   assert.equal(goodPieceSacrifice(Chess, pawnNode), false);
 });
 
-test('review win probabilities use the currently selected accuracy calibration slope', async () => {
+test('review win probabilities support an explicitly selected slope', async () => {
   const { winPercent } = await import('../dist/review-classification.js');
   const score = cp(120);
   assert.ok(winPercent(score, 0.001) < winPercent(score, 0.005));
 });
+
+test('review win probabilities are independent of the CAPS2 calibration slope', async () => {
+  const { winPercent } = await import('../dist/review-classification.js');
+  const original = getAccuracyModel();
+  const score = cp(500);
+  try {
+    installAccuracyModel({ version: 1, ...original, winK: 0.001 });
+    const withLowSlope = winPercent(score);
+    installAccuracyModel({ version: 1, ...original, winK: 0.005 });
+    const withHighSlope = winPercent(score);
+    assert.equal(withLowSlope, withHighSlope);
+  } finally {
+    installAccuracyModel({ version: 1, ...original });
+  }
+});
+
 
 
 test('Chess.com Bullet games are detected and no longer rejected as an unsupported speed', () => {
