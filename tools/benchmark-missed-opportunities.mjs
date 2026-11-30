@@ -24,6 +24,7 @@ const fixtures = [
   { id: 'recapture-cancels-gain', positive: false, fen: '3r3k/p5pp/8/8/3n4/8/PP4PP/3R2K1 w - - 0 1', played: 'a3', before: cp(290,['d1d4','d8d4','a2a3','a7a6']), after: cp(0,['d4c6','h2h3','a7a6']) },
   { id: 'equivalent-multipv', positive: false, fen: '7k/p5pp/8/8/3n4/8/PP4PP/3R2K1 w - - 0 1', played: 'a3', before: cp(320,['d1d4','h7h6','a2a3','a7a6']), after: cp(0,['d4c6','h2h3','a7a6']), alternatives: [cp(285,['a2a3','h7h6','d1d4','a7a6'])] },
   { id: 'insufficient-search-depth', positive: false, fen: '7k/p5pp/8/8/3n4/8/PP4PP/3R2K1 w - - 0 1', played: 'a3', before: cp(380,['d1d4','h7h6','a2a3','a7a6'],8), after: cp(40,['d4c6'],8) },
+  { id: 'missed-knight-fork-king-and-rook', positive: true, fen: 'k1r5/8/8/3N4/8/8/8/4K3 w - - 0 1', played: 'Kf2', before: cp(550,['d5b6','a8b8','b6c8'],14), after: cp(-400,[],14), expected: 'attack' },
 ];
 
 const results = fixtures.map(fixture => {
