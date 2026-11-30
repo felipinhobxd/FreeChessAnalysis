@@ -478,7 +478,7 @@ test('game accuracy keeps forced moves when fewer than five non-forced moves rem
   }
 });
 
-test('centipawn floor is optional, bounded and separate from the final accuracy floor', () => {
+test('centipawn floor is optional and separate from the final accuracy floor', () => {
   const original = getAccuracyModel();
   const base = {
     version: 1,
@@ -489,6 +489,9 @@ test('centipawn floor is optional, bounded and separate from the final accuracy 
     aggregation: 'mean',
     forcedPolicy: 'include',
   };
+  assert.throws(() => installAccuracyModel({
+    ...base, centipawnFloorPerPawn: 7,
+  }), TypeError);
   try {
     installAccuracyModel({
       ...base,
