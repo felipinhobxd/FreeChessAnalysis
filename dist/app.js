@@ -719,7 +719,7 @@ function renderScore() {
   const surface = canvasContext($('arrows'));
   if (!surface) return;
   const { context, width, height } = surface;
-  if (!demo) renderBestArrow(context, cursor.lines[0]?.pv[0], width, height);
+  if (!demo && !activeChallenge()) renderBestArrow(context, cursor.lines[0]?.pv[0], width, height);
   renderBoardMarks(context, width, height);
 }
 function selectSquare(square) {
