@@ -1668,7 +1668,7 @@ function submitPuzzleMove(command) {
 
 function parseCommunityPuzzleId(value) {
   const input = String(value || '').trim();
-  const linked = input.match(/lichess\\.org\\/training\\/([a-z0-9]{4,16})/i);
+  const linked = input.match(/lichess\.org\/training\/([a-z0-9]{4,16})/i);
   const direct = input.match(/^([a-z0-9]{4,16})$/i);
   return (linked?.[1] || direct?.[1] || '').toLowerCase();
 }
