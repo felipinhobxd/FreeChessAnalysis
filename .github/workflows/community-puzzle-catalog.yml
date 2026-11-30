@@ -9,7 +9,6 @@ on:
       - tools/build-community-puzzle-catalog.mjs
       - dist/community-puzzle-catalog.js
       - tests/community-puzzle-catalog.test.mjs
-      - tests/browser.integration.spec.mjs
   workflow_dispatch:
   schedule:
     - cron: "31 5 12 * *"
