@@ -227,6 +227,33 @@ test('the real app boots, unlocks the workspace and imports the bundled example'
   expect(pageErrors).toEqual([]);
 });
 
+test('game review shows the ECO opening and the opening/defense played by each side', async ({ page }) => {
+  await openBoard(page);
+  const pgn = `[Event "Opening identification"]
+[White "Alice"]
+[Black "Bob"]
+[Opening "French Defense: Tarrasch Variation"]
+[ECO "C03"]
+[Result "*"]
+
+1. e4 e6 2. d4 d5 3. Nd2 *
+`;
+  await page.locator('#game-input').fill(pgn);
+  await page.locator('#submit').click();
+
+  const summary = page.locator('#phase-insights .opening-summary');
+  await expect(summary).toContainText('French Defense: Tarrasch Variation');
+  await expect(summary).toContainText('ECO C03');
+  const white = summary.locator('.opening-player-white');
+  const black = summary.locator('.opening-player-black');
+  await expect(white).toContainText('Alice');
+  await expect(white).toContainText('Contra a French Defense');
+  await expect(white).toContainText('1.e4');
+  await expect(black).toContainText('Bob');
+  await expect(black).toContainText('Defesa das negras');
+  await expect(black).toContainText('1…e6');
+});
+
 test('IndexedDB persists studies, preserves newer revisions and fingerprints content', async ({ page }) => {
   await page.goto('/analysis');
   const result = await page.evaluate(async () => {
