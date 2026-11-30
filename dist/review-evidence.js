@@ -253,40 +253,42 @@ export function goodPieceSacrifice(Chess, node) {
   const budget = { remaining: SACRIFICE_SEARCH_BUDGET, exhausted: false };
   const moveCredit = materialDeltaForMove(move, side);
 
-  for (const square of after.findPiece({ color: side })) {
-    const piece = after.get(square);
-    if (!piece || !SACRIFICE_PIECES.has(piece.type)) continue;
+  for (const type of SACRIFICE_PIECES) {
+    for (const square of after.findPiece({ type, color: side })) {
+      const piece = after.get(square);
+      if (!piece) continue;
 
-    // A moved piece is traced back to its origin. An unmoved piece is traced
-    // to the same square, which catches offers created by removing a defender.
-    const source = square === move.to && piece.type === move.piece
-      ? move.from
-      : square;
-    const priorPiece = before.get(source);
-    const isSamePiece = priorPiece?.color === side && priorPiece.type === piece.type;
-    if (!isSamePiece) continue;
+      // A moved piece is traced back to its origin. An unmoved piece is traced
+      // to the same square, which catches offers created by removing a defender.
+      const source = square === move.to && piece.type === move.piece
+        ? move.from
+        : square;
+      const priorPiece = before.get(source);
+      const isSamePiece = priorPiece?.color === side && priorPiece.type === piece.type;
+      if (!isSamePiece) continue;
 
-    const priorLoss = bestCaptureLoss(beforeOpponent, source, side, budget);
-    const offeredLoss = bestCaptureLoss(after, square, side, budget);
-    if (budget.exhausted) return false;
-    if (offeredLoss === null || offeredLoss < SACRIFICE_MIN_NET_COST) continue;
+      const priorLoss = bestCaptureLoss(beforeOpponent, source, side, budget);
+      const offeredLoss = bestCaptureLoss(after, square, side, budget);
+      if (budget.exhausted) return false;
+      if (offeredLoss === null || offeredLoss < SACRIFICE_MIN_NET_COST) continue;
 
-    const newlyOffered = offeredLoss - (priorLoss ?? 0);
-    const netInvestment = newlyOffered - moveCredit;
-    if (netInvestment < SACRIFICE_MIN_NET_COST) continue;
+      const newlyOffered = offeredLoss - (priorLoss ?? 0);
+      const netInvestment = newlyOffered - moveCredit;
+      if (netInvestment < SACRIFICE_MIN_NET_COST) continue;
 
-    const line = inspectOfferedPieceLine(
-      Chess, afterFen, node.coach?.after?.pv || [], side, square, piece.type
-    );
-    if (line.capturedOffer) {
-      // If the main line accepts the offer, include every capture and
-      // promotion in the short continuation. This rejects exchange refunds
-      // and counter-captures on other squares.
-      const actualNetInvestment = moveCredit + line.material;
-      if (actualNetInvestment >= -0.5) continue;
+      const line = inspectOfferedPieceLine(
+        Chess, afterFen, node.coach?.after?.pv || [], side, square, piece.type
+      );
+      if (line.capturedOffer) {
+        // If the main line accepts the offer, include every capture and
+        // promotion in the short continuation. This rejects exchange refunds
+        // and counter-captures on other squares.
+        const actualNetInvestment = moveCredit + line.material;
+        if (actualNetInvestment >= -0.5) continue;
+      }
+
+      return true;
     }
-
-    return true;
   }
   return false;
 }
