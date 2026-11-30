@@ -623,7 +623,8 @@ export function missedOpportunity(Chess, before, node) {
         motif: 'attraction',
         targets: [attraction.target],
         linePly: attraction.linePly,
-        reason: attraction.lureSan + ' atraía o ' +
+        reason: attraction.lureSan + ' atraía ' +
+          (['q', 'r'].includes(attraction.target.piece) ? 'a ' : 'o ') +
           TACTICAL_PIECE_NAMES[attraction.target.piece] + ' de ' + attraction.from +
           ' para ' + attraction.target.square + '. Após ' + attraction.replySan +
           ', a peça foi capturada na casa recém-atacada.'
