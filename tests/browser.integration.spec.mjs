@@ -438,6 +438,21 @@ test.describe('touch board', () => {
   });
 });
 
+test('left and right arrows navigate game moves even when a board square has focus', async ({ page }) => {
+  await openBoard(page);
+  await page.locator('#example').click();
+  await square(page, 'e2').focus();
+
+  await square(page, 'e2').press('ArrowRight');
+  await expect(page.locator('#move-list [aria-current="step"]')).toContainText('e4');
+
+  await square(page, 'e2').press('ArrowRight');
+  await expect(page.locator('#move-list [aria-current="step"]')).toContainText('e5');
+
+  await square(page, 'e2').press('ArrowLeft');
+  await expect(page.locator('#move-list [aria-current="step"]')).toContainText('e4');
+});
+
 test('sharing a side line keeps the original review and puzzle progress in the library', async ({ page }) => {
   await serveBundledLite(page);
   await page.addInitScript(() => {
@@ -458,6 +473,7 @@ test('sharing a side line keeps the original review and puzzle progress in the l
   await expect(square(page, 'g7')).toHaveClass(/puzzle-hint-piece/);
   await expect(square(page, 'g6')).not.toHaveClass(/puzzle-hint-piece/);
   await expect(page.locator('#board .puzzle-hint-piece')).toHaveCount(1);
+  await expect(page.locator('#piece-layer .sprite.puzzle-hint-sprite[data-square="g7"]')).toBeVisible();
   await expect(page.locator('.puzzle-hint')).toContainText('Mova a peça destacada');
   await page.locator('.puzzle-hint-button').click();
   await expect(page.locator('#board .puzzle-hint-piece')).toHaveCount(0);
