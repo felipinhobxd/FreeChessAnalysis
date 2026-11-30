@@ -16,7 +16,8 @@ import { icon, unlockSound, boardSound, setBoardVolume, moveSound, mateCelebrati
 import { exportStudyPgn } from './study-export.js';
 import { initLanguage, setLanguage, getLanguage, translate } from './i18n.js';
 import { recordedRating, sourcePool } from './game-rating.js';
-import { classifyReviewMove, winPercent, expectedPointsLoss, searchComplexityEvidence } from './review-classification.js';
+import { classifyReviewMove, winPercent, searchComplexityEvidence } from './review-classification.js';
+import { expectedPointsLoss } from './expected-points-model.js';
 import { isOpeningPosition } from './opening-book.js';
 import { REVIEW_CHART_MARKERS, chartMarkerPoints, chartSelectionFor } from './review-chart.js';
 import { aggregateGameAccuracy, estimatePerformance, moveAccuracyBetween, phaseForPosition, gameTimeClass } from './review-metrics.js';
