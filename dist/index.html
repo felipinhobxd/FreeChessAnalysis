@@ -245,20 +245,54 @@
             <div class="puzzle-list" id="puzzle-list"></div>
           </div>
           <section id="community-puzzle-panel" class="community-puzzle-panel" hidden>
-            <div class="community-puzzle-controls">
+            <div class="community-puzzle-library">
+              <div class="community-puzzle-library-head">
+                <div><strong>Biblioteca de puzzles</strong><span id="community-puzzle-catalog-count" class="muted">50.000 puzzles locais do Lichess</span></div>
+                <button class="primary" id="community-puzzle-next" type="button">Puzzle aleatório</button>
+              </div>
+              <div class="community-puzzle-filters">
+                <label for="community-puzzle-rating">Dificuldade
+                  <select id="community-puzzle-rating">
+                    <option value="all">Todas as dificuldades</option>
+                    <option value="400-999">Iniciante · 400–999</option>
+                    <option value="1000-1399">Intermediário · 1000–1399</option>
+                    <option value="1400-1799">Avançado · 1400–1799</option>
+                    <option value="1800-2199">Difícil · 1800–2199</option>
+                    <option value="2200-2400">Especialista · 2200–2400</option>
+                  </select>
+                </label>
+                <label for="community-puzzle-theme">Tema
+                  <select id="community-puzzle-theme">
+                    <option value="">Todos os temas</option>
+                    <option value="fork">Garfo</option>
+                    <option value="pin">Cravada</option>
+                    <option value="skewer">Espeto</option>
+                    <option value="discoveredAttack">Ataque descoberto</option>
+                    <option value="hangingPiece">Peça desprotegida</option>
+                    <option value="sacrifice">Sacrifício</option>
+                    <option value="mateIn1">Mate em 1</option>
+                    <option value="mateIn2">Mate em 2</option>
+                    <option value="backRankMate">Mate na última fileira</option>
+                    <option value="defensiveMove">Lance defensivo</option>
+                    <option value="endgame">Final</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+            <div class="community-puzzle-secondary-controls">
               <button class="secondary" id="community-puzzle-daily" type="button">Puzzle do dia</button>
               <div class="community-puzzle-id-control">
-                <label for="community-puzzle-id">Cole o ID ou link do Lichess</label>
+                <label for="community-puzzle-id">Ou cole o ID ou link do Lichess</label>
                 <div class="community-puzzle-id-row">
                   <input id="community-puzzle-id" type="text" maxlength="160" autocomplete="off" spellcheck="false" placeholder="Ex.: lichess.org/training/m5n0s">
-                  <button class="primary" id="community-puzzle-load" type="button">Carregar</button>
+                  <button class="secondary" id="community-puzzle-load" type="button">Carregar</button>
                 </div>
               </div>
             </div>
             <p id="community-puzzle-status" class="muted" role="status" hidden></p>
             <p id="community-puzzle-error" class="error" role="status" hidden></p>
             <div id="community-puzzle-card"></div>
-            <p class="footnote community-puzzle-attribution">Puzzles da base pública do Lichess, em domínio público. <a href="https://database.lichess.org/#puzzles" target="_blank" rel="noreferrer">Sobre a base</a></p>
+            <p class="footnote community-puzzle-attribution">Biblioteca local baseada na base pública do Lichess, em domínio público. <a href="https://database.lichess.org/#puzzles" target="_blank" rel="noreferrer">Sobre a base</a></p>
           </section>
         </section>
         </div>
