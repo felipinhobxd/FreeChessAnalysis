@@ -300,6 +300,82 @@ function removedDefenderInLine(Chess, moves, side) {
   return null;
 }
 
+// A deflection motif is reported only when a legal PV proves that our
+// move creates a new attack on the target's sole defender, the opponent moves
+// that defender away, and our next move captures the now-undefended queen/rook.
+function deflectedDefenderInLine(Chess, moves, side) {
+  const enemy = side === 'w' ? 'b' : 'w';
+
+  for (let index = 0; index + 2 < moves.length; index += 1) {
+    const lure = moves[index];
+    const reply = moves[index + 1];
+    const followUp = moves[index + 2];
+    if (lure?.color !== side || !lure.before || !lure.after ||
+        reply?.color !== enemy || !reply.from || !reply.to || reply.from === reply.to ||
+        followUp?.color !== side || !followUp.before || !followUp.captured) continue;
+
+    let before;
+    let afterLure;
+    let afterReply;
+    try {
+      before = new Chess(lure.before);
+      afterLure = new Chess(lure.after);
+      afterReply = new Chess(followUp.before);
+    } catch {
+      continue;
+    }
+
+    const targetSquare = followUp.to;
+    const target = before.get(targetSquare);
+    const defender = before.get(reply.from);
+    if (!target || target.color !== enemy || !['q', 'r'].includes(target.type) ||
+        !defender || defender.color !== enemy || defender.type !== reply.piece ||
+        reply.captured === target.type) continue;
+
+    const originalDefenders = before.attackers(targetSquare, enemy);
+    if (originalDefenders.length !== 1 || originalDefenders[0] !== reply.from) continue;
+    if (!before.attackers(targetSquare, side).length) continue;
+
+    const targetAfterLure = afterLure.get(targetSquare);
+    if (targetAfterLure?.color !== enemy || targetAfterLure.type !== target.type) continue;
+
+    const previousThreats = new Set(before.attackers(reply.from, side));
+    const newThreat = afterLure.attackers(reply.from, side)
+      .some(square => !previousThreats.has(square));
+    if (!newThreat) continue;
+
+    const targetAfterReply = afterReply.get(targetSquare);
+    if (targetAfterReply?.color !== enemy || targetAfterReply.type !== target.type) continue;
+    if (afterReply.turn() !== side ||
+        afterReply.attackers(targetSquare, enemy).length !== 0 ||
+        afterReply.attackers(targetSquare, side).length === 0) continue;
+    if (followUp.captured !== target.type) continue;
+
+    // inspectLine already replays the PV legally, but keep the final capture
+    // check local so malformed or partial line records fail closed.
+    let capture;
+    try {
+      capture = afterReply.move({
+        from: followUp.from,
+        to: followUp.to,
+        ...(followUp.promotion ? { promotion: followUp.promotion } : {}),
+      });
+    } catch {
+      capture = null;
+    }
+    if (!capture || capture.captured !== target.type) continue;
+
+    return {
+      defender: { square: reply.from, piece: defender.type },
+      target: { square: targetSquare, piece: target.type },
+      lureSan: lure.san,
+      replyTo: reply.to,
+      linePly: index + 1,
+    };
+  }
+  return null;
+}
+
 function forkReason(targets) {
   const names = { k: 'rei', q: 'dama', r: 'torre', b: 'bispo', n: 'cavalo' };
   const description = targets
@@ -357,6 +433,22 @@ export function missedOpportunity(Chess, before, node) {
         reason: 'A sequência removia o único defensor da ' +
           TACTICAL_PIECE_NAMES[removal.target.piece] + ' em ' + removal.target.square +
           ' e depois capturava a peça.'
+      };
+    }
+
+    const deflection = deflectedDefenderInLine(Chess, candidate.moves, side);
+    if (deflection) {
+      return {
+        ...base,
+        kind: 'attack',
+        motif: 'deflection',
+        targets: [deflection.defender, deflection.target],
+        linePly: deflection.linePly,
+        reason: deflection.lureSan + ' criava uma ameaça contra o único defensor (' +
+          TACTICAL_PIECE_NAMES[deflection.defender.piece] + ' em ' + deflection.defender.square +
+          ') da ' + TACTICAL_PIECE_NAMES[deflection.target.piece] + ' em ' +
+          deflection.target.square + '. Após o defensor se afastar para ' + deflection.replyTo +
+          ', a sequência capturava a peça.'
       };
     }
 
