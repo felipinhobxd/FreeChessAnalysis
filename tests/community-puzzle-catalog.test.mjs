@@ -27,7 +27,7 @@ test('catalog importer plays the opponent first move before storing the solver p
   const board = new Chess(row[2]);
   assert.equal(board.turn(), 'b');
   assert.equal(board.get('e4')?.type, 'p');
-  assert.equal(board.get('e2'), null);
+  assert.equal(board.get('e2'), undefined);
 });
 
 test('catalog importer rejects malformed or illegal source solutions', () => {
