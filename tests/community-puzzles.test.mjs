@@ -30,6 +30,16 @@ function freshPuzzle() {
   return createCommunityPuzzleState(normalizeCommunityPuzzle(daily, Chess), Chess);
 }
 
+function freshWrongMovePuzzle() {
+  return createCommunityPuzzleState(normalizeCommunityPuzzle({
+    puzzle: {
+      id: 'wrong1', rating: 1500, plays: 0, solution: ['e2e4', 'e7e5', 'd2d4'],
+      themes: ['opening'], fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      lastMove: '',
+    },
+  }, Chess), Chess);
+}
+
 test('normalizes a public Lichess puzzle and excludes the source game/player data', () => {
   const puzzle = normalizeCommunityPuzzle(daily, Chess);
   assert.equal(puzzle.id, 'm5n0s');
@@ -75,7 +85,7 @@ test('accepts the complete multi-move solution and plays opponent replies automa
 });
 
 test('wrong legal moves cost one life without changing the puzzle position', () => {
-  const puzzle = freshPuzzle();
+  const puzzle = freshWrongMovePuzzle();
   const initialFen = puzzle.position.fen;
   const first = applyCommunityPuzzleMove(puzzle, 'a2a3', Chess);
   assert.equal(first.kind, 'wrong');
@@ -90,7 +100,7 @@ test('wrong legal moves cost one life without changing the puzzle position', () 
 
 test('provides a SAN solution line for review after a puzzle ends', () => {
   const puzzle = freshPuzzle();
-  assert.equal(communityPuzzleSolutionSan(puzzle, Chess), 'Kxh2 Ng4 Qxg4 Bxg4 Bxd8');
+  assert.equal(communityPuzzleSolutionSan(puzzle, Chess), 'Kxh2 Ng4+ Qxg4 Bxg4 Bxd8');
 });
 
 test('ignores an illegal move without consuming a life', () => {
