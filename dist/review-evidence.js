@@ -376,6 +376,97 @@ function deflectedDefenderInLine(Chess, moves, side) {
   return null;
 }
 
+
+// A trapped-piece motif requires board proof, not only a PV capture:
+// after our move the attacked enemy piece has legal moves, but every legal
+// escape can be captured immediately by a legal reply. The PV must then leave
+// the piece in place and legally capture it on our next move.
+function trappedPieceCapturedInLine(Chess, moves, side) {
+  const enemy = side === 'w' ? 'b' : 'w';
+  const eligible = new Set(['n', 'b', 'r', 'q']);
+
+  for (let index = 0; index + 2 < moves.length; index += 1) {
+    const setup = moves[index];
+    const reply = moves[index + 1];
+    const capture = moves[index + 2];
+    if (setup?.color !== side || !setup.after ||
+        reply?.color !== enemy || !reply.after ||
+        capture?.color !== side || !capture.before ||
+        !capture.captured || !capture.to) continue;
+
+    let trappedPosition;
+    let afterReply;
+    try {
+      trappedPosition = new Chess(setup.after);
+      afterReply = new Chess(capture.before);
+    } catch {
+      continue;
+    }
+    if (afterReply.turn() !== side) continue;
+
+    for (const [square, piece] of boardSquares(setup.after)) {
+      if (piece.color !== enemy || !eligible.has(piece.type)) continue;
+      if (!trappedPosition.attackers(square, side).length) continue;
+
+      const escapes = trappedPosition.moves({ square, verbose: true });
+      // A piece with no legal moves may be pinned or immobilized; do not
+      // confuse that with a demonstrated trapped-piece combination.
+      if (!escapes.length) continue;
+
+      let hasSafeEscape = false;
+      for (const escape of escapes) {
+        let afterEscape;
+        let moved;
+        try {
+          afterEscape = new Chess(trappedPosition.fen());
+          moved = afterEscape.move({
+            from: escape.from,
+            to: escape.to,
+            ...(escape.promotion ? { promotion: escape.promotion } : {}),
+          });
+        } catch {
+          moved = null;
+        }
+        if (!moved) continue;
+
+        // Use legal captures, not pseudo-attacks. This avoids treating a
+        // pinned attacker as proof that the destination is unsafe.
+        const canBeCaptured = afterEscape.moves({ verbose: true }).some(candidate =>
+          candidate.to === moved.to && candidate.captured === piece.type
+        );
+        if (!canBeCaptured) {
+          hasSafeEscape = true;
+          break;
+        }
+      }
+      if (hasSafeEscape) continue;
+
+      const stillThere = afterReply.get(square);
+      if (!stillThere || stillThere.color !== enemy || stillThere.type !== piece.type) continue;
+      if (capture.to !== square || capture.captured !== piece.type) continue;
+
+      let verifiedCapture;
+      try {
+        verifiedCapture = afterReply.move({
+          from: capture.from,
+          to: capture.to,
+          ...(capture.promotion ? { promotion: capture.promotion } : {}),
+        });
+      } catch {
+        verifiedCapture = null;
+      }
+      if (!verifiedCapture || verifiedCapture.captured !== piece.type) continue;
+
+      return {
+        target: { square, piece: piece.type },
+        setupSan: setup.san,
+        linePly: index + 1,
+      };
+    }
+  }
+  return null;
+}
+
 function forkReason(targets) {
   const names = { k: 'rei', q: 'dama', r: 'torre', b: 'bispo', n: 'cavalo' };
   const description = targets
@@ -449,6 +540,20 @@ export function missedOpportunity(Chess, before, node) {
           ') da ' + TACTICAL_PIECE_NAMES[deflection.target.piece] + ' em ' +
           deflection.target.square + '. Após o defensor se afastar para ' + deflection.replyTo +
           ', a sequência capturava a peça.'
+      };
+    }
+
+    const trapped = trappedPieceCapturedInLine(Chess, candidate.moves, side);
+    if (trapped) {
+      return {
+        ...base,
+        kind: 'attack',
+        motif: 'trapped-piece',
+        targets: [trapped.target],
+        linePly: trapped.linePly,
+        reason: trapped.setupSan + ' prendia o ' +
+          TACTICAL_PIECE_NAMES[trapped.target.piece] + ' em ' + trapped.target.square +
+          ': todas as saídas legais permitiam captura, e a sequência venceu a peça.'
       };
     }
 
