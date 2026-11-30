@@ -110,7 +110,10 @@ function materialDeltaForMove(move, perspective) {
 
 function hypotheticalOpponentTurn(Chess, fen, side) {
   const fields = String(fen || '').trim().split(/\\s+/);
-  if (fields.length < 6 || !['w', 'b'].includes(fields[1])) return null;
+  if (fields.length < 6 || !['w', 'b'].includes(fields[1])) {
+    return { error: 'invalid-fen-or-side', fieldsLength: fields.length,
+      sideToMove: fields[1] || null, side: side || null, fen: String(fen || '') };
+  }
   const board = new Chess(fen);
   // A move cannot be offered voluntarily while the mover is in check: a
   // hypothetical pass would not represent a legal chess position.
