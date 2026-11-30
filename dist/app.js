@@ -2039,7 +2039,9 @@ function queueLive() {
 }
 
 async function runLive(position, showInReport = false) {
-  const limits = analysisLimits(setting('engine-mode'), 'live', setting('line-depth'), setting('multi-pv'));
+  const limits = position.userEdited
+    ? analysisLimits(setting('engine-mode'), 'live', 14, 3)
+    : analysisLimits(setting('engine-mode'), 'live', setting('line-depth'), setting('multi-pv'));
   const { depth, lines: count } = limits;
   const task = { controller: new AbortController() };
   const statusId = showInReport ? 'variant-status' : 'engine-status';
@@ -2051,10 +2053,10 @@ async function runLive(position, showInReport = false) {
     const engineLabel = 'Stockfish 19 ' + profile.name + ' · profundidade ';
     const key = cache + '/' + depth + '/' + count;
     if (position.userEdited) {
-      await reviewExploration(position, engine, cache, depth, task);
+      await reviewExploration(position, engine, cache, depth, count, task, status, engineLabel);
       if (live !== task || cursor !== position) return;
       render();
-      status(engineLabel + position.depth);
+      status(engineLabel + position.depth + '/' + depth);
       return;
     }
     if (position.liveKey === key) {
@@ -2066,7 +2068,8 @@ async function runLive(position, showInReport = false) {
     readyEngine();
     function update(lines) {
       if (live !== task || !lines.length) return;
-      position.lines = lines.map(line => normalizeLine(line, position));
+      position.lines = rememberLiveProgress(position, lines, cache, count);
+      if (!position.lines.length) return;
       position.evaluation = position.lines[0];
       position.depth = position.lines[0].depth;
       status(engineLabel + position.depth + ' / ' + depth);
@@ -2083,7 +2086,9 @@ async function runLive(position, showInReport = false) {
       return;
     }
     const search = compactSearchPosition([root, ...pathTo(position)]);
-    const result = await engine.search(search.fen, search.moves, depth, count, { update, signal: task.controller.signal });
+    const result = await engine.search(search.fen, search.moves, depth, count, {
+      update, signal: task.controller.signal, minPublishDepth: 1,
+    });
     if (live !== task) return;
     update(result.lines);
     position.liveKey = key;
