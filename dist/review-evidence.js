@@ -109,7 +109,7 @@ function materialDeltaForMove(move, perspective) {
 }
 
 function hypotheticalOpponentTurn(Chess, fen, side) {
-  const fields = String(fen || '').trim().split(/\\s+/);
+  const fields = String(fen || '').trim().split(/\s+/);
   if (fields.length < 6 || !['w', 'b'].includes(fields[1])) {
     return { error: 'invalid-fen-or-side', fieldsLength: fields.length,
       sideToMove: fields[1] || null, side: side || null, fen: String(fen || '') };
