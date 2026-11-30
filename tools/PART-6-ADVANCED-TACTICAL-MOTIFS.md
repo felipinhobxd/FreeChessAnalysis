@@ -45,7 +45,17 @@ O detector também reconhece um desvio de defensor quando a PV legal comprova es
 
 O resultado usa o motivo `deflection`, aponta as casas do defensor e do alvo e registra o meio-lance que iniciou o desvio. O detector se abstém se a ameaça ao defensor já existia, houver outro defensor, a resposta mover outra peça ou a captura final não for legal.
 
-### 5. Peças presas
+### 5. Atração para uma casa atacada
+
+O motivo `attraction` exige uma sequência em que:
+
+1. Nosso lance inicial dá xeque ou cria uma ameaça nova contra a peça adversária.
+2. A resposta adversária desloca uma dama, torre, bispo ou cavalo para uma casa que passou a ser atacada por nós após o lance inicial.
+3. O lance seguinte captura legalmente essa mesma peça na nova casa.
+
+O detector compara os atacantes da casa de destino antes e depois do lance de atração, confirma que a mesma peça fez a resposta e replaya a captura final no tabuleiro. Uma peça que simplesmente se move para uma casa que já estava atacada antes não recebe esse motivo.
+
+### 6. Peças presas
 
 O motivo `trapped-piece` só é emitido quando a posição após um lance da nossa linha prova que:
 
@@ -69,7 +79,7 @@ O resultado informa a casa da peça e o meio-lance em que o cerco foi criado. O 
 
 - Remoção do único defensor seguido pela captura da dama.
 - Desvio do único defensor por uma ameaça recém-criada, seguido da captura da dama.
-- Cavalo atacado sem casas seguras de fuga, seguido da captura legal; caso negativo com uma saída segura disponível.
+- Cavalo atacado sem casas seguras de fuga, seguido da captura legal; caso negativo com uma saída segura disponível.\n- Dama atraída para uma casa recém-atacada após um xeque descoberto; caso negativo quando a casa de destino já estava atacada antes.
 - Casos negativos de desvio com segundo defensor e sem ataque novo ao defensor.
 - Garfo que só aparece no terceiro meio-lance da combinação.
 - Cravada preexistente que não pode ser rotulada como recém-criada.
@@ -89,7 +99,7 @@ Os indicadores do benchmark valem somente para os fixtures sintéticos deste rep
 
 ## Limites que permanecem
 
-Esta implementação não declara resolvidos todos os padrões listados na auditoria anterior. Atração/isco fora das sequências já cobertas e combinações que exigem explorar respostas alternativas fora da PV ainda precisam de provas próprias, fixtures positivas e negativas e controle de orçamento antes de serem ativadas. Não são inferidas apenas porque uma sequência parece tática.
+Esta implementação não declara resolvidos todos os padrões listados na auditoria anterior. Atração/isco fora da sequência restrita que termina em captura legal e combinações que exigem explorar respostas alternativas fora da PV ainda precisam de provas próprias, fixtures positivas e negativas e controle de orçamento antes de serem ativadas. Não são inferidas apenas porque uma sequência parece tática.
 
 ## Integração
 
