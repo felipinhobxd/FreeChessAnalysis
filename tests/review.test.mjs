@@ -250,10 +250,10 @@ test('endgame insights identify passed pawns and king activity without generic l
 });
 
 
-test('review classification preserves precedence and compares only same-depth MultiPV', async () => {
-  const { classifyReviewMove, multiPvMargin, winPercent } =
+test('review classification preserves precedence, requires sound Brilliant evidence and compares same-depth MultiPV', async () => {
+  const { classifyReviewMove, multiPvMargin, winPercent, brilliantDecisionEvidence } =
     await import('../dist/review-classification.js');
-  const cp = (white, depth = 16) => ({ type: 'cp', white, value: white, depth });
+  const cp = (white, depth = 16, pv = []) => ({ type: 'cp', white, value: white, depth, pv });
   const mate = (white, value, depth = 16) => ({ type: 'mate', white, value, depth });
   const equalLines = [cp(120), cp(-120)];
   const whiteMargin = multiPvMargin(equalLines, 'w');
@@ -269,23 +269,61 @@ test('review classification preserves precedence and compares only same-depth Mu
   assert.equal(classifyReviewMove(base), 'best');
   assert.equal(classifyReviewMove({ ...base, chanceLost: true, opening: true }), 'chance-lost');
   assert.equal(classifyReviewMove({ ...base, opening: true }), 'theory');
-  assert.equal(classifyReviewMove({
-    ...base, actual: 'd2d4', accepted: true, sacrifice: true, alternatives: equalLines,
-  }), 'brilliant');
+
+  const sacrificeLines = [
+    cp(200, 16, ['d2d4']),
+    cp(-300, 16, ['e2e4']),
+    cp(-350, 16, ['g1f3']),
+  ];
+  const brilliantCandidate = {
+    ...base,
+    actual: 'd2d4',
+    bestMove: 'd2d4',
+    accepted: true,
+    sacrifice: true,
+    alternatives: sacrificeLines,
+    legalMoveCount: 30,
+  };
+  assert.equal(classifyReviewMove(brilliantCandidate), 'brilliant');
   assert.equal(classifyReviewMove({
     ...base, actual: 'd2d4', accepted: true, alternatives: equalLines,
   }), 'great');
+
+  const alreadyWinningLines = [
+    cp(700, 16, ['d2d4']),
+    cp(1200, 16, ['e2e4']),
+    cp(650, 16, ['g1f3']),
+  ];
+  const alreadyWinning = brilliantDecisionEvidence({
+    ...brilliantCandidate,
+    before: cp(700),
+    after: cp(700),
+    alternatives: alreadyWinningLines,
+  });
+  assert.equal(alreadyWinning.eligible, false);
+  assert.equal(alreadyWinning.reason, 'position-was-already-overwhelmingly-winning-without-the-sacrifice');
+
+  const noDifficulty = brilliantDecisionEvidence({
+    ...brilliantCandidate,
+    alternatives: [cp(100, 16, ['d2d4']), cp(95, 16, ['e2e4'])],
+  });
+  assert.equal(noDifficulty.eligible, false);
+  assert.equal(noDifficulty.reason, 'move-not-distinct-enough-from-alternatives');
+
+  const missingAlternatives = brilliantDecisionEvidence({
+    ...brilliantCandidate,
+    alternatives: [cp(200, 16, ['d2d4'])],
+  });
+  assert.equal(missingAlternatives.eligible, false);
+  assert.equal(missingAlternatives.reason, 'missing-or-incoherent-root-alternatives');
+
   assert.notEqual(classifyReviewMove({
-    ...base, actual: 'd2d4', accepted: true, sacrifice: true,
-    before: cp(700), after: cp(700), alternatives: equalLines,
-  }), 'brilliant');
-  assert.notEqual(classifyReviewMove({
-    ...base, actual: 'd2d4', accepted: true, sacrifice: true,
-    before: cp(0), after: cp(-500), alternatives: equalLines,
+    ...brilliantCandidate,
+    before: cp(0), after: cp(-500),
   }), 'brilliant');
   assert.equal(classifyReviewMove({
     ...base, actual: 'd2d4', accepted: false,
-    alternatives: [cp(120, 16), cp(-120, 14)],
+    alternatives: [cp(120, 16, ['d2d4']), cp(-120, 14, ['e2e4'])],
   }), 'excellent');
 
   const blackLoss = classifyReviewMove({
@@ -343,24 +381,70 @@ test('performance feature extraction skips the first two plies and keeps each si
 });
 
 
-test('brilliant evidence requires the offered piece to be captured in the opponent PV', () => {
+test('Brilliant evidence detects declined offers, rejects equal trades and ignores pre-existing hanging pieces', () => {
   const fen = '7k/8/4p3/8/8/2N5/8/K7 w - - 0 1';
   const board = new Chess(fen);
   const move = board.move('Nd5');
   const node = {
-    move,
-    fen: move.after,
+    move, parent: { fen }, fen: move.after,
     coach: { after: { pv: ['e6d5'] } },
   };
   assert.equal(goodPieceSacrifice(Chess, node), true);
 
+  // The opponent may decline a sound offer; legal exchange evidence still
+  // recognizes the voluntary investment.
   const declined = { ...node, coach: { after: { pv: ['h8g7'] } } };
-  assert.equal(goodPieceSacrifice(Chess, declined), false);
+  assert.equal(goodPieceSacrifice(Chess, declined), true);
+
+  // Bishop takes the offered knight, but the rook takes the bishop back:
+  // this is an equal exchange, not a material sacrifice.
+  const equalFen = '7k/8/4b3/8/8/2N5/8/K2R4 w - - 0 1';
+  const equalBoard = new Chess(equalFen);
+  const equalMove = equalBoard.move('Nd5');
+  const equalNode = {
+    move: equalMove, parent: { fen: equalFen }, fen: equalMove.after,
+    coach: { after: { pv: ['e6d5', 'd1d5'] } },
+  };
+  assert.equal(goodPieceSacrifice(Chess, equalNode), false);
+
+  // The piece was already hanging before the unrelated pawn move.
+  const hangingFen = '7k/8/4b3/3N4/8/8/P7/K7 w - - 0 1';
+  const hangingBoard = new Chess(hangingFen);
+  const harmlessMove = hangingBoard.move('a3');
+  const hangingNode = {
+    move: harmlessMove, parent: { fen: hangingFen }, fen: harmlessMove.after,
+    coach: { after: { pv: ['h8g7'] } },
+  };
+  assert.equal(goodPieceSacrifice(Chess, hangingNode), false);
+
+  // Moving the rook away removes the defender and creates a new legal offer
+  // of the knight, even though the rook itself was not sacrificed.
+  const uncoveredFen = '7k/8/4b3/3N4/8/8/8/K2R4 w - - 0 1';
+  const uncoveredBoard = new Chess(uncoveredFen);
+  const uncoveredMove = uncoveredBoard.move('Rc1');
+  const uncoveredNode = {
+    move: uncoveredMove, parent: { fen: uncoveredFen }, fen: uncoveredMove.after,
+    coach: { after: { pv: ['h8g7'] } },
+  };
+  assert.equal(goodPieceSacrifice(Chess, uncoveredNode), true);
+
+  // The same offer logic is perspective-symmetric for Black.
+  const blackFen = '7k/8/5n2/8/8/3P4/8/K7 b - - 0 1';
+  const blackBoard = new Chess(blackFen);
+  const blackMove = blackBoard.move('Ne4');
+  const blackNode = {
+    move: blackMove, parent: { fen: blackFen }, fen: blackMove.after,
+    coach: { after: { pv: ['d3e4'] } },
+  };
+  assert.equal(goodPieceSacrifice(Chess, blackNode), true);
 
   const pawnFen = '7k/8/8/4P3/8/8/8/K7 w - - 0 1';
   const pawnBoard = new Chess(pawnFen);
   const pawnMove = pawnBoard.move('e6');
-  const pawnNode = { move: pawnMove, fen: pawnMove.after, coach: { after: { pv: [] } } };
+  const pawnNode = {
+    move: pawnMove, parent: { fen: pawnFen }, fen: pawnMove.after,
+    coach: { after: { pv: [] } },
+  };
   assert.equal(goodPieceSacrifice(Chess, pawnNode), false);
 });
 
