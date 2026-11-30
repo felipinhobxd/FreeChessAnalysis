@@ -38,9 +38,11 @@ export function getAccuracyModel(timeClass = null) {
 }
 
 export function installAccuracyModel(model) {
+  const cpFloor = model?.centipawnFloorPerPawn ?? 0;
   if (!model || model.version !== 1 || !Number.isFinite(model.decay) ||
       model.decay < 0.005 || model.decay > 0.3 ||
       !Number.isFinite(model.winK) || model.winK < 0.0005 || model.winK > 0.01 ||
+      !Number.isFinite(cpFloor) || cpFloor < 0 || cpFloor > 6 ||
       !['mean','harmonic','blend80'].includes(model.aggregation)) {
     throw new TypeError('Invalid Move by Move calibration model.');
   }
