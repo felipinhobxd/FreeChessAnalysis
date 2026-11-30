@@ -205,6 +205,49 @@ test('missed-opportunity detector scans later plies for a tactical fork in a lon
   ]);
 });
 
+test('missed-opportunity detector recognizes a deflection that lures the sole defender away from an attacked queen', () => {
+  const fen = '3q3k/5npp/8/8/2N5/1B6/7P/K2R4 w - - 0 1';
+  const opportunity = position(
+    fen,
+    'h3',
+    cp(550, ['c4a5', 'f7h6', 'd1d8'], 14),
+    cp(-400, [], 14),
+  );
+  const result = missedOpportunity(Chess, opportunity.parent, opportunity);
+  assert.equal(result?.kind, 'attack');
+  assert.equal(result?.motif, 'deflection');
+  assert.deepEqual(result?.targets, [
+    { square: 'f7', piece: 'n' },
+    { square: 'd8', piece: 'q' },
+  ]);
+  assert.equal(result?.linePly, 1);
+  assert.match(result?.reason || '', /ameaça contra o único defensor.*dama em d8/);
+});
+
+test('deflection is not reported when the target has a second defender', () => {
+  const fen = '3q3k/5npp/8/6b1/2N5/1B6/7P/K2R4 w - - 0 1';
+  const opportunity = position(
+    fen,
+    'h3',
+    cp(550, ['c4a5', 'f7h6', 'd1d8'], 14),
+    cp(-400, [], 14),
+  );
+  const result = missedOpportunity(Chess, opportunity.parent, opportunity);
+  assert.notEqual(result?.motif, 'deflection');
+});
+
+test('deflection is not reported when the move creates no new attack on the defender', () => {
+  const fen = '3q3k/5npp/8/8/2N5/1B6/7P/K2R4 w - - 0 1';
+  const opportunity = position(
+    fen,
+    'h3',
+    cp(550, ['a1b2', 'f7h6', 'd1d8'], 14),
+    cp(-400, [], 14),
+  );
+  const result = missedOpportunity(Chess, opportunity.parent, opportunity);
+  assert.notEqual(result?.motif, 'deflection');
+});
+
 test('defender removal is not claimed when the target has a second defender', () => {
   const fen = '3q3k/p1b2n2/8/1N6/8/8/7P/3R2K1 w - - 0 1';
   const opportunity = position(
