@@ -38,3 +38,9 @@ The browser is an untrusted client, and this feature does not claim to authentic
 ## Current scope limits
 
 The first version exposes the daily puzzle and direct puzzle-ID lookup. It does not yet include a local indexed library, filters by rating/theme, random offline selection, progress synchronization across devices, streaks, or leaderboards. Those would require a separate design and must not reuse consent for submitting reviewed games.
+
+## Follow-up regression fixes
+
+- Left/right arrow keys now bubble from focused board squares to the move-history navigation shortcut. Up/down remain available for moving square focus vertically.
+- Puzzle hint highlighting is rendered on the animated piece sprite itself, not on the opaque board square above it. Fallback glyphs keep a square-based outline.
+- Chromium E2E tests cover keyboard history navigation while a board square is focused and assert that a hinted piece sprite remains visible.
