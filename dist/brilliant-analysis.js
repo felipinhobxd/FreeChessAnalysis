@@ -90,7 +90,7 @@ function couldBeSaved(Chess, beforeFen, square, color, playedUci, budget) {
     const after = new Chess(alternative.after);
     const target = alternative.from === square ? alternative.to : square;
     const remaining = after.get(target);
-    if (!remaining || remaining.color !== color) continue;
+    if (!remaining || remaining.color !== color || remaining.type !== before.get(square)?.type) continue;
 
     const gain = exchangeGain(Chess, alternative.after, target, budget);
     if (gain === null) return null;
