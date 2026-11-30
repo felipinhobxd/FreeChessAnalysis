@@ -1,3 +1,4 @@
+import { analyzePieceSacrifice } from './brilliant-analysis.js';
 const values = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 const decode = uci => ({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
 const command = move => move.from + move.to + (move.promotion || '');
@@ -92,35 +93,9 @@ function discoveredQueenAttack(Chess, fen, move, side) {
   return null;
 }
 
-// Return true only when the actual move offers a minor/major piece and the
-// opponent's best post-move principal variation concretely captures that piece.
+// Backward-compatible boolean wrapper around the bounded board-evidence detector.
 export function goodPieceSacrifice(Chess, node) {
-  const move = node?.move;
-  const pv = node?.coach?.after?.pv;
-  if (!move || !Array.isArray(pv) || !pv.length ||
-      !['n', 'b', 'r', 'q'].includes(move.piece)) return false;
-
-  const side = move.color;
-  const board = new Chess(node.fen || move.after);
-  let trackedSquare = move.to;
-  const offered = board.get(trackedSquare);
-  if (!offered || offered.color !== side || offered.type !== move.piece) return false;
-
-  for (const uci of pv.slice(0, 8)) {
-    let reply;
-    try { reply = board.move(decode(uci)); } catch { break; }
-
-    if (reply.color !== side && reply.to === trackedSquare &&
-        reply.captured === move.piece) return true;
-
-    // Follow the offered piece if the side that moved it repositions it
-    // before the opponent takes it.
-    if (reply.color === side && reply.from === trackedSquare) {
-      trackedSquare = reply.to;
-    }
-    if (reply.san.endsWith('#')) break;
-  }
-  return false;
+  return analyzePieceSacrifice(Chess, node).qualifies === true;
 }
 
 export function missedOpportunity(Chess, before, node) {
