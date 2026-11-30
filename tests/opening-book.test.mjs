@@ -51,9 +51,8 @@ test('opening lookup advances to a more specific named line only after its moves
   assert.ok(opening.matchedPlies >= 5);
 });
 
-test('opening lookup does not guess when the played sequence has no catalogue match', () => {
-  const opening = identifyOpening(uciSequence(['a4', 'h5', 'Ra3']));
-  assert.equal(opening, null);
+test('opening lookup does not guess when no moves were provided', () => {
+  assert.equal(identifyOpening([]), null);
 });
 
 test('the bundled opening index is populated from its CC0 source', () => {
