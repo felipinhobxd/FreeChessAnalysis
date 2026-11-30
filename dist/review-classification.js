@@ -146,7 +146,6 @@ export function classifyReviewMove({
   chanceLost = false,
   opening = false,
   alternatives = [],
-  sacrifice = false,
   sacrificeEvidence = null,
   timeClass = null,
   ratingDifference = null,
@@ -162,7 +161,7 @@ export function classifyReviewMove({
 
   const brilliant = brilliantDecisionEvidence({
     side, before, after, actual, accepted, loss, alternatives,
-    sacrificeEvidence: sacrificeEvidence || (sacrifice ? { qualifies: true } : null),
+    sacrificeEvidence,
     timeClass, ratingDifference
   });
   if (brilliant.qualifies) return 'brilliant';
