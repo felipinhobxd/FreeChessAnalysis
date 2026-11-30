@@ -28,6 +28,8 @@ test('catalog importer plays the opponent first move before storing the solver p
   assert.equal(board.turn(), 'b');
   assert.equal(board.get('e4')?.type, 'p');
   assert.equal(board.get('e2'), undefined);
+  assert.equal(board.get('g1')?.type, 'n');
+  assert.equal(board.get('f3'), undefined);
 });
 
 test('catalog importer rejects malformed or illegal source solutions', () => {
