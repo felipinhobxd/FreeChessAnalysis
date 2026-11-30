@@ -119,7 +119,10 @@ function hypotheticalOpponentTurn(Chess, fen, side) {
   // En-passant rights belong only to the actual side-to-move.
   fields[3] = '-';
   try {
-    return new Chess(fields.join(' '));
+    // This is a local hypothetical turn used only to compare whether an
+    // offer existed before the played move. It is not a legal game transition,
+    // so skip FEN history validation while retaining normal legal move checks.
+    return new Chess(fields.join(' '), { skipValidation: true });
   } catch {
     return null;
   }
