@@ -249,6 +249,35 @@ test('deflection is not reported when the move creates no new attack on the defe
 });
 
 
+
+test('missed-opportunity detector recognizes attraction of a queen to a newly attacked square', () => {
+  const fen = '7k/4q3/8/8/8/8/1P6/B6K w - - 0 1';
+  const opportunity = position(
+    fen,
+    'Kh2',
+    cp(550, ['b2b3', 'e7e5', 'a1e5'], 14),
+    cp(-400, [], 14),
+  );
+  const result = missedOpportunity(Chess, opportunity.parent, opportunity);
+  assert.equal(result?.kind, 'attack');
+  assert.equal(result?.motif, 'attraction');
+  assert.deepEqual(result?.targets, [{ square: 'e5', piece: 'q' }]);
+  assert.equal(result?.linePly, 1);
+  assert.match(result?.reason || '', /atraía a dama de e7 para e5.*casa recém-atacada/);
+});
+
+test('an opponent piece moving to a square attacked before the lure is not attraction', () => {
+  const fen = 'k7/1p2q3/8/8/8/2B5/1P6/B6K w - - 0 1';
+  const opportunity = position(
+    fen,
+    'Kh2',
+    cp(550, ['b2b3', 'e7e5', 'c3e5'], 14),
+    cp(-400, [], 14),
+  );
+  const result = missedOpportunity(Chess, opportunity.parent, opportunity);
+  assert.notEqual(result?.motif, 'attraction');
+});
+
 test('missed-opportunity detector recognizes a trapped knight with no safe legal escape', () => {
   const fen = 'k7/1p2B2n/8/5P2/4B3/4Q3/8/K7 w - - 0 1';
   const opportunity = position(
