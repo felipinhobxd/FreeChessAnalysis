@@ -185,6 +185,40 @@ test('missed-opportunity detector recognizes a discovered attack against a queen
   assert.match(result?.reason || '', /ataque descoberto.*dama em a8/);
 });
 
+test('missed-opportunity detector recognizes a newly created absolute pin', () => {
+  const fen = 'k7/n7/8/8/N7/8/8/R3K3 w - - 0 1';
+  const pin = position(
+    fen,
+    'Kd2',
+    cp(550, ['a4c5', 'a8b8', 'a1a7'], 14),
+    cp(-400, [], 14),
+  );
+  const result = missedOpportunity(Chess, pin.parent, pin);
+  assert.equal(result?.kind, 'attack');
+  assert.equal(result?.motif, 'pin');
+  assert.deepEqual(result?.targets, [
+    { square: 'a7', piece: 'n' },
+    { square: 'a8', piece: 'k' },
+  ]);
+});
+
+test('missed-opportunity detector recognizes a newly created skewer', () => {
+  const fen = 'r6k/q7/8/8/N7/8/8/R3K3 w - - 0 1';
+  const skewer = position(
+    fen,
+    'Kd2',
+    cp(550, ['a4c5', 'h8g8', 'a1a7'], 14),
+    cp(-400, [], 14),
+  );
+  const result = missedOpportunity(Chess, skewer.parent, skewer);
+  assert.equal(result?.kind, 'attack');
+  assert.equal(result?.motif, 'skewer');
+  assert.deepEqual(result?.targets, [
+    { square: 'a7', piece: 'q' },
+    { square: 'a8', piece: 'r' },
+  ]);
+});
+
 test('aspect grades reflect excellent play and serious mistakes', () => {
   const excellent = aspectGrade([{classification:'excellent'},{classification:'best'},{classification:'great'}]);
   const veryBad = aspectGrade([{classification:'blunder'},{classification:'chance-lost'},{classification:'mistake'}]);

@@ -98,6 +98,68 @@ function discoveredMajorAttacks(Chess, fen, move, side) {
   return discoveries;
 }
 
+function newlyCreatedLineTactics(Chess, fen, side, previousFen) {
+  const enemy = side === 'w' ? 'b' : 'w';
+  const values = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
+  const inspect = positionFen => {
+    const pieces = boardSquares(positionFen);
+    const found = [];
+    for (const [attackerSquare, attacker] of pieces) {
+      if (attacker.color !== side) continue;
+      let directions = [];
+      if (attacker.type === 'b' || attacker.type === 'q') {
+        directions.push([1, 1], [1, -1], [-1, 1], [-1, -1]);
+      }
+      if (attacker.type === 'r' || attacker.type === 'q') {
+        directions.push([1, 0], [-1, 0], [0, 1], [0, -1]);
+      }
+      for (const [df, dr] of directions) {
+        let first = null;
+        for (let step = 1; step < 8; step++) {
+          const file = attackerSquare.charCodeAt(0) - 97 + df * step;
+          const rank = Number(attackerSquare[1]) + dr * step;
+          if (file < 0 || file > 7 || rank < 1 || rank > 8) break;
+          const square = 'abcdefgh'[file] + rank;
+          const piece = pieces.get(square);
+          if (!piece) continue;
+          if (piece.color === side) break;
+          if (!first) {
+            first = { square, piece };
+            continue;
+          }
+          if (piece.color !== enemy) break;
+          const frontValue = values[first.piece.type] || 0;
+          const backValue = values[piece.type] || 0;
+          let motif = null;
+          if (piece.type === 'k' || (backValue >= 5 && backValue > frontValue)) {
+            motif = 'pin';
+          } else if (['k', 'q', 'r'].includes(first.piece.type) &&
+              frontValue > backValue && backValue >= 3) {
+            motif = 'skewer';
+          }
+          if (motif) {
+            found.push({
+              motif,
+              attacker: attackerSquare,
+              front: { square: first.square, piece: first.piece.type },
+              back: { square, piece: piece.type },
+            });
+          }
+          break;
+        }
+      }
+    }
+    return found;
+  };
+
+  const beforeKeys = new Set(inspect(previousFen).map(item =>
+    [item.motif, item.attacker, item.front.square, item.back.square].join(':')
+  ));
+  return inspect(fen).filter(item =>
+    !beforeKeys.has([item.motif, item.attacker, item.front.square, item.back.square].join(':'))
+  );
+}
+
 function newlyForkedTargets(Chess, fen, move, side) {
   if (!move?.from || !move?.to || !move.after) return [];
   const before = new Chess(fen);
@@ -190,6 +252,29 @@ export function missedOpportunity(Chess, before, node) {
         motif: 'discovered-attack',
         targets: discoveries,
         reason: first.san + ' revelava um ataque descoberto sobre ' + description + '.'
+      };
+    }
+    const lineTactics = newlyCreatedLineTactics(Chess, first.after, side, before.fen);
+    if (lineTactics.length) {
+      const tactic = lineTactics[0];
+      const names = { p: 'peão', n: 'cavalo', b: 'bispo', r: 'torre', q: 'dama', k: 'rei' };
+      const frontName = names[tactic.front.piece];
+      const backName = names[tactic.back.piece];
+      if (tactic.motif === 'pin') {
+        const absolute = tactic.back.piece === 'k';
+        const reason = absolute
+          ? first.san + ' criava uma cravada absoluta: ' + frontName + ' em ' + tactic.front.square + ' ficava alinhado com o rei em ' + tactic.back.square + '.'
+          : first.san + ' cravava o ' + frontName + ' em ' + tactic.front.square + ' contra a peça mais valiosa em ' + tactic.back.square + '.';
+        return {
+          ...base, kind: 'attack', motif: 'pin',
+          targets: [tactic.front, tactic.back], reason
+        };
+      }
+      return {
+        ...base, kind: 'attack', motif: 'skewer',
+        targets: [tactic.front, tactic.back],
+        reason: first.san + ' criava um espeto: atacava o ' + frontName + ' em ' +
+          tactic.front.square + ' e deixava o ' + backName + ' em ' + tactic.back.square + ' atrás dele.'
       };
     }
   }

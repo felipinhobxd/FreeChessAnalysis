@@ -27,6 +27,8 @@ const fixtures = [
   { id: 'missed-knight-fork-king-and-rook', positive: true, fen: 'k1r5/8/8/3N4/8/8/8/4K3 w - - 0 1', played: 'Kf2', before: cp(550,['d5b6','a8b8','b6c8'],14), after: cp(-400,[],14), expected: 'attack' },
   { id: 'missed-knight-fork-two-minors', positive: true, fen: '4k3/2b3b1/8/8/3N4/8/8/4K3 w - - 0 1', played: 'Kf2', before: cp(550,['d4e6','e8d8','e6c7'],14), after: cp(-400,[],14), expected: 'attack' },
   { id: 'missed-discovered-attack-on-queen', positive: true, fen: 'q6k/8/8/8/N7/8/8/R3K3 w - - 0 1', played: 'Kf2', before: cp(550,['a4c5','h8g8','a1a8'],14), after: cp(-400,[],14), expected: 'attack' },
+  { id: 'missed-absolute-pin', positive: true, fen: 'k7/n7/8/8/N7/8/8/R3K3 w - - 0 1', played: 'Kd2', before: cp(550,['a4c5','a8b8','a1a7'],14), after: cp(-400,[],14), expected: 'attack' },
+  { id: 'missed-skewer', positive: true, fen: 'r6k/q7/8/8/N7/8/8/R3K3 w - - 0 1', played: 'Kd2', before: cp(550,['a4c5','h8g8','a1a7'],14), after: cp(-400,[],14), expected: 'attack' },
 ];
 
 const results = fixtures.map(fixture => {
