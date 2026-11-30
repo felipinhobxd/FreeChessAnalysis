@@ -32,6 +32,18 @@ if [[ "$ACTUAL_COMMIT" != "$STOCKFISH_COMMIT" ]]; then
   exit 1
 fi
 
+# Stockfish.js keeps a legacy WebAssembly entry-point call in main.cpp.
+# Native UCIEngine is a unique_ptr in Stockfish 19; adapt only that call to
+# the upstream Stockfish 19 form. No search/evaluation source is changed.
+MAIN_CPP="$SOURCE/src/main.cpp"
+if [[ "$(grep -Fc 'uci.loop();' "$MAIN_CPP")" -ne 1 ]]; then
+  echo "Unexpected Stockfish.js main.cpp entry point; refusing an unreviewed patch." >&2
+  exit 1
+fi
+sed -i 's/uci\.loop();/uci->loop();/' "$MAIN_CPP"
+grep -Fq 'uci->loop();' "$MAIN_CPP"
+
+
 echo "Downloading and validating the pinned Lite NNUE network..."
 make -C "$SOURCE/src" net LITE_NET=yes
 NETWORK="$SOURCE/src/nn-61e7af4bb97d.nnue"
