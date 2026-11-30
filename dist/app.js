@@ -1152,7 +1152,7 @@ async function reviewExploration(node, engine, cache, depth, count, task, status
     position.liveKey = cache + '/' + depth + '/' + count;
     if (count === 3 && lines.length === 3) {
       position.reviewData = {
-        cache, depth, multiPV: 3,
+        cache, depth, multiPV:3,
         result: { best: raw.best, lines },
         searchHistory: position.liveSearchHistory,
       };
@@ -1244,7 +1244,7 @@ async function reviewExploration(node, engine, cache, depth, count, task, status
   node.liveKey = cache + '/' + depth + '/' + count;
   if (count === 3 && afterLines.length === 3 && node.depth >= depth) {
     node.reviewData = {
-      cache, depth, multiPV: 3,
+      cache, depth, multiPV:3,
       result: { best: raw.best, lines: afterLines },
       searchHistory: node.liveSearchHistory,
     };
@@ -2307,7 +2307,7 @@ async function runReview() {
           if (!raw.lines.length) throw new Error('O motor não retornou uma avaliação.');
           result = { ...raw, lines: raw.lines.map(line => normalizeLine(line, node)) };
           node.searchHistory = searchHistory;
-          node.reviewData = { depth, cache, multiPV: 3, result, searchHistory };
+          node.reviewData = { depth, cache, multiPV:3, result, searchHistory };
         }
         if (review !== task) return;
 
