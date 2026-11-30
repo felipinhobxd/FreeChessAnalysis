@@ -371,7 +371,7 @@ test('community puzzles load a public Lichess puzzle and solve its full line wit
   await expect(page.locator('#community-puzzle-card')).not.toContainText('private-white');
   await expect(page.locator('#ply-count')).toHaveText(/^0\\b/);
   await page.locator('#puzzle-mode-game').click();
-  await expect(page.locator('#puzzle-list')).toBeVisible();
+  await expect(page.locator('#game-puzzle-panel')).toBeVisible();
 });
 
 test('community puzzles can be loaded from a Lichess puzzle link', async ({ page }) => {
