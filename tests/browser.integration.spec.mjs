@@ -389,7 +389,7 @@ test('a mouse-clicked focused square cannot cover a piece sprite during move nav
   expect(Number(layerOrder.pieceLayerZ)).toBeGreaterThan(Number(layerOrder.squareZ === 'auto' ? 0 : layerOrder.squareZ));
 
   await square(page, 'd1').press('ArrowLeft');
-  await expect(page.locator('#ply-count')).toHaveText('0 moves');
+  await expect(page.locator('#move-list [aria-current="step"]')).toHaveCount(0);
   await expect(square(page, 'd1')).toHaveClass(/occupied/);
   const afterReturn = await page.evaluate(() => getComputedStyle(document.querySelector('#board [data-square="d1"]')).zIndex);
   expect(afterReturn).toBe('auto');
