@@ -62,7 +62,7 @@ Fit and validate the research model into the separate `.calibration` directory:
 npm run calibration:fit:sample
 ~~~
 
-This writes `.calibration/caps2-stratified-report.json` and `.calibration/caps2-stratified-model.js`. It does not replace `dist/caps2-model.js`. Review the weighted, player-disjoint holdout metrics before deciding whether a larger sample is worth the engine time. The sample defaults to 1,500 games; regenerate it with a new `--seed` to reproduce or compare another draw. Do not use `--limit` as a sampling method: it takes the first pending records and is not stratified.
+This writes `.calibration/caps2-stratified-report.json` and `.calibration/caps2-stratified-model.js`. It does not replace `dist/caps2-model.js`. Review the weighted, player-disjoint holdout metrics before deciding whether a larger sample is worth the engine time. The sample defaults to 2,000 games; regenerate it with a new `--seed` to reproduce or compare another draw. Do not use `--limit` as a sampling method: it takes the first pending records and is not stratified.
 
 The analysis is cached after every ten games, so the command can be restarted. A sample fingerprint prevents a cache from a different sample being silently reused. Scores are normalized to White's point of view before the mover's expected-score loss is computed, including checkmate scores. Increase depth only when you intend to recalibrate the production app at that same depth.
 
