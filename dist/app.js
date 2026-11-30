@@ -19,6 +19,7 @@ import { recordedRating, sourcePool } from './game-rating.js';
 import { classifyReviewMove, winPercent, searchComplexityEvidence } from './review-classification.js';
 import { expectedPointsLoss } from './expected-points-model.js';
 import { isOpeningPosition, identifyOpening } from './opening-book.js';
+import { isOpeningTheoryNode } from './opening-theory.js';
 import { REVIEW_CHART_MARKERS, chartMarkerPoints, chartSelectionFor } from './review-chart.js';
 import { aggregateGameAccuracy, estimatePerformance, moveAccuracyBetween, phaseForPosition, gameTimeClass } from './review-metrics.js';
 
@@ -2220,7 +2221,7 @@ function reviewClass(node, before, after, previousBest, runnersUp, index) {
   const actual = uci(node.move);
   const accepted = acceptedMove(node.coach, actual);
   const opening = root.fen === new Chess().fen() && loss < 5 &&
-    isOpeningPosition(node.fen);
+    isOpeningTheoryNode(node, isOpeningPosition);
   const sacrificeEvidence = accepted && !node.forced &&
     ['n', 'b', 'r', 'q'].includes(node.move.piece)
       ? analyzePieceSacrifice(Chess, node)
