@@ -534,6 +534,10 @@ function renderPieces() {
   }
   $('board').replaceChildren(fragment);
   syncSprites(position, board, orientBlack, setting('piece-set'), moveAnimationDuration(), setting('animation-speed'));
+  const sprites = $('piece-layer').querySelectorAll('.sprite');
+  for (const sprite of sprites) {
+    sprite.classList.toggle('puzzle-hint-sprite', Boolean(hintSquare && sprite.dataset.square === hintSquare));
+  }
   if (focused) $('board').querySelector('[data-square="' + focused + '"]')?.focus({ preventScroll: true });
 }
 
@@ -2924,6 +2928,7 @@ function bindEvents() {
     cancelBoardMark(event);
   });
   $('board').addEventListener('keydown', event => {
+    if (tab !== 'puzzles' && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) return;
     const square = event.target.dataset.square;
     const delta = { ArrowUp: -8, ArrowDown: 8, ArrowLeft: -1, ArrowRight: 1 }[event.key];
     if (!square || delta === undefined) return;
