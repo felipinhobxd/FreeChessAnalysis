@@ -153,7 +153,7 @@ function newlyCreatedLineTactics(Chess, fen, side, previousFen) {
   };
 
   const beforeKeys = new Set(inspect(previousFen).map(item =>
-    [item.motif, item.front.square, item.back.square].join(':')
+    [item.motif, item.attacker, item.front.square, item.back.square].join(':')
   ));
   return inspect(fen).filter(item =>
     !beforeKeys.has([item.motif, item.attacker, item.front.square, item.back.square].join(':'))
@@ -185,6 +185,360 @@ function newlyForkedTargets(Chess, fen, move, side) {
   // can form a meaningful fork. A checking king fork remains sufficient.
   if (targets.length < 2 || (!kingAndPiece && materialTargetValue < 6)) return [];
   return targets;
+}
+
+const TACTICAL_PIECE_NAMES = Object.freeze({
+  k: 'rei', q: 'dama', r: 'torre', b: 'bispo', n: 'cavalo', p: 'peão'
+});
+
+function tacticalMotifInLine(Chess, moves, side) {
+  for (let index = 0; index < moves.length; index += 1) {
+    const move = moves[index];
+    const beforeFen = move?.before;
+    if (move?.color !== side || !beforeFen || !move.after) continue;
+
+    const fork = newlyForkedTargets(Chess, beforeFen, move, side);
+    if (fork.length) {
+      return {
+        motif: 'fork',
+        targets: fork,
+        linePly: index + 1,
+        reason: move.san + ' criava um garfo sobre ' + fork.map(target =>
+          TACTICAL_PIECE_NAMES[target.piece] + ' em ' + target.square
+        ).join(' e ') + '.'
+      };
+    }
+
+    const lineTactics = newlyCreatedLineTactics(Chess, move.after, side, beforeFen);
+    if (lineTactics.length) {
+      const tactic = lineTactics[0];
+      const frontName = TACTICAL_PIECE_NAMES[tactic.front.piece];
+      const backName = TACTICAL_PIECE_NAMES[tactic.back.piece];
+      if (tactic.motif === 'pin') {
+        const absolute = tactic.back.piece === 'k';
+        return {
+          motif: 'pin',
+          targets: [tactic.front, tactic.back],
+          linePly: index + 1,
+          reason: absolute
+            ? move.san + ' criava uma cravada absoluta: ' + frontName + ' em ' +
+              tactic.front.square + ' ficava alinhado com o rei em ' + tactic.back.square + '.'
+            : move.san + ' cravava o ' + frontName + ' em ' + tactic.front.square +
+              ' contra a peça mais valiosa em ' + tactic.back.square + '.'
+        };
+      }
+      return {
+        motif: 'skewer',
+        targets: [tactic.front, tactic.back],
+        linePly: index + 1,
+        reason: move.san + ' criava um espeto: atacava o ' + frontName + ' em ' +
+          tactic.front.square + ' e deixava o ' + backName + ' em ' + tactic.back.square + ' atrás dele.'
+      };
+    }
+
+    const discoveries = discoveredMajorAttacks(Chess, beforeFen, move, side);
+    if (discoveries.length) {
+      const description = discoveries.map(target =>
+        TACTICAL_PIECE_NAMES[target.piece] + ' em ' + target.square
+      ).join(' e ');
+      return {
+        motif: 'discovered-attack',
+        targets: discoveries,
+        linePly: index + 1,
+        reason: move.san + ' revelava um ataque descoberto sobre ' + description + '.'
+      };
+    }
+  }
+  return null;
+}
+
+// A defender-removal motif is only reported when the PV proves the whole
+// sequence: the target was attacked by us, its sole defender was captured,
+// the opponent's reply did not restore protection, and our next move took it.
+function removedDefenderInLine(Chess, moves, side) {
+  const enemy = side === 'w' ? 'b' : 'w';
+  const value = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
+
+  for (let index = 0; index + 2 < moves.length; index += 1) {
+    const removal = moves[index];
+    const followUp = moves[index + 2];
+    if (removal?.color !== side || !removal.captured || !removal.before ||
+        followUp?.color !== side || !followUp.before || !followUp.captured) continue;
+
+    let before;
+    let replyPosition;
+    try {
+      before = new Chess(removal.before);
+      replyPosition = new Chess(followUp.before);
+    } catch {
+      continue;
+    }
+    const defenderSquare = removal.to;
+    const defendersPiece = before.get(defenderSquare);
+    if (!defendersPiece || defendersPiece.color !== enemy ||
+        defendersPiece.type !== removal.captured) continue;
+
+    for (const [targetSquare, target] of boardSquares(removal.before)) {
+      if (target.color !== enemy || value[target.type] < 5 || targetSquare === defenderSquare) continue;
+      const defenders = before.attackers(targetSquare, enemy);
+      if (defenders.length !== 1 || defenders[0] !== defenderSquare) continue;
+      if (!before.attackers(targetSquare, side).length) continue;
+
+      const targetAfterReply = replyPosition.get(targetSquare);
+      if (!targetAfterReply || targetAfterReply.color !== enemy || targetAfterReply.type !== target.type) continue;
+      if (replyPosition.turn() !== side || followUp.to !== targetSquare || followUp.captured !== target.type) continue;
+      if (replyPosition.attackers(targetSquare, enemy).length !== 0) continue;
+      if (!replyPosition.attackers(targetSquare, side).length) continue;
+
+      return {
+        defender: { square: defenderSquare, piece: defendersPiece.type },
+        target: { square: targetSquare, piece: target.type },
+        linePly: index + 1
+      };
+    }
+  }
+  return null;
+}
+
+// A deflection motif is reported only when a legal PV proves that our
+// move creates a new attack on the target's sole defender, the opponent moves
+// that defender away, and our next move captures the now-undefended queen/rook.
+function deflectedDefenderInLine(Chess, moves, side) {
+  const enemy = side === 'w' ? 'b' : 'w';
+
+  for (let index = 0; index + 2 < moves.length; index += 1) {
+    const lure = moves[index];
+    const reply = moves[index + 1];
+    const followUp = moves[index + 2];
+    if (lure?.color !== side || !lure.before || !lure.after ||
+        reply?.color !== enemy || !reply.from || !reply.to || reply.from === reply.to ||
+        followUp?.color !== side || !followUp.before || !followUp.captured) continue;
+
+    let before;
+    let afterLure;
+    let afterReply;
+    try {
+      before = new Chess(lure.before);
+      afterLure = new Chess(lure.after);
+      afterReply = new Chess(followUp.before);
+    } catch {
+      continue;
+    }
+
+    const targetSquare = followUp.to;
+    const target = before.get(targetSquare);
+    const defender = before.get(reply.from);
+    if (!target || target.color !== enemy || !['q', 'r'].includes(target.type) ||
+        !defender || defender.color !== enemy || defender.type !== reply.piece ||
+        reply.captured === target.type) continue;
+
+    const originalDefenders = before.attackers(targetSquare, enemy);
+    if (originalDefenders.length !== 1 || originalDefenders[0] !== reply.from) continue;
+    if (!before.attackers(targetSquare, side).length) continue;
+
+    const targetAfterLure = afterLure.get(targetSquare);
+    if (targetAfterLure?.color !== enemy || targetAfterLure.type !== target.type) continue;
+
+    const previousThreats = new Set(before.attackers(reply.from, side));
+    const newThreat = afterLure.attackers(reply.from, side)
+      .some(square => !previousThreats.has(square));
+    if (!newThreat) continue;
+
+    const targetAfterReply = afterReply.get(targetSquare);
+    if (targetAfterReply?.color !== enemy || targetAfterReply.type !== target.type) continue;
+    if (afterReply.turn() !== side ||
+        afterReply.attackers(targetSquare, enemy).length !== 0 ||
+        afterReply.attackers(targetSquare, side).length === 0) continue;
+    if (followUp.captured !== target.type) continue;
+
+    // inspectLine already replays the PV legally, but keep the final capture
+    // check local so malformed or partial line records fail closed.
+    let capture;
+    try {
+      capture = afterReply.move({
+        from: followUp.from,
+        to: followUp.to,
+        ...(followUp.promotion ? { promotion: followUp.promotion } : {}),
+      });
+    } catch {
+      capture = null;
+    }
+    if (!capture || capture.captured !== target.type) continue;
+
+    return {
+      defender: { square: reply.from, piece: defender.type },
+      target: { square: targetSquare, piece: target.type },
+      lureSan: lure.san,
+      replyTo: reply.to,
+      linePly: index + 1,
+    };
+  }
+  return null;
+}
+
+
+
+// Attraction is only reported when our forcing move either checks the king
+// or newly attacks the target, the opponent moves that same valuable piece
+// onto a newly attacked square, and the next legal move captures it there.
+function attractedPieceCapturedInLine(Chess, moves, side) {
+  const enemy = side === 'w' ? 'b' : 'w';
+  const eligible = new Set(['n', 'b', 'r', 'q']);
+
+  for (let index = 0; index + 2 < moves.length; index += 1) {
+    const lure = moves[index];
+    const reply = moves[index + 1];
+    const capture = moves[index + 2];
+    if (lure?.color !== side || !lure.before || !lure.after ||
+        reply?.color !== enemy || !reply.from || !reply.to || reply.from === reply.to ||
+        capture?.color !== side || !capture.before || !capture.captured) continue;
+
+    let before;
+    let afterLure;
+    let afterReply;
+    try {
+      before = new Chess(lure.before);
+      afterLure = new Chess(lure.after);
+      afterReply = new Chess(capture.before);
+    } catch {
+      continue;
+    }
+
+    const target = before.get(reply.from);
+    const targetAfterLure = afterLure.get(reply.from);
+    if (!target || target.color !== enemy || !eligible.has(target.type) ||
+        target.type !== reply.piece ||
+        targetAfterLure?.color !== enemy || targetAfterLure.type !== target.type) continue;
+    if (afterLure.get(reply.to)) continue;
+
+    const previousDestinationAttackers = new Set(before.attackers(reply.to, side));
+    const newlyAttackedDestination = afterLure.attackers(reply.to, side)
+      .some(square => !previousDestinationAttackers.has(square));
+    if (!newlyAttackedDestination) continue;
+
+    const previousTargetAttackers = new Set(before.attackers(reply.from, side));
+    const newlyAttackedTarget = afterLure.attackers(reply.from, side)
+      .some(square => !previousTargetAttackers.has(square));
+    const forcingLure = lure.san?.endsWith('+') || lure.san?.endsWith('#') || newlyAttackedTarget;
+    if (!forcingLure) continue;
+
+    const attractedPiece = afterReply.get(reply.to);
+    if (!attractedPiece || attractedPiece.color !== enemy || attractedPiece.type !== target.type) continue;
+    if (afterReply.turn() !== side || capture.to !== reply.to || capture.captured !== target.type) continue;
+
+    let verifiedCapture;
+    try {
+      verifiedCapture = afterReply.move({
+        from: capture.from,
+        to: capture.to,
+        ...(capture.promotion ? { promotion: capture.promotion } : {}),
+      });
+    } catch {
+      verifiedCapture = null;
+    }
+    if (!verifiedCapture || verifiedCapture.captured !== target.type) continue;
+
+    return {
+      target: { square: reply.to, piece: target.type },
+      from: reply.from,
+      lureSan: lure.san,
+      replySan: reply.san,
+      linePly: index + 1,
+    };
+  }
+  return null;
+}
+
+// A trapped-piece motif requires board proof, not only a PV capture:
+// after our move the attacked enemy piece has legal moves, but every legal
+// escape can be captured immediately by a legal reply. The PV must then leave
+// the piece in place and legally capture it on our next move.
+function trappedPieceCapturedInLine(Chess, moves, side) {
+  const enemy = side === 'w' ? 'b' : 'w';
+  const eligible = new Set(['n', 'b', 'r', 'q']);
+
+  for (let index = 0; index + 2 < moves.length; index += 1) {
+    const setup = moves[index];
+    const reply = moves[index + 1];
+    const capture = moves[index + 2];
+    if (setup?.color !== side || !setup.after ||
+        reply?.color !== enemy || !reply.after ||
+        capture?.color !== side || !capture.before ||
+        !capture.captured || !capture.to) continue;
+
+    let trappedPosition;
+    let afterReply;
+    try {
+      trappedPosition = new Chess(setup.after);
+      afterReply = new Chess(capture.before);
+    } catch {
+      continue;
+    }
+    if (afterReply.turn() !== side) continue;
+
+    // The candidate must be the actual piece captured by this PV segment.
+    // This avoids scanning every enemy piece in every intermediate position.
+    const targetSquare = capture.to;
+    const piece = trappedPosition.get(targetSquare);
+    if (!piece || piece.color !== enemy || !eligible.has(piece.type) ||
+        piece.type !== capture.captured) continue;
+    if (!trappedPosition.attackers(targetSquare, side).length) continue;
+
+    const stillThere = afterReply.get(targetSquare);
+    if (!stillThere || stillThere.color !== enemy || stillThere.type !== piece.type) continue;
+
+    const escapes = trappedPosition.moves({ square: targetSquare, verbose: true });
+    // A piece with no legal moves may be pinned or immobilized; do not
+    // confuse that with a demonstrated trapped-piece combination.
+    if (!escapes.length) continue;
+
+    let hasSafeEscape = false;
+    for (const escape of escapes) {
+      let afterEscape;
+      let moved;
+      try {
+        afterEscape = new Chess(trappedPosition.fen());
+        moved = afterEscape.move({
+          from: escape.from,
+          to: escape.to,
+          ...(escape.promotion ? { promotion: escape.promotion } : {}),
+        });
+      } catch {
+        moved = null;
+      }
+      if (!moved) continue;
+
+      // Use legal captures, not pseudo-attacks. This avoids treating a
+      // pinned attacker as proof that the destination is unsafe.
+      const canBeCaptured = afterEscape.moves({ verbose: true }).some(candidate =>
+        candidate.to === moved.to && candidate.captured === piece.type
+      );
+      if (!canBeCaptured) {
+        hasSafeEscape = true;
+        break;
+      }
+    }
+    if (hasSafeEscape) continue;
+
+    let verifiedCapture;
+    try {
+      verifiedCapture = afterReply.move({
+        from: capture.from,
+        to: capture.to,
+        ...(capture.promotion ? { promotion: capture.promotion } : {}),
+      });
+    } catch {
+      verifiedCapture = null;
+    }
+    if (!verifiedCapture || verifiedCapture.captured !== piece.type) continue;
+
+    return {
+      target: { square: targetSquare, piece: piece.type },
+      setupSan: setup.san,
+      linePly: index + 1,
+    };
+  }
+  return null;
 }
 
 function forkReason(targets) {
@@ -233,48 +587,70 @@ export function missedOpportunity(Chess, before, node) {
   const depth = Number(best.depth || coach.before.depth || 0);
   const afterDepth = Number(coach.after.depth || 0);
   if (depth >= 12 && afterDepth >= 10 && bestScore >= -175 && playedScore <= -300 && lost >= 325) {
-    const fork = newlyForkedTargets(Chess, before.fen, first, side);
-    if (fork.length) {
-      return { ...base, kind: 'attack', motif: 'fork', targets: fork,
-        reason: first.san + ' criava um garfo sobre ' + fork.map(target =>
-          ({ k: 'rei', q: 'dama', r: 'torre', b: 'bispo', n: 'cavalo' })[target.piece] +
-          ' em ' + target.square).join(' e ') + '.' };
-    }
-    const lineTactics = newlyCreatedLineTactics(Chess, first.after, side, before.fen);
-    if (lineTactics.length) {
-      const tactic = lineTactics[0];
-      const names = { p: 'peão', n: 'cavalo', b: 'bispo', r: 'torre', q: 'dama', k: 'rei' };
-      const frontName = names[tactic.front.piece];
-      const backName = names[tactic.back.piece];
-      if (tactic.motif === 'pin') {
-        const absolute = tactic.back.piece === 'k';
-        const reason = absolute
-          ? first.san + ' criava uma cravada absoluta: ' + frontName + ' em ' + tactic.front.square + ' ficava alinhado com o rei em ' + tactic.back.square + '.'
-          : first.san + ' cravava o ' + frontName + ' em ' + tactic.front.square + ' contra a peça mais valiosa em ' + tactic.back.square + '.';
-        return {
-          ...base, kind: 'attack', motif: 'pin',
-          targets: [tactic.front, tactic.back], reason
-        };
-      }
-      return {
-        ...base, kind: 'attack', motif: 'skewer',
-        targets: [tactic.front, tactic.back],
-        reason: first.san + ' criava um espeto: atacava o ' + frontName + ' em ' +
-          tactic.front.square + ' e deixava o ' + backName + ' em ' + tactic.back.square + ' atrás dele.'
-      };
-    }    const discoveries = discoveredMajorAttacks(Chess, before.fen, first, side);
-    if (discoveries.length) {
-      const names = { q: 'dama', r: 'torre' };
-      const description = discoveries.map(target =>
-        names[target.piece] + ' em ' + target.square
-      ).join(' e ');
+    const removal = removedDefenderInLine(Chess, candidate.moves, side);
+    if (removal) {
       return {
         ...base,
         kind: 'attack',
-        motif: 'discovered-attack',
-        targets: discoveries,
-        reason: first.san + ' revelava um ataque descoberto sobre ' + description + '.'
+        motif: 'remove-defender',
+        targets: [removal.defender, removal.target],
+        linePly: removal.linePly,
+        reason: 'A sequência removia o único defensor da ' +
+          TACTICAL_PIECE_NAMES[removal.target.piece] + ' em ' + removal.target.square +
+          ' e depois capturava a peça.'
       };
+    }
+
+    const deflection = deflectedDefenderInLine(Chess, candidate.moves, side);
+    if (deflection) {
+      return {
+        ...base,
+        kind: 'attack',
+        motif: 'deflection',
+        targets: [deflection.defender, deflection.target],
+        linePly: deflection.linePly,
+        reason: deflection.lureSan + ' criava uma ameaça contra o único defensor (' +
+          TACTICAL_PIECE_NAMES[deflection.defender.piece] + ' em ' + deflection.defender.square +
+          ') da ' + TACTICAL_PIECE_NAMES[deflection.target.piece] + ' em ' +
+          deflection.target.square + '. Após o defensor se afastar para ' + deflection.replyTo +
+          ', a sequência capturava a peça.'
+      };
+    }
+
+    const attraction = attractedPieceCapturedInLine(Chess, candidate.moves, side);
+    if (attraction) {
+      return {
+        ...base,
+        kind: 'attack',
+        motif: 'attraction',
+        targets: [attraction.target],
+        linePly: attraction.linePly,
+        reason: attraction.lureSan + ' atraía ' +
+          (['q', 'r'].includes(attraction.target.piece) ? 'a ' : 'o ') +
+          TACTICAL_PIECE_NAMES[attraction.target.piece] + ' de ' + attraction.from +
+          ' para ' + attraction.target.square + '. Após ' + attraction.replySan +
+          ', a peça foi capturada na casa recém-atacada.'
+      };
+    }
+
+    const trapped = trappedPieceCapturedInLine(Chess, candidate.moves, side);
+    if (trapped) {
+      return {
+        ...base,
+        kind: 'attack',
+        motif: 'trapped-piece',
+        targets: [trapped.target],
+        linePly: trapped.linePly,
+        reason: trapped.setupSan + ' prendia ' +
+          (['q', 'r'].includes(trapped.target.piece) ? 'a ' : 'o ') +
+          TACTICAL_PIECE_NAMES[trapped.target.piece] + ' em ' + trapped.target.square +
+          ': todas as saídas legais permitiam captura, e a sequência venceu a peça.'
+      };
+    }
+
+    const lineTactic = tacticalMotifInLine(Chess, candidate.moves, side);
+    if (lineTactic) {
+      return { ...base, kind: 'attack', ...lineTactic };
     }
 
   }
