@@ -75,9 +75,12 @@ A análise agora registra:
 - a diferença de Expected Points entre a primeira e a segunda linha;
 - quantas alternativas ficam até 0,02 de Expected Points da melhor;
 - se a linha é isolada, claramente preferida ou quase equivalente a outras;
-- a prova de custo material líquido do sacrifício.
+- a prova de custo material líquido do sacrifício;
+- para buscas recém-executadas, a profundidade em que a melhor jogada final apareceu, quantas vezes a primeira linha mudou e por quantas iterações permaneceu no topo.
 
-**Limite importante:** o aplicativo ainda não mede a dificuldade humana real de encontrar a jogada. Para isso, seria preciso registrar a evolução da busca em várias profundidades e, idealmente, comparar um motor forte com um modelo de jogadas humanas/mais fraco, como a abordagem acadêmica com LCZero e Maia. O campo `humanFindingDifficulty` permanece explicitamente como `not-measured`; não inventamos uma pontuação de dificuldade.
+Esse histórico de busca vem das atualizações MultiPV já produzidas durante a análise normal; não exige uma segunda busca do Stockfish. É salvo junto ao cache de análise. Se uma posição for reutilizada de um cache mais antigo que não contém o histórico, o indicador aparece como indisponível.
+
+**Limite importante:** o aplicativo mede agora a estabilidade/dificuldade de descoberta pelo próprio Stockfish, mas ainda não a dificuldade humana real. Para esta última, seria preciso comparar a busca de um motor forte com um modelo humano/mais fraco, como a abordagem acadêmica com LCZero e Maia. O campo `humanFindingDifficulty` permanece explicitamente como `not-measured`; o `searchDifficultyProxy` é apenas um sinal de complexidade da busca, não uma probabilidade de que uma pessoa encontre o lance.
 
 ## 4. Testes de regressão adicionados
 
@@ -97,7 +100,7 @@ Os novos testes cobrem:
 
 A detecção só é executada quando o lance jogado está entre as opções aceitas do MultiPV e é um movimento de peça não peão. Antes de uma busca maior, exige uma captura legal imediata no destino da peça.
 
-Os limites são de até 128 estados para a prova de troca/voluntariedade e 512 estados para recuperação material em sequência curta por candidato. O limite é proposital: se a prova não terminar, o rótulo é omitido. A duração real e o custo médio ainda precisam ser medidos em um conjunto representativo de partidas.
+Os limites são de até 128 estados para a prova de troca/voluntariedade e 512 estados para recuperação material em sequência curta por candidato. O limite é proposital: se a prova não terminar, o rótulo é omitido. O histórico de profundidades é recolhido durante a busca normal, portanto não aumenta o número de pesquisas, mas acrescenta pequenas estruturas de metadados por posição. A duração real e o custo médio da prova material ainda precisam ser medidos em um conjunto representativo de partidas.
 
 O detector implementado é conservador e local. Ele não pretende reconhecer todos os sacrifícios posicionais ou preparatórios, nem inferir beleza humana. Sacrifícios de qualidade sem uma oferta de peça capturável imediata podem continuar classificados como Excelente/Ótimo até uma etapa futura de reconhecimento por árvore de busca.
 
