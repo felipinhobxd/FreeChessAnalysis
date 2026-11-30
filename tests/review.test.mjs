@@ -6,6 +6,7 @@ import { aggregateGameAccuracy, estimatePerformance, moveAccuracyBetween, phaseF
 import { decisionProfile, predictBand, sideDecisions } from '../dist/decision-profile.js';
 import { performanceModel } from '../dist/performance-model.js';
 import { moveSound } from '../dist/board-ui.js';
+import { expectedPointsFromScore, expectedPointsLoss } from '../dist/expected-points-model.js';
 
 const cp = (white, pv = [], depth = 16) => ({type:'cp', white, pv, depth});
 const mate = (white, pv = [], depth = 16) => ({type:'mate', white, value:white, pv, depth});
@@ -409,5 +410,99 @@ test('accuracy curves can be calibrated independently for Bullet, Blitz and Rapi
     assert.notEqual(blitz, rapid);
   } finally {
     installAccuracyModel({ version: 1, ...shared });
+  }
+});
+
+
+test('rating-aware expected points are color-symmetric and monotonic', () => {
+  const even = expectedPointsFromScore(cp(0), 'w', 0, 'blitz');
+  const strongerRated = expectedPointsFromScore(cp(0), 'w', 400, 'blitz');
+  const favorablePosition = expectedPointsFromScore(cp(200), 'w', 0, 'blitz');
+  const mirroredPosition = expectedPointsFromScore(cp(-200), 'b', 0, 'blitz');
+
+  assert.ok(strongerRated > even);
+  assert.ok(favorablePosition > even);
+  assert.ok(Math.abs(favorablePosition - mirroredPosition) < 1e-12);
+
+  const whiteLoss = expectedPointsLoss(cp(150), cp(40), 'w', 200, 'rapid');
+  const blackLoss = expectedPointsLoss(cp(-150), cp(-40), 'b', 200, 'rapid');
+  assert.ok(Math.abs(whiteLoss - blackLoss) < 1e-12);
+});
+
+test('base move classes use rating-aware expected-points loss when ratings are available', async () => {
+  const { classifyReviewMove } = await import('../dist/review-classification.js');
+  const base = {
+    side: 'w',
+    before: cp(0),
+    after: cp(-100),
+    actual: 'd2d4',
+    bestMove: 'e2e4',
+    timeClass: 'blitz',
+  };
+
+  assert.equal(classifyReviewMove({ ...base, ratingDifference: 0 }), 'inaccuracy');
+  assert.equal(classifyReviewMove({ ...base, ratingDifference: 400 }), 'excellent');
+});
+
+test('game accuracy keeps forced moves when fewer than five non-forced moves remain', () => {
+  const original = getAccuracyModel();
+  const model = {
+    version: 1,
+    winK: 0.00275,
+    decay: 0.145,
+    floor: 0,
+    offset: 0,
+    aggregation: 'mean',
+    forcedPolicy: 'exclude',
+  };
+  try {
+    installAccuracyModel(model);
+    const short = [
+      {},
+      { move: { color: 'w' }, accuracy: 10, forced: true },
+      { move: { color: 'w' }, accuracy: 90, forced: false },
+      { move: { color: 'w' }, accuracy: 30, forced: true },
+    ];
+    assert.equal(aggregateGameAccuracy(short, 'w'), 43.3);
+
+    const enough = [
+      {},
+      { move: { color: 'w' }, accuracy: 100, forced: true },
+      ...[10, 20, 30, 40, 50].map(accuracy => ({
+        move: { color: 'w' }, accuracy, forced: false,
+      })),
+    ];
+    assert.equal(aggregateGameAccuracy(enough, 'w'), 30);
+  } finally {
+    installAccuracyModel({ ...original });
+  }
+});
+
+test('centipawn floor is optional, bounded and separate from the final accuracy floor', () => {
+  const original = getAccuracyModel();
+  const base = {
+    version: 1,
+    winK: 0.00275,
+    decay: 0.145,
+    floor: 0,
+    offset: 0,
+    aggregation: 'mean',
+    forcedPolicy: 'include',
+  };
+  try {
+    installAccuracyModel({
+      ...base,
+      byTimeClass: { rapid: { ...base, centipawnFloorPerPawn: 0 } },
+    });
+    const withoutFloor = moveAccuracyBetween(cp(1400), cp(1300), 'w', 'rapid');
+
+    installAccuracyModel({
+      ...base,
+      byTimeClass: { rapid: { ...base, centipawnFloorPerPawn: 2.25 } },
+    });
+    const withFloor = moveAccuracyBetween(cp(1400), cp(1300), 'w', 'rapid');
+    assert.ok(withFloor < withoutFloor);
+  } finally {
+    installAccuracyModel({ ...original });
   }
 });
