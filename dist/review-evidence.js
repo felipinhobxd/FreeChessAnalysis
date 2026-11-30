@@ -354,8 +354,9 @@ export function missedOpportunity(Chess, before, node) {
         motif: 'remove-defender',
         targets: [removal.defender, removal.target],
         linePly: removal.linePly,
-        reason: 'A sequência removia o único defensor da dama em ' +
-          removal.target.square + ' e depois capturava a peça.'
+        reason: 'A sequência removia o único defensor da ' +
+          TACTICAL_PIECE_NAMES[removal.target.piece] + ' em ' + removal.target.square +
+          ' e depois capturava a peça.'
       };
     }
 
