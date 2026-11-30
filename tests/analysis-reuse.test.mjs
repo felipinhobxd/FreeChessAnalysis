@@ -64,8 +64,9 @@ test('live analysis and full review actually share only validated results', asyn
   const app = await readFile(new URL('../dist/app.js', import.meta.url), 'utf8');
   assert.match(app, /import \{ liveLinesFor, reviewLinesFor, reviewDataFromLive \} from '\.\/analysis-reuse\.js'/);
   assert.match(app, /liveLinesFor\(position\.reviewData, cache, depth, count\)/);
-  assert.match(app, /reviewLinesFor\(node\.reviewData, cache, depth, 3\)/);
-  assert.match(app, /reviewLinesFor\(position\.reviewData, cache, depth, 3\)/);
+  assert.match(app, /liveProgressMap\(position, cache, count\)/);
+  assert.match(app, /progress\.get\(depth\)/);
+  assert.match(app, /rememberLiveProgress\(position, lines, cache, count\)/);
   assert.match(app, /reviewDataFromLive\(cache, depth, result\.best, position\.lines, count\)/);
   assert.match(app, /result\.lines\.length === count/);
   assert.match(app, /position\.reviewData = seeded/);
