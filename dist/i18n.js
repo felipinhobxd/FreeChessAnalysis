@@ -1157,6 +1157,13 @@ Object.assign(MESSAGES, {
   'Sobre a base': ['About the database','Sobre a base','Acerca de la base de datos','À propos de la base','Über die Datenbank','Informazioni sul database','Over de database','О базе данных','关于数据库','データベースについて','데이터베이스 정보','Veritabanı hakkında','حول قاعدة البيانات','डेटाबेस के बारे में'],
 });
 
+Object.assign(MESSAGES, {
+  'Ver dica': ['Show hint','Ver dica','Ver pista','Voir l’indice','Hinweis anzeigen','Mostra suggerimento','Toon hint','Показать подсказку','显示提示','ヒントを表示','힌트 보기','İpucunu göster','إظهار التلميح','संकेत दिखाएँ'],
+  'Ocultar dica': ['Hide hint','Ocultar dica','Ocultar pista','Masquer l’indice','Hinweis ausblenden','Nascondi suggerimento','Hint verbergen','Скрыть подсказку','隐藏提示','ヒントを隠す','힌트 숨기기','İpucunu gizle','إخفاء التلميح','संकेत छिपाएँ'],
+  'Puzzles da base pública do Lichess, em domínio público.': ['Puzzles from the Lichess public database, in the public domain.','Puzzles da base pública do Lichess, em domínio público.','Problemas de la base pública de Lichess, de dominio público.','Problèmes de la base publique Lichess, dans le domaine public.','Aufgaben aus der öffentlichen Lichess-Datenbank, gemeinfrei.','Puzzle dal database pubblico di Lichess, di pubblico dominio.','Puzzels uit de openbare Lichess-database, in het publieke domein.','Задачи из открытой базы Lichess, общественное достояние.','来自 Lichess 公共数据库的谜题，属于公有领域。','パブリックドメインの Lichess 公開データベースのパズルです。','퍼블릭 도메인인 Lichess 공개 데이터베이스의 퍼즐입니다.','Kamu malı olan Lichess açık veritabanından bulmacalar.','ألغاز من قاعدة بيانات Lichess العامة، ضمن الملكية العامة.','सार्वजनिक डोमेन में उपलब्ध Lichess सार्वजनिक डेटाबेस की पहेलियाँ।'],
+  'Base pública de puzzles do Lichess.': ['Lichess public puzzle database.','Base pública de puzzles do Lichess.','Base pública de problemas de Lichess.','Base publique de problèmes Lichess.','Öffentliche Lichess-Puzzledatenbank.','Database pubblica dei puzzle Lichess.','Openbare Lichess-puzzeldatabase.','Открытая база задач Lichess.','Lichess 公共谜题数据库。','Lichess 公開パズルデータベース。','Lichess 공개 퍼즐 데이터베이스.','Lichess açık bulmaca veritabanı.','قاعدة ألغاز Lichess العامة.','Lichess सार्वजनिक पहेली डेटाबेस।'],
+});
+
 const partialKeys = Object.keys(MESSAGES).filter(key => key.length > 3 && key !== 'Melhor').sort((a, b) => b.length - a.length);
 const englishReviewPatterns = [
   [/Revisão concluída · profundidade (\d+)/g, 'Review complete · depth $1'],
