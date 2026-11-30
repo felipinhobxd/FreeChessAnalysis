@@ -67,7 +67,7 @@ const positions = new Set(${JSON.stringify(sortedPositions)});
 const openingLines = Object.freeze(${JSON.stringify(sortedLines)});
 
 function positionKey(fen) {
-  const fields = String(fen || '').trim().split(/\\s+/);
+  const fields = String(fen || '').trim().split(/\s+/);
   return fields.length >= 4 ? fields.slice(0, 4).join(' ') : '';
 }
 
