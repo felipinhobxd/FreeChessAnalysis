@@ -18,7 +18,7 @@ import { initLanguage, setLanguage, getLanguage, translate } from './i18n.js';
 import { recordedRating, sourcePool } from './game-rating.js';
 import { classifyReviewMove, winPercent, searchComplexityEvidence } from './review-classification.js';
 import { expectedPointsLoss } from './expected-points-model.js';
-import { isOpeningPosition } from './opening-book.js';
+import { isOpeningPosition, identifyOpening } from './opening-book.js';
 import { REVIEW_CHART_MARKERS, chartMarkerPoints, chartSelectionFor } from './review-chart.js';
 import { aggregateGameAccuracy, estimatePerformance, moveAccuracyBetween, phaseForPosition, gameTimeClass } from './review-metrics.js';
 
@@ -1018,6 +1018,76 @@ function tacticalPosition(before,node){
  }
  return gap>=120;
 }
+function openingPresentation(name) {
+  const [base, ...tail] = String(name || '').split(':');
+  const variation = tail.join(':').trim();
+  const baseIsDefense = /defense|defence/i.test(base);
+  const variationIsDefense = /defense|defence/i.test(variation);
+  if (baseIsDefense) {
+    return {
+      w: { label: 'Contra a ' + base.trim(), role: 'As brancas enfrentaram' },
+      b: { label: variation ? base.trim() + ': ' + variation : base.trim(), role: 'Defesa das negras' },
+    };
+  }
+  if (variationIsDefense) {
+    return {
+      w: { label: base.trim(), role: 'Abertura das brancas' },
+      b: { label: variation, role: 'Defesa / variante das negras' },
+    };
+  }
+  return {
+    w: { label: base.trim(), role: 'Abertura das brancas' },
+    b: { label: variation || 'Resposta a ' + base.trim(), role: variation ? 'Variação das negras' : 'Resposta das negras' },
+  };
+}
+
+function renderOpeningSummary(path) {
+  const container = element('section', undefined, 'opening-summary');
+  const standardStart = root?.fen === new Chess().fen();
+  const moves = path.slice(1).map(node => uci(node.move));
+  const bookMatch = standardStart ? identifyOpening(moves) : null;
+  const headerName = String(gameHeaders.Opening || '').trim();
+  const headerEco = String(gameHeaders.ECO || '').trim();
+  const opening = headerName
+    ? { name: headerName, eco: headerEco, source: 'PGN', matchedPlies: bookMatch?.matchedPlies || 0 }
+    : bookMatch
+      ? { ...bookMatch, source: 'catálogo local' }
+      : null;
+
+  const heading = element('div', undefined, 'opening-summary-heading');
+  const title = element('div', undefined, 'opening-summary-title');
+  title.append(element('span', 'ABERTURA', 'opening-kicker'));
+  title.append(element('strong', opening?.name || 'Abertura não identificada', 'opening-name'));
+  heading.append(title);
+  if (opening?.eco) heading.append(element('span', 'ECO ' + opening.eco, 'opening-eco'));
+  container.append(heading);
+
+  if (!opening) {
+    container.append(element('p', 'O PGN não informa o nome ou o código ECO, e a sequência ainda não corresponde a uma linha identificada no catálogo local.', 'opening-summary-note'));
+    return container;
+  }
+
+  const roles = openingPresentation(opening.name);
+  const players = element('div', undefined, 'opening-player-grid');
+  for (const side of ['w', 'b']) {
+    const card = element('article', undefined, 'opening-player-card opening-player-' + (side === 'w' ? 'white' : 'black'));
+    const label = element('span', side === 'w' ? 'BRANCAS' : 'NEGRAS', 'opening-player-side');
+    const player = element('strong', displayName(side), 'opening-player-name');
+    const role = element('span', roles[side].role, 'opening-player-role');
+    const line = path.slice(1).filter(node => node.move.color === side).slice(0, 4)
+      .map(node => moveNumber(node) + node.move.san).join(' · ');
+    card.append(label, player, role, element('b', roles[side].label, 'opening-player-opening'));
+    card.append(element('p', line || 'Nenhum lance registrado', 'opening-player-moves'));
+    players.append(card);
+  }
+  container.append(players);
+  const source = opening.source === 'PGN'
+    ? 'Nome e código fornecidos no cabeçalho do PGN.'
+    : opening.matchedPlies + ' meios-lances confirmados no catálogo local lichess-org/chess-openings.';
+  container.append(element('p', source, 'opening-summary-note'));
+  return container;
+}
+
 function renderPhaseReport(path) {
   const target=$('phase-insights');if(!target)return;
   const entries=path.slice(1).flatMap(node=>{
@@ -1054,13 +1124,12 @@ function renderPhaseReport(path) {
     }
     section.append(summary,notes);return section;
   });
-  const previous=[...target.querySelectorAll('details')].map(item=>item.open);
+  const previous=[...target.querySelectorAll('details.aspect-row')].map(item=>item.open);
   sections.forEach((section,index)=>section.open=previous.length?Boolean(previous[index]):index<2);
   const headings=element('div',undefined,'aspect-columns');
   headings.append(element('span','Aspecto'),element('span',displayName('w')),element('span',displayName('b')));
-  target.replaceChildren(headings,...sections);
-  const opening=gameHeaders.Opening||(gameHeaders.ECO?'ECO '+gameHeaders.ECO:'');
-  target.append(element('p',opening?'Abertura identificada: '+opening:'As notas usam as classificações dos lances relevantes; áreas sem amostra não recebem nota.','muted phase-opening'));
+  target.replaceChildren(renderOpeningSummary(path), headings, ...sections);
+  target.append(element('p','As notas avaliam os lances relevantes de cada fase; áreas sem amostra não recebem nota.','muted phase-opening'));
 }
 
 function liveProgressMap(position, cache, multiPV) {

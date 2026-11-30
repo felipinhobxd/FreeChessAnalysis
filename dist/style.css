@@ -778,3 +778,20 @@ body.focus-board{overflow:hidden}.board-column:fullscreen,body.focus-board .boar
     display: flex;
   }
 }
+
+/* Opening identification in the game review */
+.opening-summary{margin:0 0 12px;padding:12px;border:1px solid var(--line);border-radius:8px;background:linear-gradient(135deg,#30372c,#292d26)}
+.opening-summary-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.opening-summary-title{display:grid;gap:3px;min-width:0}
+.opening-kicker{font-size:9px;font-weight:800;letter-spacing:.12em;color:var(--accent)}
+.opening-name{font-size:16px;line-height:1.25;letter-spacing:-.025em;overflow-wrap:anywhere}
+.opening-eco{flex:none;padding:4px 7px;border:1px solid #71845e;border-radius:5px;color:#d5e8bd;background:#35432e;font:700 10px var(--mono)}
+.opening-player-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.opening-player-card{display:flex;min-width:0;flex-direction:column;gap:4px;padding:9px;border:1px solid var(--soft-line);border-radius:7px;background:#242820}
+.opening-player-side{font-size:9px;letter-spacing:.1em;font-weight:800;color:var(--muted)}
+.opening-player-name{font-size:12px;overflow-wrap:anywhere}
+.opening-player-role{font-size:10px;color:var(--muted)}
+.opening-player-opening{font-size:11px;line-height:1.35;color:#d8e9bd}
+.opening-player-moves{margin-top:3px;color:#e3e5dc;font:10px/1.45 var(--mono);overflow-wrap:anywhere}
+.opening-summary-note{margin-top:8px;color:var(--muted);font-size:9px;line-height:1.4}
+@media(max-width:560px){.opening-player-grid{grid-template-columns:1fr}.opening-player-card{padding:8px}}
