@@ -70,7 +70,8 @@ const fallbackExpectedPoints = cp =>
   1 / (1 + Math.exp(-0.00368208 * clamp(cp, -1000, 1000)));
 
 export function expectedPointsFromScore(score, side, ratingDifference = null, timeClass = null) {
-  if (!score || hasBoundedScore(score)) return null;
+  if (!score) return 0.5;
+  if (hasBoundedScore(score)) return null;
   const white = Number(score.white ?? score.value);
   if (!Number.isFinite(white)) return 0.5;
   const sign = side === 'w' ? 1 : -1;
