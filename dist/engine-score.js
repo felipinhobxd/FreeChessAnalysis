@@ -12,8 +12,8 @@ export function exactScoreLines(lines) {
   return Array.isArray(lines) ? lines.filter(line => line && !hasBoundedScore(line)) : [];
 }
 
-export function normalizeScoreBound(bound, sign = 1) {
+export function normalizeScoreBound(bound, sign = 1, alreadyWhitePerspective = false) {
   if (bound !== 'lowerbound' && bound !== 'upperbound') return null;
-  if (sign >= 0) return bound;
+  if (alreadyWhitePerspective || sign >= 0) return bound;
   return bound === 'lowerbound' ? 'upperbound' : 'lowerbound';
 }
