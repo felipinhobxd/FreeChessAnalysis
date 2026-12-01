@@ -17,6 +17,8 @@ const LANGUAGES = [
 
 const CODES = LANGUAGES.map(language => language.code);
 const MESSAGES = {
+  "Ganho de material": ["Material gain","Ganho de material","Ganancia de material","Gain de matériel","Materialgewinn","Guadagno di materiale","Materiaalwinst","Выигрыш материала","得子","駒得","기물 획득","Materyal kazanımı","كسب المادة","सामग्री की बढ़त"],
+  "Tática forçada": ["Forcing tactic","Tática forçada","Táctica forzada","Tactique forcée","Erzwungene Taktik","Tattica forzante","Geforceerde tactiek","Форсированная тактика","强制战术","強制戦術","강제 전술","Zorlayıcı taktik","تكتيك إجباري","जबरन रणनीति"],
   "Imprecisões": ["Inaccuracies","Imprecisões","Imprecisiones","Imprécisions","Ungenauigkeiten","Imprecisioni","Onnauwkeurigheden","Неточности","不精确","不正確","부정확한 수","Hatalar","عدم الدقة","अशुद्धियाँ"],
   "Erros": ["Mistakes","Erros","Errores","Erreurs","Fehler","Errori","Fouten","Ошибки","错误","ミス","실수","Hatalar","أخطاء","गलतियाँ"],
   "Erros graves": ["Blunders","Erros graves","Errores graves","Gaffes","Große Fehler","Gravi errori","Grove fouten","Грубые ошибки","严重错误","重大なミス","큰 실수","Büyük hatalar","أخطاء فادحة","गंभीर गलतियाँ"],
