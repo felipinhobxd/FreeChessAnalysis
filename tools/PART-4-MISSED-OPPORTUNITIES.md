@@ -1,15 +1,14 @@
 # Parte 4 · Oportunidades perdidas e táticas não encontradas
 
-**Status:** implementação de pesquisa iniciada em ramo isolado.  
-**Ramo:** `research/part4-missed-opportunities`  
-**Base:** Parte 3, com as mudanças anteriores ainda empilhadas.  
-**Produção:** nenhum arquivo foi integrado em `main` ou publicado.
+**Status atual:** a base da Parte 4 foi integrada à `main` pelo PR #24 (`9717673`) e ampliada pelo PR #26 (`a83186a`). Este arquivo descreve a etapa inicial da pesquisa, não a cobertura completa do código atual.  
+**Branch histórica:** `research/part4-missed-opportunities`  
+**Base histórica:** Parte 3, com as mudanças anteriores empilhadas.
 
 ## Objetivo
 
 Reduzir oportunidades táticas importantes que passam despercebidas sem transformar qualquer ameaça visual em uma oportunidade real. O detector deve combinar estrutura legal do tabuleiro com a evidência de avaliação e profundidade do Stockfish.
 
-## Detecção implementada nesta etapa
+## Detecção implementada na etapa original
 
 - Reconhece garfos diretos recém-criados pela peça que se moveu.
 - Amplia os alvos válidos: também reconhece pares de peças menores (bispo/cavalo), desde que o valor material conjunto seja relevante; um rei em xeque mais outra peça também qualifica.
@@ -37,3 +36,10 @@ O benchmark usa evidência sintética/manual e é apenas uma suíte de regressã
 ## Dependências e integração
 
 Este ramo parte de `research/part3-brilliant-detection`, que por sua vez inclui as alterações do PR #21. A ordem de integração deve ser reconciliada. Não mesclar este PR diretamente antes de resolver as Partes 2 e 3. `main` e produção permanecem intocadas.
+
+
+## Estado na versão de produção
+
+A implementação atual está em `dist/review-evidence.js` e inclui, além dos motivos descritos nesta etapa, remoção/desvio de defensor, atração, peça presa e padrões que surgem mais tarde na PV (até 12 meios-lances). Os detectores reaproveitam as linhas já produzidas pelo Stockfish; sua presença não reduz a profundidade nem adiciona uma segunda busca de rotina.
+
+**Limite de validação:** o benchmark de regressão usa posições/avaliações sintéticas ou especificadas manualmente. Ele comprova os casos cobertos pelas fixtures, não a taxa de acerto em partidas reais. O benchmark adicional com puzzles reais do Lichess verifica uma amostra positiva de posições com Stockfish 19 Lite depth 14, mas não fornece um conjunto amplo de negativos nem permite estimar falsos positivos em produção.
