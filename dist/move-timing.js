@@ -20,7 +20,7 @@ function annotationValue(comment, key) {
   return match?.[1] || null;
 }
 
-function parseTimeControl(value) {
+export function parseTimeControl(value) {
   if (typeof value !== 'string') return null;
   const match = value.trim().match(/^(\d+(?:\.\d+)?)(?:\+(\d+(?:\.\d+)?))?$/);
   if (!match) return null;
@@ -31,15 +31,21 @@ function parseTimeControl(value) {
   return { base, increment };
 }
 
+export function normalizeTimeControl(value) {
+  const control = parseTimeControl(value);
+  return control ? String(control.base) + '+' + String(control.increment) : null;
+}
+
 /**
- * Return one elapsed time per mainline move. Explicit %emt annotations take
- * precedence. %clk values are converted only when the previous clock reading
- * for that same player is known, including a simple PGN TimeControl baseline.
+ * Return one timing record per mainline move. Explicit %emt annotations are
+ * measured durations and are safe without a TimeControl header. A %clk delta
+ * is used only when a supported TimeControl supplies the increment; otherwise
+ * the result is unknown instead of silently assuming zero increment.
  *
  * chess.js stores comments by resulting FEN. Repeated positions are therefore
  * treated as ambiguous rather than assigning one comment to multiple moves.
  */
-export function moveElapsedTimes(moves, comments = [], timeControl = '') {
+export function moveElapsedTimeDetails(moves, comments = [], timeControl = '') {
   if (!Array.isArray(moves) || !moves.length || !Array.isArray(comments)) return [];
   const commentsByFen = new Map();
   for (const item of comments) {
@@ -74,13 +80,13 @@ export function moveElapsedTimes(moves, comments = [], timeControl = '') {
     const clock = parseTimeValue(annotationValue(comment, 'clk'));
 
     if (explicitElapsed !== null && explicitElapsed <= MAX_ELAPSED_SECONDS) {
-      result[index] = Math.round(explicitElapsed * 10) / 10;
-    } else if (clock !== null) {
+      result[index] = { seconds: Math.round(explicitElapsed * 10) / 10, source: 'emt' };
+    } else if (control && clock !== null) {
       const previous = previousClock[color];
       if (previous !== null) {
-        const elapsed = previous + (control?.increment || 0) - clock;
+        const elapsed = previous + control.increment - clock;
         if (Number.isFinite(elapsed) && elapsed >= 0 && elapsed <= MAX_ELAPSED_SECONDS) {
-          result[index] = Math.round(elapsed * 10) / 10;
+          result[index] = { seconds: Math.round(elapsed * 10) / 10, source: 'clk' };
         }
       }
     }
@@ -90,6 +96,11 @@ export function moveElapsedTimes(moves, comments = [], timeControl = '') {
     previousClock[color] = clock;
   });
   return result;
+}
+
+export function moveElapsedTimes(moves, comments = [], timeControl = '') {
+  return moveElapsedTimeDetails(moves, comments, timeControl)
+    .map(item => Number.isFinite(item?.seconds) ? item.seconds : null);
 }
 
 export function formatElapsedTime(seconds) {
