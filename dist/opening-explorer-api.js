@@ -1,6 +1,7 @@
 export const LICHESS_EXPLORER_BASE = 'https://explorer.lichess.org';
 export const OPENING_EXPLORER_CACHE_KEY = 'move-by-move/lichess-opening-explorer-cache/v1';
 export const OPENING_EXPLORER_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+export const OPENING_EXPLORER_COOLDOWN_KEY = 'move-by-move/lichess-opening-explorer-cooldown/v1';
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_]{1,512}$/;
 const UCI_PATTERN = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
@@ -255,10 +256,18 @@ function writePersistentCache(key, data, now) {
 
 export function clearOpeningExplorerCache() {
   memoryCache.clear();
-  try { globalThis.localStorage?.removeItem(OPENING_EXPLORER_CACHE_KEY); } catch {}
+  rateLimitedUntil = 0;
+  try {
+    globalThis.localStorage?.removeItem(OPENING_EXPLORER_CACHE_KEY);
+    globalThis.localStorage?.removeItem(OPENING_EXPLORER_COOLDOWN_KEY);
+  } catch {}
 }
 
 export function openingExplorerCooldownRemaining(now = Date.now()) {
+  try {
+    const stored = Number(globalThis.localStorage?.getItem(OPENING_EXPLORER_COOLDOWN_KEY));
+    if (Number.isFinite(stored) && stored > rateLimitedUntil) rateLimitedUntil = stored;
+  } catch { /* Session-level in-memory cooldown still applies. */ }
   return Math.max(0, rateLimitedUntil - now);
 }
 
@@ -276,6 +285,7 @@ export async function fetchOpeningExplorer({
   fetcher = globalThis.fetch,
   signal,
   now = Date.now(),
+  clock = () => Date.now(),
 } = {}) {
   const accessToken = validateLichessToken(token);
   if (!accessToken) throw new Error('A valid Lichess personal API token is required.');
@@ -314,7 +324,8 @@ export async function fetchOpeningExplorer({
       signal,
     });
     if (response.status === 429) {
-      rateLimitedUntil = Math.max(rateLimitedUntil, now + 60_000);
+      rateLimitedUntil = Math.max(rateLimitedUntil, clock() + 60_000);
+      try { globalThis.localStorage?.setItem(OPENING_EXPLORER_COOLDOWN_KEY, String(rateLimitedUntil)); } catch {}
       throw new Error('Lichess rate limit reached. Wait at least 60 seconds before retrying.');
     }
     if (response.status === 401 || response.status === 403) {
