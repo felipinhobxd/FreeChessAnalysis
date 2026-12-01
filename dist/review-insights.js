@@ -35,7 +35,7 @@ const MOTIFS = Object.freeze({
   },
   attack: {
     label: 'Tática forçada',
-    advice: 'Em posições críticas, procure xeques, capturas e ameaças que obriguem o adversário a responder.',
+    advice: 'Em cada posição crítica, procure xeques, capturas e ameaças forçadas antes de escolher um plano tranquilo.',
   },
   mate: {
     label: 'Mate perdido',
