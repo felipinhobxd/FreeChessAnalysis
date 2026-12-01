@@ -70,6 +70,46 @@ test('queries Syzygy only on demand and applies a legal tablebase continuation',
   expect(tablebaseUrl.pathname).toBe('/standard');
   expect(tablebaseUrl.searchParams.get('fen')).toBe(fen.replace(/ /g, '_'));
 
+  await expect(panel.locator('.syzygy-stockfish')).toContainText('Stockfish has not analyzed this position yet.');
+
+  await page.evaluate(async () => {
+    const { Engine } = await import('/engine.js');
+    const profile = {
+      name: 'Lite',
+      mode: 'lite',
+      version: '19.0.1',
+      file: 'stockfish-19-lite-single',
+      hash: 24,
+      threads: 1,
+      identity: 'Stockfish 19 test double',
+      native: false,
+    };
+    Engine.prototype.start = async function() { return profile; };
+    Engine.prototype.search = async function(_rootFen, _moves, depth, multiPV, { signal } = {}) {
+      signal?.throwIfAborted();
+      const candidates = ['g5f5', 'g5g7', 'g5h5'];
+      return {
+        best: 'g5f5',
+        lines: Array.from({ length: multiPV }, (_, index) => ({
+          depth,
+          type: 'cp',
+          value: 250 - index * 15,
+          white: 250 - index * 15,
+          pv: [candidates[index] || 'g5f5'],
+        })),
+      };
+    };
+  });
+
+  await panel.locator('.syzygy-stockfish-open').click();
+  await expect(page.locator('#tab-lines')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#pv-lines .pv')).toHaveCount(3);
+  await page.locator('#tab-report').click();
+  await expect(panel.locator('.syzygy-stockfish')).toContainText('Stockfish best move:');
+  await expect(panel.locator('.syzygy-stockfish')).toContainText('Qf5');
+  await expect(panel.locator('.syzygy-stockfish')).toContainText('Depth: 14');
+  await expect(panel.locator('.syzygy-stockfish')).toContainText('Stockfish and Syzygy agree on the same best move.');
+
   await panel.locator('.syzygy-move').first().click();
   await expect(page.locator('#board [data-square="f5"]')).toHaveClass(/occupied/);
   await expect(page.locator('#board [data-square="g5"]')).not.toHaveClass(/occupied/);
