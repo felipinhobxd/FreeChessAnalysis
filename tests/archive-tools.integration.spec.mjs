@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { createArchiveBackup } from '../dist/archive-backup.js';
 
-const PGN = \`[Event "Archive tools fixture"]
+const PGN = `[Event "Archive tools fixture"]
 [Date "2026.11.20"]
 [White "Alice"]
 [Black "Bob"]
@@ -9,7 +9,7 @@ const PGN = \`[Event "Archive tools fixture"]
 [ECO "C03"]
 [Result "1-0"]
 
-1. e4 e6 2. d4 d5 3. Nd2 Nf6 1-0\`;
+1. e4 e6 2. d4 d5 3. Nd2 Nf6 1-0`;
 
 function sideStats() {
   return {
