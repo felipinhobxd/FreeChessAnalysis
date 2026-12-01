@@ -159,7 +159,7 @@ test('creates an OAuth authorization URL using PKCE S256, random state and no wr
   assert.equal(saved.redirectUri, 'https://freechessanalysis.vercel.app/analysis');
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(saved.verifier));
   const bytes = new Uint8Array(digest);
-  const expected = btoa(String.fromCharCode(...bytes)).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/g, '');
+  const expected = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
   assert.equal(url.searchParams.get('code_challenge'), expected);
   await assert.rejects(createLichessOAuthAuthorizationUrl({ redirectUri: '/relative' }), /absolute redirect URI/);
 });
