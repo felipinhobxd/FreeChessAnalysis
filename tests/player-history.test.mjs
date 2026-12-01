@@ -11,9 +11,12 @@ const PGN = `[Event "History fixture"]
 
 1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 1-0`;
 
-function savedGame({ boundedIndex = -1, date = 1000 } = {}) {
+function savedGame({ boundedIndex = -1, date = 1000, id = 'a'.repeat(64), timeControl = null } = {}) {
+  const pgn = timeControl
+    ? PGN.replace('[Result "1-0"]', '[Result "1-0"]\\n[TimeControl "' + timeControl + '"]')
+    : PGN;
   const chess = new Chess();
-  chess.loadPgn(PGN);
+  chess.loadPgn(pgn);
   const moves = chess.history({ verbose: true });
   const scores = [500, -500, -500, 500, 500, -500, -500];
   const positions = scores.map((white, index) => ({
@@ -25,8 +28,8 @@ function savedGame({ boundedIndex = -1, date = 1000 } = {}) {
     best: 'a2a3',
   }));
   return {
-    id: 'a'.repeat(64), date, name: 'Alice × Bob',
-    data: { pgn: PGN, ply: 0 },
+    id, date, name: 'Alice × Bob',
+    data: { pgn, ply: 0 },
     analysis: { version: 2, scoreBoundsVersion: 1, depth: 14, positions },
   };
 }
@@ -60,6 +63,58 @@ test('history marks small samples as insufficient evidence', () => {
   const result = summarizePlayerHistory([savedGame()], Chess);
   assert.equal(result.enoughEvidence, false);
   assert.equal(result.players[0].games, 1);
+});
+
+
+test('cross-game profile flags only tactical motifs repeated across different games', () => {
+  const records = Array.from({ length: 11 }, (_, index) => savedGame({
+    id: index.toString(16).padStart(64, '0'),
+    date: 1000 + index * 1000,
+  }));
+  const result = summarizePlayerHistory(records, Chess, {
+    missedOpportunityFn: (_ChessClass, _before, node) =>
+      node.move.color === 'w' ? { kind: 'attack', motif: 'fork', reason: 'fixture' } : null,
+  });
+  const alice = result.players.find(player => player.name === 'Alice');
+  const bob = result.players.find(player => player.name === 'Bob');
+  assert.equal(alice.games, 11);
+  assert.equal(alice.decisions, 33);
+  assert.equal(alice.patterns[0].key, 'fork');
+  assert.equal(alice.patterns[0].label, 'Garfo');
+  assert.equal(alice.patterns[0].count, 22);
+  assert.equal(alice.patterns[0].games, 11);
+  assert.equal(alice.patterns[0].confidence, 'strong');
+  assert.equal(alice.patterns[0].examples.length, 3);
+  assert.equal(bob.patterns.length, 0);
+});
+
+test('clock comparison stays separated by supported time control and requires broad coverage', () => {
+  const records = Array.from({ length: 11 }, (_, index) => savedGame({
+    id: index.toString(16).padStart(64, '0'),
+    date: 1000 + index * 1000,
+    timeControl: '300+5',
+  }));
+  const result = summarizePlayerHistory(records, Chess, {
+    missedOpportunityFn: () => null,
+    moveTimingFn: moves => moves.map((_, index) => ({ seconds: 5 + index, source: 'emt' })),
+  });
+  const alice = result.players.find(player => player.name === 'Alice');
+  assert.equal(alice.timing.length, 1);
+  assert.equal(alice.timing[0].timeControl, '300+5');
+  assert.equal(alice.timing[0].games, 11);
+  assert.equal(alice.timing[0].errorCount, 22);
+  assert.equal(alice.timing[0].otherCount, 11);
+  assert.equal(alice.timing[0].enoughEvidence, true);
+  assert.ok(alice.timing[0].errorMedian > 0);
+  assert.ok(alice.timing[0].otherMedian > 0);
+});
+
+test('historical patterns remain hidden when the player has too few games', () => {
+  const result = summarizePlayerHistory([savedGame()], Chess, {
+    missedOpportunityFn: () => ({ kind: 'attack', motif: 'fork' }),
+  });
+  const alice = result.players.find(player => player.name === 'Alice');
+  assert.equal(alice.patterns.length, 0);
 });
 
 test('current review snapshots use only evaluated non-forced moves', () => {
