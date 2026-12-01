@@ -2,6 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   LICHESS_EXPLORER_BASE,
+  LICHESS_OAUTH_SESSION_KEY,
+  createLichessOAuthAuthorizationUrl,
+  exchangeLichessOAuthCode,
+  revokeLichessOAuthToken,
   OPENING_EXPLORER_CACHE_KEY,
   buildOpeningExplorerUrl,
   clearOpeningExplorerCache,
@@ -133,5 +137,81 @@ test('reports invalid credentials and server errors clearly', async () => {
   await assert.rejects(
     fetchOpeningExplorer({ source: 'masters', fen, moves, token, fetcher: async () => ({ ok: false, status: 503 }) }),
     /HTTP 503/,
+  );
+});
+
+test('creates an OAuth authorization URL using PKCE S256, random state and no write scopes', async () => {
+  const values = new Map();
+  const store = { setItem: (key, value) => values.set(key, value), getItem: key => values.get(key) };
+  const url = new URL(await createLichessOAuthAuthorizationUrl({
+    redirectUri: 'https://freechessanalysis.vercel.app/analysis',
+    sessionStorage: store,
+  }));
+  const saved = JSON.parse(values.get(LICHESS_OAUTH_SESSION_KEY));
+  assert.equal(url.origin, 'https://lichess.org');
+  assert.equal(url.pathname, '/oauth');
+  assert.equal(url.searchParams.get('response_type'), 'code');
+  assert.equal(url.searchParams.get('client_id'), 'freechessanalysis.vercel.app');
+  assert.equal(url.searchParams.get('redirect_uri'), 'https://freechessanalysis.vercel.app/analysis');
+  assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
+  assert.equal(url.searchParams.get('scope'), null);
+  assert.equal(saved.state, url.searchParams.get('state'));
+  assert.equal(saved.redirectUri, 'https://freechessanalysis.vercel.app/analysis');
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(saved.verifier));
+  const bytes = new Uint8Array(digest);
+  const expected = btoa(String.fromCharCode(...bytes)).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/g, '');
+  assert.equal(url.searchParams.get('code_challenge'), expected);
+  await assert.rejects(createLichessOAuthAuthorizationUrl({ redirectUri: '/relative' }), /absolute redirect URI/);
+});
+
+test('exchanges an OAuth authorization code and revokes the token', async () => {
+  const calls = [];
+  const fetcher = async (url, options) => {
+    calls.push({ url, options });
+    if (options.method === 'POST') {
+      return { ok: true, status: 200, json: async () => ({
+        token_type: 'Bearer', access_token: 'oauth_access_token_123', expires_in: 31_536_000,
+      }) };
+    }
+    return { ok: true, status: 204 };
+  };
+  const result = await exchangeLichessOAuthCode({
+    code: 'short_code_123', codeVerifier: 'pkce_verifier_123',
+    redirectUri: 'https://freechessanalysis.vercel.app/analysis', fetcher,
+  });
+  assert.equal(result.accessToken, 'oauth_access_token_123');
+  assert.equal(result.expiresIn, 31_536_000);
+  assert.equal(calls[0].url, 'https://lichess.org/api/token');
+  assert.equal(calls[0].options.method, 'POST');
+  assert.equal(calls[0].options.headers['Content-Type'], 'application/x-www-form-urlencoded');
+  const post = new URLSearchParams(calls[0].options.body);
+  assert.equal(post.get('grant_type'), 'authorization_code');
+  assert.equal(post.get('code'), 'short_code_123');
+  assert.equal(post.get('code_verifier'), 'pkce_verifier_123');
+  assert.equal(post.get('client_id'), 'freechessanalysis.vercel.app');
+  await revokeLichessOAuthToken({ token: result.accessToken, fetcher });
+  assert.equal(calls[1].url, 'https://lichess.org/api/token');
+  assert.equal(calls[1].options.method, 'DELETE');
+  assert.equal(calls[1].options.headers.Authorization, 'Bearer oauth_access_token_123');
+});
+
+test('rejects invalid OAuth token exchanges', async () => {
+  await assert.rejects(
+    exchangeLichessOAuthCode({ code: '', codeVerifier: 'v', redirectUri: 'https://example.com', fetcher: async () => ({}) }),
+    /authorization code and PKCE verifier/,
+  );
+  await assert.rejects(
+    exchangeLichessOAuthCode({
+      code: 'code', codeVerifier: 'v', redirectUri: 'https://example.com',
+      fetcher: async () => ({ ok: false, status: 400, json: async () => ({ error: 'invalid_grant' }) }),
+    }),
+    /invalid_grant/,
+  );
+  await assert.rejects(
+    exchangeLichessOAuthCode({
+      code: 'code', codeVerifier: 'v', redirectUri: 'https://example.com',
+      fetcher: async () => ({ ok: true, status: 200, json: async () => ({ token_type: 'bearer', access_token: 'bad token' }) }),
+    }),
+    /invalid access token/,
   );
 });
