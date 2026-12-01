@@ -4,7 +4,6 @@ import { mkdtemp, unlink, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { spawn } from 'node:child_process';
-import { once } from 'node:events';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createInterface } from 'node:readline';
@@ -27,6 +26,10 @@ try {
   await pipeline(Readable.fromWeb(response.body), createWriteStream(archivePath));
   process.stdout.write('Descompactando e selecionando puzzles por tema…\n');
   const decoder = spawn('zstd', ['-dc', archivePath], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const decoderClosed = new Promise((resolveClose, rejectClose) => {
+    decoder.once('error', rejectClose);
+    decoder.once('close', (code, signal) => resolveClose({ code, signal }));
+  });
   const lines = createInterface({ input: decoder.stdout, crlfDelay: Infinity });
   let headers = null;
   let processed = 0;
@@ -41,8 +44,8 @@ try {
     processed++;
     if (processed % 250000 === 0) process.stdout.write(processed.toLocaleString('en-US') + ' linhas verificadas…\n');
   }
-  const [code] = await once(decoder, 'close');
-  if (code !== 0) throw new Error('zstd terminou com código ' + code + '.');
+  const { code, signal } = await decoderClosed;
+  if (code !== 0) throw new Error('zstd terminou com código ' + code + (signal ? ' (' + signal + ')' : '') + '.');
   const report = sampler.report();
   if (!report.puzzles.length) throw new Error('Nenhum puzzle elegível foi encontrado. O formato do banco pode ter mudado.');
   await mkdir(resolve(output, '..'), { recursive: true });
