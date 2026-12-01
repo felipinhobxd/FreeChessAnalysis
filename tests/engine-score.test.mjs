@@ -26,5 +26,6 @@ test('normalizes lower and upper bounds when converting side-to-move scores to W
   assert.equal(normalizeScoreBound('upperbound', 1), 'upperbound');
   assert.equal(normalizeScoreBound('lowerbound', -1), 'upperbound');
   assert.equal(normalizeScoreBound('upperbound', -1), 'lowerbound');
+  assert.equal(normalizeScoreBound('upperbound', -1, true), 'upperbound');
   assert.equal(normalizeScoreBound(undefined, -1), null);
 });
