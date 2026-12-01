@@ -836,6 +836,7 @@ test('centipawn floor is optional and separate from the final accuracy floor', (
 test('bounded Stockfish scores are not treated as exact review evidence', () => {
   const before = { ...cp(340, ['e2e4', 'e7e5']), bound: 'lowerbound' };
   const after = cp(120, ['g1f3']);
+  assert.equal(expectedPointsFromScore(null, 'w'), 0.5);
   assert.equal(expectedPointsFromScore(before, 'w'), null);
   assert.equal(expectedPointsLoss(before, after, 'w'), null);
   assert.equal(moveAccuracyBetween(before, after, 'w'), null);
