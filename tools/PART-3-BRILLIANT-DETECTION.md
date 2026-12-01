@@ -104,15 +104,14 @@ Os limites são de até 128 estados para a prova de troca/voluntariedade e 512 e
 
 O detector implementado é conservador e local. Ele não pretende reconhecer todos os sacrifícios posicionais ou preparatórios, nem inferir beleza humana. Sacrifícios de qualidade sem uma oferta de peça capturável imediata podem continuar classificados como Excelente/Ótimo até uma etapa futura de reconhecimento por árvore de busca.
 
-## 6. Decisão
+## 6. Decisão e estado atual
 
-**Parte 3: primeira implementação de pesquisa concluída; promoção pendente.**
+A primeira implementação foi integrada à `main` pelo PR #24. O detector ativo está em `dist/brilliant-analysis.js` e `dist/review-classification.js`.
 
-- A lógica antiga baseada apenas na PV foi substituída no caminho usado pelo aplicativo.
 - Brilhante exige evidência material independente, voluntariedade, qualidade da posição e alternativas de raiz.
-- Dificuldade humana é tratada com honestidade: temos um proxy de alternativas/uniqueness, não uma medida humana validada.
-- A `main` e a versão de produção permanecem intactas.
-- A validação completa de CI e um benchmark de falsos positivos em partidas reais ainda são necessários antes de integrar.
+- Dificuldade humana é tratada com honestidade: temos um proxy da estabilidade da busca, não uma medida humana validada.
+- A integração não transforma o detector em cópia oficial do Chess.com.
+- A validação de CI cobre regressões conhecidas; a medição de falsos positivos/negativos em um conjunto humano independente continua pendente.
 
 
 
