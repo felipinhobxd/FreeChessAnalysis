@@ -1164,6 +1164,7 @@ function appendOpeningExplorerStats(container) {
   disconnectButton.type = 'button';
   disconnectButton.id = 'opening-explorer-disconnect';
   const hasToken = Boolean(savedLichessOpeningToken());
+  auth.open = !hasToken;
   disconnectButton.hidden = !hasToken;
   authActions.append(connectButton, disconnectButton);
   auth.append(authActions);
@@ -1319,7 +1320,7 @@ function appendOpeningExplorerStats(container) {
   async function query(source, button) {
     const token = savedLichessOpeningToken();
     if (!token) {
-      authStatus.textContent = translate('Configure um token pessoal do Lichess antes de consultar.');
+      authStatus.textContent = translate('Conecte sua conta para consultar as estatísticas externas.');
       auth.open = true;
       return;
     }
