@@ -1,3 +1,4 @@
+import { hasBoundedScore, exactScoreLines } from './engine-score.js';
 import { analyzePieceSacrifice } from './brilliant-analysis.js';
 const values = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 const decode = uci => ({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
@@ -557,15 +558,16 @@ export function goodPieceSacrifice(Chess, node) {
 
 export function missedOpportunity(Chess, before, node) {
   const coach = node?.coach;
-  if (!coach?.before || !coach.after || !node.move || node.forced) return null;
+  if (!coach?.before || !coach.after || hasBoundedScore(coach.before) || hasBoundedScore(coach.after) || !node.move || node.forced) return null;
+  const exactChoices = exactScoreLines(coach.choices);
   const side = node.move.color;
   const sign = side === 'w' ? 1 : -1;
   const played = command(node.move);
-  const bestMove = coach.best || coach.choices?.[0]?.pv?.[0];
+  const bestMove = coach.best || exactChoices[0]?.pv?.[0];
   if (!bestMove || bestMove === played) return null;
-  const best = (coach.choices || []).find(line => line.pv?.[0] === bestMove) || coach.before;
+  const best = exactChoices.find(line => line.pv?.[0] === bestMove) || coach.before;
   if (!best?.pv?.length) return null;
-  const actualLine = (coach.choices || []).find(line =>
+  const actualLine = exactChoices.find(line =>
     line.pv?.[0] === played && (line.depth || 0) >= (best.depth || 0) - 2);
   if (mateDistance(best, sign) === null &&
       (mateDistance(coach.after, sign) !== null || mateDistance(actualLine, sign) !== null)) return null;
