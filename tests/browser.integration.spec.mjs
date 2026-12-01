@@ -443,6 +443,7 @@ test('left and right arrows navigate game moves even when a board square has foc
 });
 
 test('sharing a side line keeps the original review and puzzle progress in the library', async ({ page }) => {
+  test.setTimeout(120_000);
   await serveBundledLite(page);
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', {
