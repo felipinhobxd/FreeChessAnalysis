@@ -1,6 +1,6 @@
 # Estado da pesquisa, produção e próximas validações
 
-Atualizado para a `main` em `962af3d`.
+Atualizado após o merge da auditoria documental na `main` (`fef0ce9`); Parte 1 em revisão nesta branch.
 
 Este documento separa três coisas que não devem ser misturadas: código que já está em produção, candidatos de pesquisa e evidência que ainda falta. “Passou nos testes” significa que as regressões conhecidas passaram; não significa que um modelo esteja calibrado para toda a população de partidas.
 
@@ -49,7 +49,7 @@ A ingestão valida estrutura, legalidade, hashes e consistência interna, mas o 
 
 ### Prioridade 0: correção e confiança
 
-- Corrigir e manter sincronizados os documentos das Partes 2/3/4/6. Os textos originais ainda diziam que as mudanças não estavam integradas.
+- **Parte 1 (auditoria):** `tools/PART-1-VALIDATION-AUDIT.md` registra a análise dos relatórios 10k, do benchmark de 90 puzzles positivos e dos testes do detector Brilliant. A auditoria não autoriza promover outro modelo nem alterar limiares táticos.
 - Fazer benchmark tático real com positivos e negativos, análise de erros e revisão humana. Não afrouxar detector de Brilliant com base somente em fixtures.
 - Reexecutar accuracy com holdout final realmente intocado e publicar resultados por modalidade/faixa; manter o modelo provisório se a nova validação não melhorar.
 
@@ -85,3 +85,12 @@ Os projetos foram estudados como referências de produto e metodologia. Não se 
 - [Lichess API usage tips](https://lichess.org/page/api-tips): uma requisição por vez e pausa de um minuto depois de HTTP 429.
 - [Chess.com move classifications](https://support.chess.com/en/articles/8572705-how-are-moves-classified-what-is-a-blunder-or-brilliant-etc): bandas publicadas, sem fórmula interna completa.
 
+
+
+## Parte 1 · Auditoria de validação
+
+**Concluída na branch `research/part1-validation-audit`; PR #36 aberta e em CI.** A revisão confirmou que o holdout do experimento 10k foi consultado novamente para avaliar o piso CP 2,25. O resultado mais baixo desse segundo teste é exploratório, não confirmação independente. O baseline em produção permanece provisório.
+
+O benchmark tático de 90 posições do Lichess é um teste de estresse composto somente por posições positivas. As taxas de sinais e correspondência de tema não são precisão nem recall. Os 24 fixtures sintéticos continuam sendo testes de regressão. A suíte de Brilliant tem cinco fixtures de regras de sacrifício, mas não contém anotação humana independente.
+
+A próxima validação quantitativa exige novos jogadores que não apareçam nos conjuntos já analisados. A próxima validação tática exige negativos representativos e revisão humana independente, além de posições positivas. Até lá, preservar parâmetros e limiares atuais.
