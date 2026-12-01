@@ -495,11 +495,24 @@ test('sharing a side line keeps the original review and puzzle progress in the l
   expect(archive[0].data.pgn).toContain('1. e4 e5');
   expect(archive[0].data.ply).toBe(0);
   expect(archive[0].analysis.positions).toHaveLength(8);
+  expect(archive[0].analysis.scoreBoundsVersion).toBe(1);
   expect(Object.values(archive[0].drills)).toEqual([expect.objectContaining({ status: 'solved' })]);
 
+  // Simulate a review saved before UCI score bounds were preserved.
+  await page.evaluate(async () => {
+    const { listStudies, putStudy } = await import('/study-storage.js');
+    const [record] = await listStudies();
+    const analysis = { ...record.analysis };
+    delete analysis.scoreBoundsVersion;
+    await putStudy({ ...record, date: Date.now() + 1000, analysis });
+  });
+  await page.reload();
+  await openBoard(page);
   await page.locator('#nav-library').click();
   await page.locator('#archive-list button').click();
-  await expect(page.locator('#report-status')).toContainText('Saved review');
+  await expect(page.locator('#report-status')).toContainText('Review complete · depth', { timeout: 90_000 });
+  await page.locator('#tab-puzzles').click();
+  await expect(page.locator('#puzzle-summary')).toContainText('1 de 1 resolvidos');
   await expect(page.locator('#move-list')).toContainText('Qxf7#');
 });
 
