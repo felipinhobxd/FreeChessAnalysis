@@ -120,3 +120,10 @@ A primeira implementação foi integrada à `main` pelo PR #24. O detector ativo
 O classificador ativo está em `dist/review-classification.js` e a prova de sacrifício material em `dist/brilliant-analysis.js`. A implementação exige um sacrifício voluntário legal, custo material líquido que não seja devolvido por trocas curtas, lance melhor ou quase melhor, posição resultante aceitável e evidência MultiPV coerente. Avaliações limitadas, alternativas ausentes ou linhas de profundidade incompatível fazem o detector se abster.
 
 **Limite ainda aberto:** a implementação não mede dificuldade humana de encontrar o lance. O código registra explicitamente `humanFindingDifficulty: 'not-measured'`; um proxy da estabilidade da busca não equivale a rótulo humano. Ainda falta um conjunto independente de lances brilhantes/não brilhantes anotados por pessoas para medir precisão e recall fora das fixtures.
+
+
+## Auditoria de validação concluída na Parte 1
+
+A suíte de `tests/brilliant-analysis.test.mjs` contém cinco fixtures sintéticas focadas na prova material: sacrifício voluntário com custo líquido, recaptura que devolve o material, lance forçado, oferta de peão e entrada inválida. Elas verificam essas regras específicas, mas não formam um conjunto de avaliação de qualidade em partidas reais.
+
+O classificador também registra explicitamente `humanFindingDifficulty: 'not-measured'`. A estabilidade da busca e a singularidade de uma linha não substituem a dificuldade humana de encontrar um lance. Ainda não há corpus independente de Brilliant/negativos anotados por humanos para estimar precisão e recall. Por isso, a auditoria não altera os limites do detector.
