@@ -512,7 +512,7 @@ test('sharing a side line keeps the original review and puzzle progress in the l
   await page.locator('#archive-list button').click();
   await expect(page.locator('#report-status')).toContainText('Review complete · depth', { timeout: 90_000 });
   await page.locator('#tab-puzzles').click();
-  await expect(page.locator('#puzzle-summary')).toContainText('1 de 1 resolvidos');
+  await expect(page.locator('#puzzle-summary')).toContainText('1 of 1 solved');
   await expect(page.locator('#move-list')).toContainText('Qxf7#');
 });
 
