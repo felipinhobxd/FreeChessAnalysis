@@ -7,7 +7,7 @@ test('Lichess opening explorer uses OAuth PKCE and queries Masters/rated games, 
   await page.route('https://lichess.org/oauth**', async route => {
     const requestUrl = new URL(route.request().url());
     authorizationRequest = requestUrl;
-    const redirect = new URL('/analysis', page.url());
+    const redirect = new URL(requestUrl.searchParams.get('redirect_uri'));
     redirect.searchParams.set('code', 'oauth_code_for_test');
     redirect.searchParams.set('state', requestUrl.searchParams.get('state'));
     await route.fulfill({ status: 302, headers: { location: redirect.toString() } });
