@@ -85,8 +85,9 @@ export function scheduleTrainingReview(previous, quality, now = Date.now()) {
 }
 
 export function trainingScheduleForDrill(drill, now = Date.now()) {
+  const hasSavedSchedule = drill?.schedule !== undefined && drill?.schedule !== null;
   const saved = normalizeTrainingSchedule(drill?.schedule);
-  if (saved) return saved;
+  if (saved || hasSavedSchedule) return saved;
   if (!['solved', 'failed'].includes(drill?.status) || !Number.isSafeInteger(now) || now < 0) return null;
   // Pre-Part-7 solved drills have no due date. Make them eligible immediately
   // without changing the original record until the player reviews them again.
