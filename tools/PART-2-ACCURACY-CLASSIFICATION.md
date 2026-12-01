@@ -85,7 +85,7 @@ O sinal é consistente nas três modalidades. Ainda assim, os resultados medem p
 
 A API pública do Chess.com fornece precisão agregada por jogador/partida, não rótulos oficiais CAPS2 nem rótulos oficiais de classificação para cada lance. Portanto, não é possível calcular precisão, recall ou taxa real de falsos positivos de Excellent, Good, Inaccuracy, Mistake e Blunder contra a classificação oficial apenas com esta base.
 
-A nova camada melhora a calibração do resultado esperado na validação, mas a qualidade final dos rótulos por lance ainda precisa de uma amostra rotulada por revisão oficial ou de uma avaliação manual controlada. Também é obrigatório repetir a validação em uma nova divisão por jogadores antes de integrar os parâmetros à produção.
+A nova camada melhora a calibração do resultado esperado na validação, mas a qualidade final dos rótulos por lance ainda precisa de uma amostra rotulada por revisão oficial ou de uma avaliação manual controlada. Antes de promover qualquer novo conjunto de parâmetros ao baseline de produção, é obrigatório repetir a validação em uma divisão por jogadores nova e intocada.
 
 O piso CP 2,25 continua experimental: o resultado anterior foi promissor, mas o teste correspondente não é um holdout intocado. O efeito também variou por faixa de rating.
 
