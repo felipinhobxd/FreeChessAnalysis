@@ -37,13 +37,10 @@ function savedRecord(id, date) {
 }
 
 test('archive UI shows history, local opening stats and round-trips a complete backup', async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem('move-by-move/language', 'pt-BR');
-    localStorage.setItem('move-by-move/engine-choice/v1', '1');
-    localStorage.setItem('move-by-move/community-consent/v3', 'declined');
-    localStorage.setItem('livro-de-lances/preferencias/v1', JSON.stringify({ 'engine-mode': 'lite', 'community-data': false }));
-  });
   await page.goto('/analysis');
+  await page.locator('#language-select').selectOption('pt-BR');
+  await page.locator('#community-consent-decline').click();
+  await page.locator('#language-enter').click();
   await expect(page.locator('#language-gate')).toBeHidden();
   const records = [
     savedRecord('a'.repeat(64), 1000),
