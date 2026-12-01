@@ -2537,7 +2537,7 @@ async function runReview() {
         })
         .catch(() => { /* Optional collection never blocks review. */ });
     }
-    studyAnalysis = { version: cacheVersion, depth, positions: path.map(node => ({ lines: node.lines, best: node.best })) };
+    studyAnalysis = { version: cacheVersion, scoreBoundsVersion, depth, positions: path.map(node => ({ lines: node.lines, best: node.best })) };
     scheduleStudy();
     $('report-status').textContent = 'Revisão concluída · profundidade ' + depth;
     readyEngine();
@@ -2730,6 +2730,7 @@ async function copyText(text, confirmation) {
 
 const archiveKey = 'livro-de-lances/arquivo/v1';
 const cacheVersion = 2;
+const scoreBoundsVersion = 1;
 
 function studyFingerprint() {
   if (!studyId) {
@@ -2793,7 +2794,18 @@ function restoreStudy(record, preservePly = false) {
   const path = mainPath();
   const saved = record?.analysis;
   if (saved?.version !== cacheVersion || !Array.isArray(saved.positions) ||
-      saved.positions.length !== path.length || !saved.positions.every(validEngineResult)) return false;
+      saved.positions.length !== path.length || !saved.positions.every(validEngineResult)) {
+    return false;
+  }
+  if (saved.scoreBoundsVersion !== scoreBoundsVersion) {
+    // Old cached scores did not preserve UCI bound flags. Do not reuse them as
+    // exact analysis, but retain any saved puzzle progress before re-analysis.
+    for (const [index, node] of path.entries()) {
+      const progress = record.drills?.[index];
+      if (progress) puzzleProgress.set(node.id, createPuzzleState(node, progress));
+    }
+    return false;
+  }
   studyId = Promise.resolve(record.id);
   studyAnalysis = saved;
   for (const [index, node] of path.entries()) {
