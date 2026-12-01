@@ -77,8 +77,8 @@ test('legacy completed puzzles without a schedule are immediately eligible', () 
 });
 
 test('due puzzles are sorted by due time and only valid saved schedules are returned', () => {
-  const later = scheduleTrainingReview(null, 5, NOW);
-  const earlier = scheduleTrainingReview(null, 5, NOW - TRAINING_DAY_MS);
+  const later = scheduleTrainingReview(null, 5, NOW - TRAINING_DAY_MS);
+  const earlier = scheduleTrainingReview(null, 5, NOW - 2 * TRAINING_DAY_MS);
   const drills = dueTrainingDrills({
     drills: {
       8: { status: 'solved', schedule: later },
