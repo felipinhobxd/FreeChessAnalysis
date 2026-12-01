@@ -638,6 +638,12 @@ test('win-loss accuracy is side-symmetric and game aggregation never mixes playe
     { move: { color: 'w' }, accuracy: 91 },
     { move: { color: 'w' }, accuracy: null, scoreBounded: true },
   ], 'w'), null);
+  const boundedPerformance = estimatePerformance(
+    [{}, { scoreBounded: true }],
+    'w',
+    { TimeControl: '600+0', Site: 'https://lichess.org' }
+  );
+  assert.equal(boundedPerformance.reason, 'bounded-score');
 });
 
 test('performance feature extraction skips the first two plies and keeps each side separate', () => {
