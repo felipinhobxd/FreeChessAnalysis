@@ -70,6 +70,10 @@ async function measureFullReview(browser, fixture, logicalProcessors) {
   await page.addInitScript(cores => {
     Object.defineProperty(navigator, 'hardwareConcurrency', { configurable: true, value: cores });
     Object.defineProperty(navigator, 'deviceMemory', { configurable: true, value: 4 });
+    // Model mobile Safari-like WebAssembly behavior: no cross-origin isolation
+    // and no SharedArrayBuffer, so the Lite build itself stays single-threaded.
+    Object.defineProperty(window, 'crossOriginIsolated', { configurable: true, value: false });
+    Object.defineProperty(window, 'SharedArrayBuffer', { configurable: true, value: undefined });
   }, logicalProcessors);
   const cdp = await context.newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });

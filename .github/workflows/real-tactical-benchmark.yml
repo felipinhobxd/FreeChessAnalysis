@@ -1,0 +1,46 @@
+name: Real tactical benchmark
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  lichess-real-puzzles:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install zstd and dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zstd
+          npm ci --include=dev
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: 2.9.8
+          cache: true
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - name: Sample real Lichess puzzle positions
+        run: node tools/sample-lichess-puzzles.mjs --per-theme 10
+      - name: Re-evaluate positions with Stockfish 19 Lite depth 14
+        run: npx playwright test tests/real-puzzle-benchmark.integration.spec.mjs
+        env:
+          CI: 'true'
+          REAL_PUZZLE_BENCHMARK: '1'
+      - name: Upload real tactical benchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-tactical-benchmark-${{ github.run_id }}
+          path: |
+            artifacts/lichess-real-puzzles.json
+            artifacts/real-tactical-benchmark.json
+          if-no-files-found: warn
+          retention-days: 30
