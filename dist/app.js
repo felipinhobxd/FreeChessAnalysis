@@ -5,6 +5,7 @@ import { missedOpportunity, shortMateAfter, aspectEvidence, aspectGrade } from '
 import { analyzePieceSacrifice } from './brilliant-analysis.js';
 import { syncSprites, resetSprites, liftSprite, moveLiftedSprite, releaseLiftedSprite } from './board-motion.js';
 import { Engine, analysisLimits } from './engine.js';
+import { exactScoreLines, hasBoundedScore } from './engine-score.js';
 import { isMobileReviewDevice, mobileReviewWorkerCount } from './mobile-review.js';
 import { compactSearchPosition, isIrreversibleTransition } from './engine-position.js';
 import { liveLinesFor, reviewLinesFor, reviewDataFromLive } from './analysis-reuse.js';
@@ -1414,13 +1415,23 @@ async function reviewExploration(node, engine, cache, depth, count, task, status
 
 function gradeMove(node, choices, best, index, searchHistory = null) {
   const before = choices[0];
-  const searchComplexity = searchComplexityEvidence(searchHistory);
-  node.coach = {before,after:node.evaluation,best,choices,searchHistory,searchComplexity};
   node.forced = new Chess(node.parent.fen).moves().length <= 1;
+  node.scoreBounded = !before || hasBoundedScore(before) || hasBoundedScore(node.evaluation);
+  if (node.scoreBounded) {
+    node.coach = null;
+    node.accuracy = null;
+    node.aspects = null;
+    node.chanceLost = null;
+    node.classification = null;
+    return;
+  }
+  const exactChoices = exactScoreLines(choices);
+  const searchComplexity = searchComplexityEvidence(searchHistory);
+  node.coach = {before,after:node.evaluation,best,choices:exactChoices,searchHistory,searchComplexity};
   node.accuracy = moveAccuracyBetween(before,node.evaluation,node.move.color,gameTimeClass(gameHeaders));
   node.aspects = null;
   node.chanceLost = missedOpportunity(Chess,node.parent,node);
-  node.classification = reviewClass(node,before,node.evaluation,best,choices,index);
+  node.classification = reviewClass(node,before,node.evaluation,best,exactChoices,index);
 }
 
 function moveSan(ChessClass,fen,command){try{return new ChessClass(fen).move(moveFromUci(command)).san}catch{return command||''}}
@@ -1632,9 +1643,11 @@ function renderCoach(node, path) {
   detail.append(head);
 
   const guide = reviewed.coach?.best ? inspectMove(Chess, reviewed) : null;
-  const reason = guide?.reason || (reviewed.move
-    ? 'A explicação aparece quando esta posição for revisada.'
-    : 'Selecione um lance no histórico ou no gráfico.');
+  const reason = guide?.reason || (reviewed.scoreBounded
+    ? translate('O Stockfish retornou um limite de avaliação, não um valor exato. Este lance ficou sem classificação para evitar uma conclusão incorreta.')
+    : reviewed.move
+      ? 'A explicação aparece quando esta posição for revisada.'
+      : 'Selecione um lance no histórico ou no gráfico.');
   detail.append(element('p', reason, 'coach-reason'));
   if (demo) {
     const frame = demo.frames[demo.index];
@@ -2339,7 +2352,7 @@ async function runReview() {
   progress.value = 0;
   $('review-btn').textContent = 'Parar';
   $('report-status').textContent = 'Iniciando Stockfish 19…';
-  for (const node of path) { node.classification = null; node.accuracy = null; node.coach = null; node.chanceLost = null; }
+  for (const node of path) { node.classification = null; node.accuracy = null; node.coach = null; node.chanceLost = null; node.scoreBounded = false; }
   render();
   let auxiliaryEngine = null;
   let abortAuxiliary = null;
