@@ -46,7 +46,7 @@ test('selects severe classifications before lower-priority candidates', () => {
 
   const result = selectCriticalReanalysis(path, { maxMoves: 2, maxPositions: 4 });
   assert.deepEqual(result.moves.map(item => item.index), [2, 1]);
-  assert.deepEqual(result.positions, [1, 2, 3]);
+  assert.deepEqual(result.positions, [0, 1, 2]);
   assert.ok(result.moves[0].reasons.includes('classification:blunder'));
 });
 
