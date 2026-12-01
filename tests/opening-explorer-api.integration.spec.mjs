@@ -15,13 +15,24 @@ test('Lichess opening explorer uses OAuth PKCE and queries Masters/rated games, 
 
   await page.route('https://lichess.org/api/token', async route => {
     const request = route.request();
+    if (request.method() === 'OPTIONS') {
+      await route.fulfill({
+        status: 204,
+        headers: {
+          'access-control-allow-origin': '*',
+          'access-control-allow-methods': 'POST, DELETE, OPTIONS',
+          'access-control-allow-headers': 'authorization, content-type',
+        },
+      });
+      return;
+    }
     if (request.method() === 'POST') {
       const body = new URLSearchParams(request.postData() || '');
       expect(body.get('grant_type')).toBe('authorization_code');
       expect(body.get('code')).toBe('oauth_code_for_test');
       expect(body.get('code_verifier')).toBeTruthy();
       expect(body.get('client_id')).toBe('freechessanalysis.vercel.app');
-      expect(body.get('redirect_uri')).toMatch(/\/analysis$/);
+      expect(body.get('redirect_uri')).toMatch(/\\/analysis$/);
       await route.fulfill({
         status: 200,
         headers: { 'access-control-allow-origin': '*' },
@@ -34,6 +45,8 @@ test('Lichess opening explorer uses OAuth PKCE and queries Masters/rated games, 
       });
       return;
     }
+    expect(request.method()).toBe('DELETE');
+    expect(request.headers().authorization).toBe('Bearer oauth_access_token_for_test');
     await route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } });
   });
 
