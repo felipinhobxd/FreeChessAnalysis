@@ -21,12 +21,12 @@ export const LICHESS_OAUTH_SESSION_KEY = 'move-by-move/lichess-oauth-session/v1'
 function toBase64Url(bytes) {
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/g, '');
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
-function randomBase64Url(byteLength = 32) {
+function randomBase64Url(byteLength = 32, cryptoProvider = globalThis.crypto) {
   const bytes = new Uint8Array(byteLength);
-  globalThis.crypto.getRandomValues(bytes);
+  cryptoProvider.getRandomValues(bytes);
   return toBase64Url(bytes);
 }
 
@@ -35,7 +35,7 @@ export async function createLichessOAuthAuthorizationUrl({
   cryptoProvider = globalThis.crypto,
   sessionStorage = globalThis.sessionStorage,
 } = {}) {
-  if (typeof redirectUri !== 'string' || !/^https?:\\/\\//.test(redirectUri)) {
+  if (typeof redirectUri !== 'string' || !/^https?:\/\//.test(redirectUri)) {
     throw new TypeError('A valid absolute redirect URI is required.');
   }
   if (!cryptoProvider?.subtle?.digest || !cryptoProvider?.getRandomValues) {
@@ -44,8 +44,8 @@ export async function createLichessOAuthAuthorizationUrl({
   if (!sessionStorage?.setItem) {
     throw new Error('Session storage is required for Lichess login.');
   }
-  const verifier = randomBase64Url(48);
-  const state = randomBase64Url(32);
+  const verifier = randomBase64Url(48, cryptoProvider);
+  const state = randomBase64Url(32, cryptoProvider);
   const digest = await cryptoProvider.subtle.digest(
     'SHA-256',
     new TextEncoder().encode(verifier),
@@ -72,7 +72,7 @@ export async function exchangeLichessOAuthCode({
   fetcher = globalThis.fetch,
 } = {}) {
   if (typeof code !== 'string' || !code || typeof codeVerifier !== 'string' || !codeVerifier ||
-      typeof redirectUri !== 'string' || !redirectUri) {
+  if (typeof redirectUri !== 'string' || !/^https?:\/\//.test(redirectUri)) {
     throw new TypeError('The Lichess authorization code and PKCE verifier are required.');
   }
   if (typeof fetcher !== 'function') throw new Error('Fetch is not available in this browser.');
