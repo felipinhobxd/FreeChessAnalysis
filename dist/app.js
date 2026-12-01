@@ -3,7 +3,7 @@ import { gameFingerprint, listStudies, getStudy, putStudy } from './study-storag
 import { createArchiveBackup, parseArchiveBackup, MAX_ARCHIVE_BACKUP_BYTES } from './archive-backup.js';
 import { summarizeCurrentReview, summarizePlayerHistory } from './player-history.js';
 import { exploreSavedOpenings } from './opening-explorer.js';
-import { fetchOpeningExplorer, validateLichessToken } from './opening-explorer-api.js';
+import { createLichessOAuthAuthorizationUrl, exchangeLichessOAuthCode, fetchOpeningExplorer, revokeLichessOAuthToken, validateLichessToken } from './opening-explorer-api.js';
 import { moveElapsedTimes, formatElapsedTime } from './move-timing.js';
 import { syncArchive, newSyncCode, syncCodeKey, validCode, prepareSyncArchive } from './study-cloud.js';
 import { missedOpportunity, shortMateAfter, aspectEvidence, aspectGrade } from './review-evidence.js';
@@ -243,6 +243,8 @@ const BOOK_REPLY = {
 const PREFS = ['review-depth', 'line-depth', 'multi-pv', 'show-arrow', 'show-coordinates', 'engine-mode', 'piece-set', 'sound-enabled', 'sound-volume', 'animation-speed', 'mate-enabled', 'community-data'];
 const TABS = ['import', 'report', 'lines', 'puzzles'];
 const lichessOpeningTokenKey = 'move-by-move/lichess-opening-explorer-token/v1';
+const lichessOAuthSessionKey = 'move-by-move/lichess-oauth-session/v1';
+let lichessOAuthFeedback = null;
 
 let reviewSide = 'all';
 let demo;
@@ -1079,6 +1081,55 @@ function savedLichessOpeningToken() {
   }
 }
 
+async function handleLichessOAuthCallback() {
+  const callback = new URL(location.href);
+  const code = callback.searchParams.get('code');
+  const state = callback.searchParams.get('state');
+  const error = callback.searchParams.get('error');
+  if (!code && !error) return;
+
+  const remaining = new URLSearchParams(callback.searchParams);
+  for (const key of ['code', 'state', 'error', 'error_description']) remaining.delete(key);
+  const cleanUrl = callback.pathname + (remaining.size ? '?' + remaining.toString() : '') + callback.hash;
+  history.replaceState(history.state, '', cleanUrl);
+
+  let saved;
+  try {
+    saved = JSON.parse(sessionStorage.getItem(lichessOAuthSessionKey) || 'null');
+    sessionStorage.removeItem(lichessOAuthSessionKey);
+  } catch {
+    saved = null;
+  }
+  const expectedRedirect = location.origin + location.pathname;
+  if (!saved || typeof saved.state !== 'string' || !state || saved.state !== state ||
+      saved.redirectUri !== expectedRedirect || !Number.isFinite(saved.createdAt) ||
+      Date.now() - saved.createdAt > 15 * 60 * 1000) {
+    lichessOAuthFeedback = 'A autorização do Lichess expirou ou não pôde ser validada. Tente conectar novamente.';
+    return;
+  }
+  if (error) {
+    lichessOAuthFeedback = error === 'access_denied'
+      ? 'A autorização do Lichess foi cancelada.'
+      : 'O Lichess não autorizou a conexão. Tente novamente.';
+    return;
+  }
+  if (!code || typeof saved.verifier !== 'string') {
+    lichessOAuthFeedback = 'A resposta de autorização do Lichess estava incompleta.';
+    return;
+  }
+  try {
+    const result = await exchangeLichessOAuthCode({
+      code,
+      codeVerifier: saved.verifier,
+      redirectUri: saved.redirectUri,
+    });
+    localStorage.setItem(lichessOpeningTokenKey, result.accessToken);
+    lichessOAuthFeedback = 'Conta do Lichess conectada com segurança neste navegador.';
+  } catch (error) {
+    lichessOAuthFeedback = error.message || 'Não foi possível concluir a conexão com o Lichess.';
+  }
+}
+
 function currentOpeningExplorerPosition() {
   const node = cursor || root;
   const moves = node ? pathTo(node).map(item => uci(item.move)) : [];
@@ -1098,42 +1149,31 @@ function appendOpeningExplorerStats(container) {
   );
 
   const auth = element('details', undefined, 'opening-explorer-auth');
-  const authSummary = element('summary', translate('Configurar token do Lichess'));
+  const authSummary = element('summary', translate('Conta do Lichess'));
   auth.append(authSummary);
   auth.append(element('p',
-    translate('A API oficial exige um token pessoal. Crie um token sem escopos na página do Lichess; ele só será usado em consultas de leitura diretamente do navegador.'),
+    translate('Conecte sua conta pelo Lichess. O FreeChessAnalysis não recebe sua senha e não solicita permissões para alterar sua conta.'),
     'opening-explorer-auth-note'
   ));
-  const link = element('a', translate('Gerar token pessoal do Lichess'));
-  link.href = 'https://lichess.org/account/oauth/token';
-  link.target = '_blank';
-  link.rel = 'noopener noreferrer';
-  auth.append(link);
-
-  const tokenLabel = element('label', translate('Token pessoal do Lichess'));
-  tokenLabel.htmlFor = 'opening-explorer-token';
-  const tokenInput = element('input');
-  tokenInput.id = 'opening-explorer-token';
-  tokenInput.type = 'password';
-  tokenInput.maxLength = 512;
-  tokenInput.autocomplete = 'off';
-  tokenInput.spellcheck = false;
-  tokenInput.placeholder = translate('Cole seu token pessoal aqui');
-  tokenInput.className = 'opening-explorer-token';
-  auth.append(tokenLabel, tokenInput);
 
   const authActions = element('div', undefined, 'opening-explorer-auth-actions');
-  const saveToken = element('button', translate('Salvar token neste navegador'), 'mini');
-  saveToken.type = 'button';
-  const clearToken = element('button', translate('Apagar token'), 'mini secondary');
-  clearToken.type = 'button';
-  authActions.append(saveToken, clearToken);
+  const connectButton = element('button', translate('Conectar com Lichess'), 'mini');
+  connectButton.type = 'button';
+  connectButton.id = 'opening-explorer-connect';
+  const disconnectButton = element('button', translate('Desconectar'), 'mini secondary');
+  disconnectButton.type = 'button';
+  disconnectButton.id = 'opening-explorer-disconnect';
+  const hasToken = Boolean(savedLichessOpeningToken());
+  disconnectButton.hidden = !hasToken;
+  authActions.append(connectButton, disconnectButton);
   auth.append(authActions);
-  const authStatus = element('p', savedLichessOpeningToken()
-    ? translate('Token salvo neste navegador. Ele não é enviado ao servidor do FreeChessAnalysis.')
-    : translate('Nenhum token salvo neste navegador.'), 'opening-explorer-auth-status');
+  const authStatus = element('p', hasToken
+    ? translate('Conta do Lichess conectada neste navegador.')
+    : translate(lichessOAuthFeedback || 'Conecte sua conta para consultar as estatísticas externas.'), 'opening-explorer-auth-status');
   auth.append(authStatus);
   section.append(auth);
+
+
 
   const filterRow = element('div', undefined, 'opening-explorer-filters');
   const ratingLabel = element('label', translate('Faixa de rating do Lichess'));
@@ -1187,26 +1227,35 @@ function appendOpeningExplorerStats(container) {
   const results = element('div', undefined, 'opening-explorer-results');
   section.append(status, results);
 
-  saveToken.onclick = () => {
-    const token = validateLichessToken(tokenInput.value);
-    if (!token) {
-      authStatus.textContent = translate('Token inválido. Use somente letras, números e sublinhados.');
-      return;
-    }
+  connectButton.onclick = async () => {
+    connectButton.disabled = true;
+    authStatus.textContent = translate('Abrindo a autorização segura do Lichess…');
     try {
-      localStorage.setItem(lichessOpeningTokenKey, token);
-      tokenInput.value = '';
-      authStatus.textContent = translate('Token salvo neste navegador. Ele não é enviado ao servidor do FreeChessAnalysis.');
-      buttons.forEach(button => { button.disabled = false; });
-    } catch {
-      authStatus.textContent = translate('Não foi possível salvar o token neste navegador.');
+      const redirectUri = location.origin + location.pathname;
+      const authorizationUrl = await createLichessOAuthAuthorizationUrl({ redirectUri });
+      location.assign(authorizationUrl);
+    } catch (error) {
+      authStatus.textContent = translate(error.message || 'Não foi possível iniciar a autorização do Lichess.');
+      connectButton.disabled = false;
     }
   };
-  clearToken.onclick = () => {
-    try { localStorage.removeItem(lichessOpeningTokenKey); } catch { /* Storage is optional. */ }
-    tokenInput.value = '';
-    buttons.forEach(button => { button.disabled = true; });
-    authStatus.textContent = translate('Token removido. Configure um token para consultar o Lichess.');
+  disconnectButton.onclick = async () => {
+    const token = savedLichessOpeningToken();
+    if (!token) return;
+    disconnectButton.disabled = true;
+    try {
+      await revokeLichessOAuthToken({ token });
+      lichessOAuthFeedback = 'Token do Lichess revogado e removido deste navegador.';
+      authStatus.textContent = translate(lichessOAuthFeedback);
+    } catch {
+      lichessOAuthFeedback = 'Token removido deste navegador, mas não foi possível confirmar a revogação no Lichess.';
+      authStatus.textContent = translate(lichessOAuthFeedback);
+    } finally {
+      try { localStorage.removeItem(lichessOpeningTokenKey); } catch { /* Storage is optional. */ }
+      buttons.forEach(button => { button.disabled = true; });
+      disconnectButton.hidden = true;
+      disconnectButton.disabled = false;
+    }
   };
 
   function renderStats(data) {
@@ -3991,6 +4040,7 @@ try {
   $('submit').disabled = true;
   $('free-board').disabled = true;
   Chess = await loadChess();
+  await handleLichessOAuthCallback();
   bindEvents();
   setGame();
   $('submit').disabled = false;
