@@ -15,16 +15,18 @@ Cada resposta mostra o volume da amostra, resultados de brancas/empates/pretas, 
 
 ## Autenticação e privacidade
 
-A especificação oficial atual exige OAuth2 nos endpoints do Opening Explorer e usa o host `explorer.lichess.org`, não `lichess.org`. Por isso, a aplicação não usa o antigo host `explorer.lichess.ovh` nem embute credenciais compartilhadas.
+A especificação oficial atual exige OAuth2 nos endpoints do Opening Explorer. O projeto usa o fluxo **Authorization Code com PKCE (S256)**, adequado a aplicativos públicos no navegador e sem necessidade de segredo de cliente.
 
 Para habilitar consultas:
-1. Abra [tokens pessoais do Lichess](https://lichess.org/account/oauth/token).
-2. Crie um token sem escopos/permissões.
-3. Cole o token em **Configurar token do Lichess** e salve neste navegador.
+1. Clique em **Conectar com Lichess**.
+2. O Lichess abrirá a página oficial de autorização. Entre na sua conta e aprove.
+3. Você retornará ao FreeChessAnalysis, que valida o parâmetro `state` e troca o código temporário pelo token usando o `code_verifier`.
 
-O token fica apenas no `localStorage` deste navegador e é enviado no cabeçalho `Authorization: Bearer` diretamente a `explorer.lichess.org`. Ele não é enviado ao backend do FreeChessAnalysis nem à coleta comunitária. O aplicativo não mostra o token de volta depois de salvá-lo. Como qualquer dado mantido em `localStorage`, ele está acessível a scripts executados na mesma origem; use um token sem escopos e revogue-o nas configurações do Lichess quando não quiser mais utilizá-lo.
+O aplicativo usa o identificador público `freechessanalysis.vercel.app`, não solicita escopos de escrita e nunca recebe sua senha. O verificador PKCE e o estado aleatório ficam temporariamente no `sessionStorage`; o token de acesso fica no `localStorage` deste navegador para evitar novo login a cada visita. O navegador envia o token diretamente à Lichess no cabeçalho `Authorization: Bearer`, nunca ao backend do FreeChessAnalysis ou à coleta comunitária.
 
-A consulta só ocorre depois de clicar em um dos botões. A aplicação envia o FEN da posição raiz e os lances UCI até a posição selecionada, não o PGN completo nem os nomes dos jogadores. A política de privacidade do usuário e as restrições da API continuam aplicáveis.
+O painel tem um botão **Desconectar** que tenta revogar o token pela API oficial e, em seguida, remove a cópia local. O token continua sujeito às regras de segurança do navegador: scripts executados na mesma origem podem acessar o `localStorage`. Use o site oficial e mantenha o navegador atualizado. Os tokens OAuth do Lichess são de longa duração (aproximadamente um ano) e não têm refresh token; a reconexão é feita pelo fluxo PKCE.
+
+A consulta só ocorre depois de clicar em um dos botões. A aplicação envia o FEN da posição raiz e os lances UCI até a posição selecionada, não o PGN completo nem os nomes dos jogadores. O fluxo OAuth não solicita permissões para alterar sua conta. A política de privacidade do usuário e as restrições da API continuam aplicáveis.
 
 ## Cache e limite de taxa
 
@@ -37,7 +39,7 @@ A consulta só ocorre depois de clicar em um dos botões. A aplicação envia o 
 
 ## Validação e limites
 
-- Testes unitários cobrem a construção dos URLs, validação de token, normalização, cache, serialização de consultas e cooldown após HTTP 429.
+- Testes unitários cobrem a construção dos URLs, PKCE S256, `state`, troca e revogação do token, normalização, cache, serialização de consultas e cooldown após HTTP 429.
 - Um teste Playwright usa respostas simuladas para confirmar o cabeçalho Authorization, a posição/FEN consultada, as duas bases e a criação de uma variante a partir de uma continuação.
 - As porcentagens são resultados da amostra da fonte selecionada, não previsões de força ou garantias sobre o resultado de uma partida.
 - As amostras Masters e Lichess têm populações diferentes; não compare diretamente os seus totais ou percentuais sem considerar essa diferença.
@@ -50,5 +52,6 @@ A consulta só ocorre depois de clicar em um dos botões. A aplicação envia o 
 - [Especificação Masters](https://github.com/lichess-org/api/blob/master/doc/specs/tags/openingexplorer/masters.yaml)
 - [Especificação Lichess games](https://github.com/lichess-org/api/blob/master/doc/specs/tags/openingexplorer/lichess.yaml)
 - [Dicas oficiais de uso da API](https://lichess.org/page/api-tips)
-- [Criar/revogar token pessoal](https://lichess.org/account/oauth/token)
+- [OAuth2 e autenticação PKCE](https://github.com/lichess-org/api/blob/master/doc/specs/tags/oauth/oauth.yaml)
+- [Obter/revogar token OAuth](https://github.com/lichess-org/api/blob/master/doc/specs/tags/oauth/api-token.yaml)
 
