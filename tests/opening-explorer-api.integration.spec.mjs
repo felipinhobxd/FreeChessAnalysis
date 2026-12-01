@@ -197,8 +197,8 @@ test('Lichess opening explorer uses OAuth PKCE and queries Masters/rated games, 
   await expect(connectedExplorer.locator('.opening-explorer-auth-status')).toContainText('connected in this browser');
 
   await connectedExplorer.locator('#opening-explorer-masters').click();
-  await expect(connectedExplorer.locator('#opening-explorer-results')).toContainText('Italian Game');
-  await expect(connectedExplorer.locator('#opening-explorer-results')).toContainText('3,000');
+  await expect(connectedExplorer.locator('.opening-explorer-results')).toContainText('Italian Game');
+  await expect(connectedExplorer.locator('.opening-explorer-results')).toContainText('3,000');
   expect(explorerRequests).toHaveLength(1);
   const masterRequest = new URL(explorerRequests[0].url);
   expect(masterRequest.pathname).toBe('/masters');
@@ -207,7 +207,7 @@ test('Lichess opening explorer uses OAuth PKCE and queries Masters/rated games, 
   expect(explorerRequests[0].authorization).toBe('Bearer oauth_access_token_for_test');
 
   await connectedExplorer.locator('#opening-explorer-lichess').click();
-  await expect(connectedExplorer.locator('#opening-explorer-results')).toContainText('Italian Game');
+  await expect(connectedExplorer.locator('.opening-explorer-results')).toContainText('Italian Game');
   expect(explorerRequests).toHaveLength(2);
   const lichessRequest = new URL(explorerRequests[1].url);
   expect(lichessRequest.pathname).toBe('/lichess');
