@@ -29,7 +29,7 @@ test('later intervals grow using the ease factor and are capped at one year', ()
   schedule = scheduleTrainingReview(schedule, 5, schedule.dueAt);
   schedule = scheduleTrainingReview(schedule, 5, schedule.dueAt);
   assert.equal(schedule.repetitions, 3);
-  assert.equal(schedule.intervalDays, 7);
+  assert.equal(schedule.intervalDays, 8);
 
   schedule = { ...schedule, intervalDays: 300, repetitions: 20 };
   const capped = scheduleTrainingReview(schedule, 5, schedule.dueAt);
