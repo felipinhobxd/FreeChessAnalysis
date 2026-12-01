@@ -1,4 +1,5 @@
 const MAX_ELAPSED_SECONDS = 60 * 60;
+const STANDARD_START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const TIME_PATTERN = /^(?:(\d+):)?(\d{1,2}):(\d{2})(?:\.(\d+))?$/;
 
 function parseTimeValue(value) {
@@ -61,10 +62,9 @@ export function moveElapsedTimeDetails(moves, comments = [], timeControl = '') {
   }
 
   const control = parseTimeControl(timeControl);
-  const previousClock = {
-    w: control?.base ?? null,
-    b: control?.base ?? null,
-  };
+  // In a PGN fragment, the first observed clock per side can only anchor later moves.
+  const initialClock = moves[0]?.before === STANDARD_START_FEN ? control?.base ?? null : null;
+  const previousClock = { w: initialClock, b: initialClock };
   const result = Array(moves.length).fill(null);
 
   moves.forEach((move, index) => {

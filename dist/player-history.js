@@ -7,15 +7,32 @@ import { opportunityPattern, patternDetails } from './review-insights.js';
 import { moveElapsedTimeDetails, normalizeTimeControl } from './move-timing.js';
 
 const ERROR_CLASSES = new Set(['inaccuracy', 'mistake', 'blunder']);
-const UCI = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
+const playerKey = name => String(name || '').trim().toLowerCase();
+
+function readStoredGame(pgn, ChessClass) {
+  try {
+    const chess = new ChessClass();
+    chess.loadPgn(pgn);
+    const headers = chess.getHeaders();
+    const moves = chess.history({ verbose: true });
+    // Archive IDs can differ when an import includes additional PGN headers.
+    const key = JSON.stringify([
+      playerKey(headers.White), playerKey(headers.Black), moves[0]?.before ?? chess.fen(),
+      moves.map(move => move.from + move.to + (move.promotion || '')),
+    ]);
+    return { chess, headers, moves, key };
+  } catch {
+    return null;
+  }
+}
 
 function monthOf(record, headers) {
   const pgnDate = /^\d{4}\.\d{2}\.\d{2}$/.test(headers.Date || '')
     ? headers.Date.replaceAll('.', '-').slice(0, 7)
     : null;
   if (pgnDate) return pgnDate;
-  const timestamp = Number(record.date);
-  return Number.isFinite(timestamp) ? new Date(timestamp).toISOString().slice(0, 7) : 'unknown';
+  const date = new Date(Number(record.date));
+  return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 7) : 'unknown';
 }
 
 function exactLine(position) {
@@ -75,21 +92,14 @@ function emptyTimingSide() {
   };
 }
 
-function evaluateStoredReview(record, ChessClass, {
-  missedOpportunityFn = missedOpportunity,
-  moveTimingFn = moveElapsedTimeDetails,
-} = {}) {
-  const pgn = record?.data?.pgn;
-  const positions = record?.analysis?.positions;
-  if (typeof pgn !== 'string' || !Array.isArray(positions)) return null;
-  if (record.analysis.version !== 2 || record.analysis.scoreBoundsVersion !== 1) return null;
+function evaluateStoredReview(record, { chess, headers, moves }, ChessClass, {
+  missedOpportunityFn,
+  moveTimingFn,
+}) {
+  const { positions } = record.analysis;
+  if (record.analysis.version !== 2 || record.analysis.scoreBoundsVersion !== 1 ||
+      positions.length !== moves.length + 1) return null;
   try {
-    if (typeof ChessClass !== 'function') return null;
-    const chess = new ChessClass();
-    chess.loadPgn(pgn);
-    const headers = chess.getHeaders();
-    const moves = chess.history({ verbose: true });
-    if (positions.length !== moves.length + 1) return null;
 
     const sides = { w: emptySide(), b: emptySide() };
     const patterns = { w: {}, b: {} };
@@ -163,7 +173,7 @@ function evaluateStoredReview(record, ChessClass, {
         if (pattern) {
           patterns[move.color][pattern] = (patterns[move.color][pattern] || 0) + 1;
           const examples = patternExamples[move.color][pattern] || (patternExamples[move.color][pattern] = []);
-          if (examples.length < 3) {
+          if (examples.length === 0 && typeof record.id === 'string' && record.id) {
             examples.push({
               recordId: record.id || null,
               ply: index + 1,
@@ -176,7 +186,7 @@ function evaluateStoredReview(record, ChessClass, {
         }
       }
     }
-    return { headers, sides, patterns, patternExamples, timingBySide, timeControl, unclassifiedTimedMoves };
+    return { sides, patterns, patternExamples, timingBySide, timeControl, unclassifiedTimedMoves };
   } catch {
     return null;
   }
@@ -195,7 +205,7 @@ function median(values) {
 function summarizeTiming(group) {
   const errorCoverage = group.errorDecisions ? group.errorSeconds.length / group.errorDecisions : 0;
   const otherCoverage = group.otherDecisions ? group.otherSeconds.length / group.otherDecisions : 0;
-  const enoughEvidence = group.games >= 3 &&
+  const enoughEvidence = group.timedErrorGames >= 3 && group.timedOtherGames >= 3 &&
     group.errorSeconds.length >= 5 &&
     group.otherSeconds.length >= 10 &&
     errorCoverage >= 0.3 &&
@@ -203,6 +213,8 @@ function summarizeTiming(group) {
   return {
     timeControl: group.timeControl,
     games: group.games,
+    timedErrorGames: group.timedErrorGames,
+    timedOtherGames: group.timedOtherGames,
     errorDecisions: group.errorDecisions,
     otherDecisions: group.otherDecisions,
     errorCount: group.errorSeconds.length,
@@ -224,32 +236,34 @@ export function summarizePlayerHistory(records, ChessClass, {
   moveTimingFn = moveElapsedTimeDetails,
 } = {}) {
   const players = new Map();
+  const seenGames = new Set();
   let eligibleGames = 0;
   let skippedGames = 0;
 
   for (const record of records || []) {
-    if (!record?.analysis?.positions || !record.data?.pgn) { skippedGames++; continue; }
-    const derived = evaluateStoredReview(record, ChessClass, { missedOpportunityFn, moveTimingFn });
-    const storedMetrics = record.metrics?.version === 1 && record.metrics.sides
-      ? record.metrics.sides
-      : null;
-    const snapshot = derived
-      ? { ...derived, sides: storedMetrics || derived.sides }
-      : storedMetrics
-        ? { headers: (() => {
-            try { const chess = new ChessClass(); chess.loadPgn(record.data.pgn); return chess.getHeaders(); }
-            catch { return {}; }
-          })(), sides: storedMetrics }
-        : null;
-    if (!snapshot) { skippedGames++; continue; }
+    if (!Array.isArray(record?.analysis?.positions) || typeof record.data?.pgn !== 'string') {
+      skippedGames++;
+      continue;
+    }
+    const game = readStoredGame(record.data.pgn, ChessClass);
+    if (!game || seenGames.has(game.key)) { skippedGames++; continue; }
+    const { headers } = game;
+    const whiteKey = playerKey(headers.White);
+    const blackKey = playerKey(headers.Black);
+    if (whiteKey && whiteKey !== '?' && whiteKey === blackKey) { skippedGames++; continue; }
 
+    const derived = evaluateStoredReview(record, game, ChessClass, { missedOpportunityFn, moveTimingFn });
+    const storedMetrics = record.metrics?.version === 1 ? record.metrics.sides : null;
+    const sides = storedMetrics || derived?.sides;
+    if (!sides) { skippedGames++; continue; }
+
+    seenGames.add(game.key);
     eligibleGames++;
-    const headers = snapshot.headers || {};
     const month = monthOf(record, headers);
     for (const color of ['w', 'b']) {
-      const name = String(headers[color === 'w' ? 'White' : 'Black'] || (color === 'w' ? 'Brancas' : 'Pretas')).trim();
+      const name = String(headers[color === 'w' ? 'White' : 'Black'] || '').trim();
       if (!name || name === '?') continue;
-      const key = name.toLocaleLowerCase();
+      const key = playerKey(name);
       if (!players.has(key)) players.set(key, {
         name, games: 0, decisions: 0, errors: 0, inaccuracies: 0, mistakes: 0, blunders: 0,
         bestMoves: 0, forced: 0, unscored: 0, months: new Map(),
@@ -257,7 +271,7 @@ export function summarizePlayerHistory(records, ChessClass, {
         phases: { opening: { decisions: 0, errors: 0 }, middlegame: { decisions: 0, errors: 0 }, endgame: { decisions: 0, errors: 0 } },
       });
       const player = players.get(key);
-      const stats = snapshot.sides[color];
+      const stats = sides[color];
       if (!stats) continue;
       player.games++;
       for (const field of ['decisions', 'errors', 'inaccuracies', 'mistakes', 'blunders', 'bestMoves', 'forced', 'unscored']) {
@@ -268,40 +282,36 @@ export function summarizePlayerHistory(records, ChessClass, {
         player.phases[phase].errors += Number(stats.phases?.[phase]?.errors) || 0;
       }
 
-      const patternCounts = { ...(stats.patterns && typeof stats.patterns === 'object' ? stats.patterns : {}) };
-      for (const [pattern, count] of Object.entries(snapshot.patterns?.[color] || {})) {
-        patternCounts[pattern] = Math.max(Number(patternCounts[pattern]) || 0, Number(count) || 0);
-      }
-      for (const [pattern, rawCount] of Object.entries(patternCounts)) {
-        const count = Number.isSafeInteger(rawCount) && rawCount > 0 ? Math.min(rawCount, 2000) : 0;
-        if (!count) continue;
+      for (const [pattern, count] of Object.entries(derived?.patterns[color] || {})) {
+        const [example] = derived.patternExamples[color][pattern] || [];
+        if (!example) continue;
         const aggregate = player.patterns.get(pattern) || { key: pattern, count: 0, games: 0, examples: [] };
         aggregate.count += count;
         aggregate.games++;
-        const examples = snapshot.patternExamples?.[color]?.[pattern] || [];
-        for (const example of examples) {
-          if (aggregate.examples.length >= 3) break;
-          aggregate.examples.push(example);
-        }
+        if (aggregate.examples.length < 3) aggregate.examples.push(example);
         player.patterns.set(pattern, aggregate);
       }
 
-      const timing = snapshot.timingBySide?.[color];
-      if (timing && snapshot.timeControl) {
-        const group = player.timingByControl.get(snapshot.timeControl) || {
-          timeControl: snapshot.timeControl,
+      const timing = derived?.timingBySide[color];
+      if (timing && derived.timeControl) {
+        const group = player.timingByControl.get(derived.timeControl) || {
+          timeControl: derived.timeControl,
           games: 0,
+          timedErrorGames: 0,
+          timedOtherGames: 0,
           errorDecisions: 0,
           otherDecisions: 0,
           errorSeconds: [],
           otherSeconds: [],
         };
-        if (timing.errorDecisions || timing.otherDecisions) group.games++;
-        group.errorDecisions += Number(timing.errorDecisions) || 0;
-        group.otherDecisions += Number(timing.otherDecisions) || 0;
-        group.errorSeconds.push(...(Array.isArray(timing.errorSeconds) ? timing.errorSeconds.filter(Number.isFinite) : []));
-        group.otherSeconds.push(...(Array.isArray(timing.otherSeconds) ? timing.otherSeconds.filter(Number.isFinite) : []));
-        player.timingByControl.set(snapshot.timeControl, group);
+        if (timing.errorSeconds.length || timing.otherSeconds.length) group.games++;
+        if (timing.errorSeconds.length) group.timedErrorGames++;
+        if (timing.otherSeconds.length) group.timedOtherGames++;
+        group.errorDecisions += timing.errorDecisions;
+        group.otherDecisions += timing.otherDecisions;
+        for (const seconds of timing.errorSeconds) group.errorSeconds.push(seconds);
+        for (const seconds of timing.otherSeconds) group.otherSeconds.push(seconds);
+        player.timingByControl.set(derived.timeControl, group);
       }
       if (derived && !derived.timeControl) {
         player.unclassifiedTimedMoves += Number(derived.unclassifiedTimedMoves?.[color]) || 0;
@@ -318,7 +328,7 @@ export function summarizePlayerHistory(records, ChessClass, {
   const result = [...players.values()].map(player => {
     const enoughEvidence = player.games >= 3 && player.decisions >= 30;
     const patterns = [...player.patterns.values()]
-      .filter(item => enoughEvidence && item.count >= 3 && item.games >= 2)
+      .filter(item => enoughEvidence && item.games >= 3)
       .map(item => ({
         ...item,
         ...(patternDetails(item.key) || { key: item.key, label: item.key, advice: 'Revise as posições de exemplo antes de tirar uma conclusão.' }),

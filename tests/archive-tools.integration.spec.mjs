@@ -23,10 +23,10 @@ function sideStats() {
   };
 }
 
-function savedRecord(id, date, drills = {}) {
+function savedRecord(id, date, drills = {}, pgn = PGN) {
   const line = { type: 'cp', value: 20, white: 20, depth: 14, pv: ['e2e4'] };
   return {
-    id, date, name: 'Alice × Bob', data: { pgn: PGN, ply: 0 },
+    id, date, name: 'Alice × Bob', data: { pgn, ply: 0 },
     analysis: {
       version: 2, scoreBoundsVersion: 1, depth: 14,
       positions: Array.from({ length: 7 }, () => ({ lines: [line], best: 'e2e4' })),
@@ -51,8 +51,9 @@ test('archive UI shows history, local opening stats and round-trips a complete b
     savedRecord('a'.repeat(64), 1000, {
       1: { status: 'solved', lives: 3, attempts: 1, answer: 'e2e4', schedule: dueSchedule },
     }),
-    savedRecord('b'.repeat(64), 2000),
-    savedRecord('c'.repeat(64), 3000),
+    savedRecord('b'.repeat(64), 2000, {}, PGN.replace('Nf6 1-0', 'a6 1-0')),
+    savedRecord('c'.repeat(64), 3000, {}, PGN.replace('Nf6 1-0', 'h6 1-0')),
+    savedRecord('e'.repeat(64), 2000, {}, PGN.replace('Archive tools fixture', 'Duplicate import')),
   ];
   await page.evaluate(async entries => {
     const storage = await import('/study-storage.js');
@@ -66,12 +67,13 @@ test('archive UI shows history, local opening stats and round-trips a complete b
   await page.locator('#archive-history').click();
   await expect(page.locator('#archive-history-panel')).toBeVisible();
   await expect(page.locator('#archive-history-content')).toContainText('Alice');
+  await expect(page.locator('#archive-history-content')).toContainText('3 partidas incluídas · 1');
   await expect(page.locator('#archive-history-content')).toContainText('30');
   await expect(page.locator('#archive-history-content')).toContainText('Evolução mensal');
 
   await page.locator('#archive-openings').click();
   await expect(page.locator('#archive-openings-panel')).toBeVisible();
-  await expect(page.locator('#archive-openings-content')).toContainText('3 partidas identificadas');
+  await expect(page.locator('#archive-openings-content')).toContainText('4 partidas identificadas');
   await expect(page.locator('#archive-openings-content')).toContainText('French Defense');
 
   const downloadPromise = page.waitForEvent('download');
@@ -92,5 +94,5 @@ test('archive UI shows history, local opening stats and round-trips a complete b
   await expect.poll(async () => page.evaluate(async () => {
     const storage = await import('/study-storage.js');
     return (await storage.listStudies()).length;
-  })).toBe(4);
+  })).toBe(5);
 });

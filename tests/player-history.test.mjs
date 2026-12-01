@@ -11,13 +11,14 @@ const PGN = `[Event "History fixture"]
 
 1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 1-0`;
 
-function savedGame({ boundedIndex = -1, date = 1000, id = 'a'.repeat(64), timeControl = null } = {}) {
-  const pgn = timeControl
-    ? PGN.replace('[Result "1-0"]', '[Result "1-0"]\n[TimeControl "' + timeControl + '"]')
-    : PGN;
-  const chess = new Chess();
-  chess.loadPgn(pgn);
-  const moves = chess.history({ verbose: true });
+const BLACK_LAST_MOVES = ['Bc5', 'Nf6', 'd6', 'a6', 'h6', 'g6', 'b6', 'Be7', 'f6', 'f5', 'd5'];
+
+function savedGame({ boundedIndex = -1, date = 1000, id = 'a'.repeat(64), timeControl = null, variant = 0, withClock = true } = {}) {
+  let pgn = PGN.replace('Bc5 1-0', BLACK_LAST_MOVES[variant] + ' 1-0');
+  if (timeControl) pgn = pgn.replace('[Result "1-0"]', '[Result "1-0"]\n[TimeControl "' + timeControl + '"]');
+  if (timeControl && withClock) {
+    pgn = pgn.replace('e4 e5 2. Nf3 Nc6 3. Bc4', 'e4 {[%emt 0:00:11]} e5 2. Nf3 {[%emt 0:00:03]} Nc6 3. Bc4 {[%emt 0:00:07]}');
+  }
   const scores = [500, -500, -500, 500, 500, -500, -500];
   const positions = scores.map((white, index) => ({
     lines: [{
@@ -70,6 +71,7 @@ test('cross-game profile flags only tactical motifs repeated across different ga
   const records = Array.from({ length: 11 }, (_, index) => savedGame({
     id: index.toString(16).padStart(64, '0'),
     date: 1000 + index * 1000,
+    variant: index,
   }));
   const result = summarizePlayerHistory(records, Chess, {
     missedOpportunityFn: (_ChessClass, _before, node) =>
@@ -81,10 +83,10 @@ test('cross-game profile flags only tactical motifs repeated across different ga
   assert.equal(alice.decisions, 33);
   assert.equal(alice.patterns[0].key, 'fork');
   assert.equal(alice.patterns[0].label, 'Garfo');
-  assert.equal(alice.patterns[0].count, 22);
+  assert.equal(alice.patterns[0].count, 33);
   assert.equal(alice.patterns[0].games, 11);
   assert.equal(alice.patterns[0].confidence, 'strong');
-  assert.equal(alice.patterns[0].examples.length, 3);
+  assert.equal(new Set(alice.patterns[0].examples.map(example => example.recordId)).size, 3);
   assert.equal(bob.patterns.length, 0);
 });
 
@@ -92,21 +94,21 @@ test('clock comparison stays separated by supported time control and requires br
   const records = Array.from({ length: 11 }, (_, index) => savedGame({
     id: index.toString(16).padStart(64, '0'),
     date: 1000 + index * 1000,
-    timeControl: '300+5',
+    timeControl: index === 10 ? '180+2' : '300+5',
+    variant: index,
   }));
-  const result = summarizePlayerHistory(records, Chess, {
-    missedOpportunityFn: () => null,
-    moveTimingFn: moves => moves.map((_, index) => ({ seconds: 5 + index, source: 'emt' })),
-  });
+  const result = summarizePlayerHistory(records, Chess, { missedOpportunityFn: () => null });
   const alice = result.players.find(player => player.name === 'Alice');
-  assert.equal(alice.timing.length, 1);
+  assert.equal(alice.timing.length, 2);
   assert.equal(alice.timing[0].timeControl, '300+5');
-  assert.equal(alice.timing[0].games, 11);
-  assert.equal(alice.timing[0].errorCount, 22);
-  assert.equal(alice.timing[0].otherCount, 11);
+  assert.equal(alice.timing[0].games, 10);
+  assert.equal(alice.timing[0].errorCount, 20);
+  assert.equal(alice.timing[0].otherCount, 10);
   assert.equal(alice.timing[0].enoughEvidence, true);
-  assert.ok(alice.timing[0].errorMedian > 0);
-  assert.ok(alice.timing[0].otherMedian > 0);
+  assert.equal(alice.timing[0].errorMedian, 9);
+  assert.equal(alice.timing[0].otherMedian, 3);
+  assert.equal(alice.timing[1].timeControl, '180+2');
+  assert.equal(alice.timing[1].enoughEvidence, false);
 });
 
 test('historical patterns remain hidden when the player has too few games', () => {
@@ -132,4 +134,55 @@ test('current review snapshots use only evaluated non-forced moves', () => {
   assert.equal(snapshot.sides.w.bestMoves, 1);
   assert.equal(snapshot.sides.b.decisions, 0);
   assert.equal(snapshot.sides.b.forced, 1);
+});
+
+test('copies with different archive IDs and PGN tags contribute one game', () => {
+  const game = savedGame({ timeControl: '300+5' });
+  const copies = Array.from({ length: 12 }, (_, index) => ({
+    ...game,
+    id: index.toString(16).padStart(64, '0'),
+    data: { ...game.data, pgn: game.data.pgn.replace('[Event "History fixture"]', '[Event "Copy ' + index + '"]') },
+  }));
+  const result = summarizePlayerHistory(copies, Chess, {
+    missedOpportunityFn: () => ({ kind: 'attack', motif: 'fork' }),
+  });
+  const alice = result.players.find(player => player.name === 'Alice');
+  assert.equal(result.eligibleGames, 1);
+  assert.equal(result.skippedGames, 11);
+  assert.equal(alice.games, 1);
+  assert.equal(alice.timing[0].games, 1);
+  assert.deepEqual(alice.patterns, []);
+});
+
+test('legacy summary counts alone do not establish recurring tactical evidence', () => {
+  const records = Array.from({ length: 11 }, (_, variant) => {
+    const record = savedGame({ variant });
+    record.metrics = { version: 1, sides: { w: { decisions: 3, patterns: { fork: 3 } } } };
+    return record;
+  });
+  const result = summarizePlayerHistory(records, Chess, { missedOpportunityFn: () => null });
+  const alice = result.players.find(player => player.name === 'Alice');
+  assert.equal(alice.decisions, 33);
+  assert.deepEqual(alice.patterns, []);
+});
+
+test('unmeasured games do not count as sources of time observations', () => {
+  const records = Array.from({ length: 4 }, (_, variant) =>
+    savedGame({ variant, timeControl: '300+5', withClock: variant === 0 }));
+  const result = summarizePlayerHistory(records, Chess, { missedOpportunityFn: () => null });
+  const [timing] = result.players.find(player => player.name === 'Alice').timing;
+  assert.equal(timing.games, 1);
+  assert.equal(timing.timedErrorGames, 1);
+  assert.equal(timing.timedOtherGames, 1);
+  assert.equal(timing.errorDecisions, 8);
+  assert.equal(timing.otherDecisions, 4);
+  assert.equal(timing.enoughEvidence, false);
+});
+
+test('matching player names on both sides do not create ambiguous history', () => {
+  const record = savedGame();
+  record.data.pgn = record.data.pgn.replace('[Black "Bob"]', '[Black "alice"]');
+  const result = summarizePlayerHistory([record], Chess);
+  assert.deepEqual(result.players, []);
+  assert.equal(result.skippedGames, 1);
 });

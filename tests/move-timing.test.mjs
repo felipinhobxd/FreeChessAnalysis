@@ -4,7 +4,7 @@ import { Chess } from 'chess.js';
 import { moveElapsedTimes, moveElapsedTimeDetails, normalizeTimeControl, formatElapsedTime } from '../dist/move-timing.js';
 
 const moves = [
-  { color: 'w', after: 'fen-1' },
+  { color: 'w', before: new Chess().fen(), after: 'fen-1' },
   { color: 'b', after: 'fen-2' },
   { color: 'w', after: 'fen-3' },
   { color: 'b', after: 'fen-4' },
@@ -117,4 +117,25 @@ test('chess.js PGN comments align with the resulting position for every move', (
   const moves = chess.history({ verbose: true });
   const elapsed = moveElapsedTimes(moves, chess.getComments(), chess.getHeaders().TimeControl);
   assert.deepEqual(elapsed, [7, 8, 13.5, 12]);
+});
+
+test('a PGN starting midway through a game has no initial clock balance', () => {
+  const setup = new Chess();
+  setup.move('e4');
+  setup.move('e5');
+  const game = new Chess();
+  game.loadPgn([
+    '[SetUp "1"]',
+    '[FEN "' + setup.fen() + '"]',
+    '[TimeControl "300+5"]',
+    '',
+    '2. Nf3 {[%clk 0:03:00]} Nc6 {[%clk 0:03:15] [%emt 0:00:08]}',
+    '3. Bc4 {[%clk 0:02:50]} Bc5 {[%clk 0:03:12]} *',
+  ].join('\n'));
+  assert.deepEqual(moveElapsedTimeDetails(game.history({ verbose: true }), game.getComments(), '300+5'), [
+    null,
+    { seconds: 8, source: 'emt' },
+    { seconds: 15, source: 'clk' },
+    { seconds: 8, source: 'clk' },
+  ]);
 });
