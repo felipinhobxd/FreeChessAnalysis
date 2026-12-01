@@ -1,7 +1,7 @@
 # Parte 2 · Precisão e classificação de jogadas
 
-**Status:** pesquisa implementada em ramo isolado; não integrada à versão de produção.  
-**Ramo:** `research/part2-accuracy-classification`  
+**Status atual:** integrada à `main` pelo PR #24 (`9717673`). Este documento preserva o histórico da pesquisa original; não descreve uma branch pendente.  
+**Branch histórica:** `research/part2-accuracy-classification`  
 **Motor de referência:** Stockfish 19 Lite single-thread, npm 19.0.1, profundidade 14, Hash 24 MB.
 
 ## 1. O que foi encontrado
@@ -16,7 +16,7 @@ A precisão agregada da partida e a classificação de cada lance são problemas
 O Chess.com documenta que a Classification V2 usa Expected Points, considerando rating e avaliação do motor. Os limites publicados para perda de Expected Points são: Excellent até 0,02; Good até 0,05; Inaccuracy até 0,10; Mistake até 0,20; Blunder acima disso. A fórmula interna não é publicada.  
 Referências: [Como as jogadas são classificadas?](https://support.chess.com/en/articles/8572705-how-are-moves-classified-what-is-a-blunder-or-brilliant-etc) · [Como a precisão é determinada?](https://support.chess.com/en/articles/8708970-how-is-accuracy-in-analysis-determined)
 
-## 2. Alterações realizadas neste ramo
+## 2. Alterações realizadas na pesquisa original e integradas à produção
 
 ### 2.1 Expectativa de resultado com rating
 
@@ -30,7 +30,7 @@ As entradas são a avaliação em centipawns do ponto de vista de quem joga e a 
 
 O modelo é usado na classificação-base de partidas Chess.com somente quando os dois ratings e a modalidade estão disponíveis. Partidas de outras fontes ou sem ratings usam uma curva de fallback publicada pelo Lichess. Os rótulos Brilliant, Great e Miss não foram reformulados nesta etapa.
 
-**Importante:** isto é uma aproximação empírica baseada no resultado final das partidas. Não é a fórmula oficial do Chess.com e não foi treinada com rótulos oficiais por lance.
+**Importante:** isto é uma aproximação empírica baseada no resultado final das partidas. Não é a fórmula oficial do Chess.com e não foi treinada com rótulos oficiais por lance. O módulo `dist/expected-points-model.js` continua identificado como candidato de pesquisa; seus resultados não devem ser apresentados como Expected Points oficial. A calibração de accuracy em `dist/caps2-model.js` é provisória e precisa de uma confirmação em holdout independente novo antes de qualquer substituição.
 
 ### 2.2 Alinhamento da agregação por jogador
 
