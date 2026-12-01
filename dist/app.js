@@ -3,6 +3,7 @@ import { gameFingerprint, listStudies, getStudy, putStudy } from './study-storag
 import { createArchiveBackup, parseArchiveBackup, MAX_ARCHIVE_BACKUP_BYTES } from './archive-backup.js';
 import { summarizeCurrentReview, summarizePlayerHistory } from './player-history.js';
 import { exploreSavedOpenings } from './opening-explorer.js';
+import { moveElapsedTimes, formatElapsedTime } from './move-timing.js';
 import { syncArchive, newSyncCode, syncCodeKey, validCode, prepareSyncArchive } from './study-cloud.js';
 import { missedOpportunity, shortMateAfter, aspectEvidence, aspectGrade } from './review-evidence.js';
 import { analyzePieceSacrifice } from './brilliant-analysis.js';
@@ -393,10 +394,14 @@ function setGame({ pgn, fen, ply, side } = {}, shouldReview = false) {
   }
   let nextRoot = createPosition(position);
   const newPositions = [nextRoot];
-  for (const incoming of moves) {
+  const elapsedTimes = pgn !== undefined
+    ? moveElapsedTimes(moves, loader.getComments(), loader.getHeaders().TimeControl)
+    : [];
+  for (const [moveIndex, incoming] of moves.entries()) {
     const move = position.move(moveFromUci(uci(incoming)));
     const parent = newPositions.at(-1);
     const child = createPosition(position, parent, move);
+    if (Number.isFinite(elapsedTimes[moveIndex])) child.elapsedSeconds = elapsedTimes[moveIndex];
     parent.children.push(child);
     newPositions.push(child);
   }
@@ -800,6 +805,12 @@ function moveButton(node) {
     button.append(marker);
   }
   button.append(document.createTextNode(node.move.san));
+  const elapsed = formatElapsedTime(node.elapsedSeconds);
+  if (elapsed) {
+    const time = element('small', elapsed, 'move-elapsed');
+    time.title = 'Time spent: ' + elapsed;
+    button.append(time);
+  }
   if (node === cursor) button.setAttribute('aria-current', 'step');
   return button;
 }
