@@ -222,8 +222,9 @@ export function classifyReviewMove({
   const afterWhite = winPercent(after);
   const beforeChance = side === 'w' ? beforeWhite : 100 - beforeWhite;
   const afterChance = side === 'w' ? afterWhite : 100 - afterWhite;
-  const loss = expectedPointsLoss(before, after, side, ratingDifference, timeClass) * 100;
-  if (!Number.isFinite(loss)) return null;
+  const expectedLoss = expectedPointsLoss(before, after, side, ratingDifference, timeClass);
+  if (!Number.isFinite(expectedLoss)) return null;
+  const loss = expectedLoss * 100;
 
   // A missed tactical opportunity must not hide a more serious blunder.
   // Keep the dedicated label for misses whose overall Expected Points loss
