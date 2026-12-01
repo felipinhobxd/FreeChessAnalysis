@@ -95,6 +95,7 @@ See the [methodology and validation notes](https://freechessanalysis.vercel.app/
 - [Missed-opportunity benchmark](tools/MISSED-OPPORTUNITIES-BENCHMARK.md)
 - [Part 6: advanced tactical motifs](tools/PART-6-ADVANCED-TACTICAL-MOTIFS.md)
 - [Performance models and validation](tools/PERFORMANCE.md)
+- [Research status and validation gaps](tools/RESEARCH-STATUS.md)
 - [External services and rollout](tools/EXTERNAL-SERVICES.md)
 - [Third-party credits and licenses](dist/notices.html)
 - [Board sound credits](dist/sounds/sharechess/README.md)
