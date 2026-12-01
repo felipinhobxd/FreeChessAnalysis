@@ -3716,6 +3716,31 @@ async function importFullArchive(file) {
   }
 }
 
+async function openHistoryEvidence(recordId, ply) {
+  if (typeof recordId !== 'string' || !Number.isSafeInteger(ply) || ply < 1) return;
+  try {
+    const record = await getStudy(recordId);
+    if (!record?.data) {
+      toast('Esta partida não está mais disponível no arquivo local.');
+      return;
+    }
+    setGame(record.data, false);
+    if (!validStudy(record) || !restoreStudy(record, true)) {
+      setTab('report');
+      $('archive').close();
+      openSavedReview(false);
+      toast('A revisão será reconstruída antes de abrir este exemplo.');
+      return;
+    }
+    const node = mainPath()[ply];
+    if (node) goTo(node);
+    setTab('report');
+    $('archive').close();
+  } catch {
+    toast('Não foi possível abrir esta posição do histórico.');
+  }
+}
+
 async function renderPlayerHistoryPanel() {
   const target = $('archive-history-content');
   target.replaceChildren(element('p', 'Calculando evolução a partir das revisões salvas…', 'muted'));
@@ -3771,6 +3796,85 @@ async function renderPlayerHistoryPanel() {
         phases.append(line);
       }
       card.append(phases);
+    }
+    if (player.patterns?.length) {
+      const patterns = element('div', undefined, 'history-patterns');
+      patterns.append(element('strong', 'Padrões táticos recorrentes'));
+      patterns.append(element('p',
+        'Temas encontrados em erros de partidas diferentes, reconstruídos das linhas já salvas. Não são inferidos de uma única posição.',
+        'history-pattern-note'
+      ));
+      for (const pattern of player.patterns) {
+        const item = element('article', undefined, 'history-pattern-card');
+        const top = element('div', undefined, 'history-pattern-heading');
+        top.append(
+          element('strong', pattern.label),
+          element('span', pattern.confidence === 'strong' ? 'Forte' : 'Repetido', 'history-pattern-confidence')
+        );
+        item.append(top);
+        item.append(element('p',
+          pattern.count + ' ocorrências em ' + pattern.games + ' partidas diferentes',
+          'history-pattern-count'
+        ));
+        item.append(element('p', pattern.advice, 'history-pattern-advice'));
+        if (pattern.examples?.length) {
+          const examples = element('div', undefined, 'history-pattern-examples');
+          for (const example of pattern.examples) {
+            if (!example.recordId || !Number.isSafeInteger(example.ply)) continue;
+            const button = element('button',
+              example.move + ' · ' + example.opponent + (example.date ? ' · ' + example.date : ''),
+              'mini history-pattern-example'
+            );
+            button.type = 'button';
+            button.title = example.reason || 'Abrir a posição original desta partida';
+            button.onclick = () => { void openHistoryEvidence(example.recordId, example.ply); };
+            examples.append(button);
+          }
+          if (examples.childElementCount) item.append(examples);
+        }
+        patterns.append(item);
+      }
+      card.append(patterns);
+    } else if (player.games >= 3 && player.decisions >= 30) {
+      card.append(element('p',
+        'Nenhum motivo tático específico se repetiu o bastante para ser destacado neste conjunto.',
+        'history-sample-note'
+      ));
+    }
+
+    const reliableTiming = (player.timing || []).filter(item => item.enoughEvidence);
+    if (reliableTiming.length) {
+      const timing = element('div', undefined, 'history-timing');
+      timing.append(element('strong', 'Tempo de reflexão por controle'));
+      for (const item of reliableTiming) {
+        const row = element('div', undefined, 'history-timing-row');
+        const errorsLabel = formatElapsedTime(item.errorMedian) || '—';
+        const otherLabel = formatElapsedTime(item.otherMedian) || '—';
+        row.append(
+          element('span', item.timeControl),
+          element('span', 'Erros: ' + errorsLabel + ' (n=' + item.errorCount + ')'),
+          element('span', 'Demais: ' + otherLabel + ' (n=' + item.otherCount + ')')
+        );
+        timing.append(row);
+        timing.append(element('small',
+          item.games + ' partidas · cobertura dos tempos: ' +
+          Math.round(item.errorCoverage * 100) + '% dos erros e ' +
+          Math.round(item.otherCoverage * 100) + '% dos demais lances',
+          'history-timing-coverage'
+        ));
+      }
+      timing.append(element('p',
+        'A mediana mostra associação entre tempo gasto e tipo de lance; não prova que pensar mais ou menos causou o erro.',
+        'history-pattern-note'
+      ));
+      card.append(timing);
+    } else if (player.timing?.length || player.unclassifiedTimedMoves) {
+      const measured = (player.timing || []).reduce((sum, item) => sum + item.errorCount + item.otherCount, 0) +
+        (player.unclassifiedTimedMoves || 0);
+      card.append(element('p',
+        'Relógio: ' + measured + ' tempos válidos encontrados, mas ainda sem amostra comparável suficiente no mesmo controle. Tempos sem TimeControl não são misturados.',
+        'history-sample-note'
+      ));
     }
     if (player.months.length) {
       const trend = element('div', undefined, 'history-trend');
