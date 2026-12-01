@@ -1947,6 +1947,13 @@ function renderSyzygyPanel() {
     button.onclick = () => lookupSyzygyPosition(position.fen);
     panel.append(button);
   }
+  if (!state && remaining > 0) {
+    panel.append(element('p',
+      translate('Limite temporário de consultas. Aguarde um minuto antes de tentar novamente.') + ' ' +
+        translate('Tempo de espera restante:') + ' ' + Math.ceil(remaining / 1000) + ' s',
+      'syzygy-status'
+    ));
+  }
 
   if (state?.status === 'loading') {
     panel.append(element('p', translate('Consultando as tablebases…'), 'syzygy-status'));
@@ -1993,7 +2000,8 @@ function renderSyzygyPanel() {
     const grid = element('dl', undefined, 'syzygy-metrics');
     for (const [label, value] of metrics) grid.append(element('dt', label), element('dd', value));
     result.append(grid);
-  } else if (eligibility.pieces === 7) {
+  }
+  if (eligibility.pieces === 7 && data.dtm === null) {
     result.append(element('p', translate('DTM não está disponível para posições de sete peças.'), 'syzygy-meta'));
   }
 
