@@ -1352,7 +1352,8 @@ Object.assign(MESSAGES, {
   'Aplicar esta jogada no tabuleiro': ['Play this move on the board','Aplicar esta jogada no tabuleiro'],
   'A posição mudou. Consulte novamente antes de aplicar este lance.': ['The position changed. Query again before playing this move.','A posição mudou. Consulte novamente antes de aplicar este lance.'],
   'A tablebase retornou uma jogada que não é legal nesta posição.': ['The tablebase returned a move that is not legal in this position.','A tablebase retornou uma jogada que não é legal nesta posição.'],
-  'A tablebase não retornou lances candidatos para esta posição.': ['The tablebase returned no candidate moves for this position.','A tablebase não retornou lances candidatos para esta posição.'],
+  'A tablebase não retornou lances candidatos para esta posição.': ['The tablebase returned no candidate moves for this position.','A tablebase não retornou lances candidatos para esta posição.'],,
+  'O tempo de espera terminou. Tente novamente.': ['The cooldown has ended. Try again.','O tempo de espera terminou. Tente novamente.']
 });
 
 const partialKeys = Object.keys(MESSAGES).filter(key => key.length > 3 && key !== 'Melhor').sort((a, b) => b.length - a.length);
