@@ -9,6 +9,7 @@ const CATEGORY_SET = new Set([
 ]);
 const UCI_PATTERN = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
 const MAX_CACHE_ENTRIES = 80;
+const MAX_TABLEBASE_MOVES = 256;
 const memoryCache = new Map();
 let requestActive = false;
 let rateLimitedUntil = 0;
@@ -118,7 +119,7 @@ export function normalizeSyzygyResponse(payload) {
       !CATEGORY_SET.has(payload.category) || !Array.isArray(payload.moves)) {
     throw new TypeError('The Lichess tablebase response is invalid.');
   }
-  const moves = payload.moves.slice(0, 10).map((move, index) => {
+  const moves = payload.moves.slice(0, MAX_TABLEBASE_MOVES).map((move, index) => {
     if (!move || typeof move !== 'object' || !UCI_PATTERN.test(String(move.uci || '')) ||
         typeof move.san !== 'string' || move.san.length > 16 ||
         !CATEGORY_SET.has(move.category)) {
@@ -149,6 +150,36 @@ export function normalizeSyzygyResponse(payload) {
     insufficientMaterial: validBoolean(payload.insufficient_material, 'insufficient_material'),
     moves,
   };
+}
+
+export function compareSyzygyMove(engineUci, moves) {
+  if (typeof engineUci !== 'string' || !UCI_PATTERN.test(engineUci)) {
+    return { status: 'no-engine-move', rank: null, engineMove: null, tablebaseBest: moves?.[0] || null };
+  }
+  if (!Array.isArray(moves) || !moves.length) {
+    return { status: 'no-tablebase-moves', rank: null, engineMove: null, tablebaseBest: null };
+  }
+  const rank = moves.findIndex(move => move?.uci === engineUci);
+  if (rank < 0) {
+    return { status: 'not-listed', rank: null, engineMove: null, tablebaseBest: moves[0] };
+  }
+  const engineMove = moves[rank];
+  const tablebaseBest = moves[0];
+  if (rank === 0) {
+    return { status: 'same-best-move', rank: 1, engineMove, tablebaseBest };
+  }
+  const sameCategory = engineMove.category === tablebaseBest.category;
+  if (sameCategory && Number.isSafeInteger(engineMove.preciseDtz) &&
+      Number.isSafeInteger(tablebaseBest.preciseDtz) &&
+      engineMove.preciseDtz === tablebaseBest.preciseDtz) {
+    return { status: 'same-precise-result', rank: rank + 1, engineMove, tablebaseBest };
+  }
+  if (sameCategory && Number.isSafeInteger(engineMove.dtz) &&
+      Number.isSafeInteger(tablebaseBest.dtz) &&
+      engineMove.dtz === tablebaseBest.dtz) {
+    return { status: 'same-rounded-result', rank: rank + 1, engineMove, tablebaseBest };
+  }
+  return { status: 'ranked-lower', rank: rank + 1, engineMove, tablebaseBest };
 }
 
 function readStoredCache(fen, now, storage) {
