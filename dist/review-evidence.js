@@ -564,7 +564,7 @@ export function missedOpportunity(Chess, before, node) {
   const sign = side === 'w' ? 1 : -1;
   const played = command(node.move);
   const bestMove = coach.best || exactChoices[0]?.pv?.[0];
-  if (!bestMove || bestMove === played) return null;
+  if (!bestMove || bestMove === played || !exactChoices.some(line => line.pv?.[0] === bestMove)) return null;
   const best = exactChoices.find(line => line.pv?.[0] === bestMove) || coach.before;
   if (!best?.pv?.length) return null;
   const actualLine = exactChoices.find(line =>
