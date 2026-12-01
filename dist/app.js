@@ -5,7 +5,7 @@ import { missedOpportunity, shortMateAfter, aspectEvidence, aspectGrade } from '
 import { analyzePieceSacrifice } from './brilliant-analysis.js';
 import { syncSprites, resetSprites, liftSprite, moveLiftedSprite, releaseLiftedSprite } from './board-motion.js';
 import { Engine, analysisLimits } from './engine.js';
-import { exactScoreLines, hasBoundedScore, normalizeScoreBound } from './engine-score.js';
+import { hasBoundedScore, normalizeScoreBound } from './engine-score.js';
 import { isMobileReviewDevice, mobileReviewWorkerCount } from './mobile-review.js';
 import { compactSearchPosition, isIrreversibleTransition } from './engine-position.js';
 import { liveLinesFor, reviewLinesFor, reviewDataFromLive } from './analysis-reuse.js';
@@ -1435,13 +1435,12 @@ function gradeMove(node, choices, best, index, searchHistory = null) {
     node.classification = null;
     return;
   }
-  const exactChoices = exactScoreLines(choices);
   const searchComplexity = searchComplexityEvidence(searchHistory);
-  node.coach = {before,after:node.evaluation,best,choices:exactChoices,searchHistory,searchComplexity};
+  node.coach = {before,after:node.evaluation,best,choices,searchHistory,searchComplexity};
   node.accuracy = moveAccuracyBetween(before,node.evaluation,node.move.color,gameTimeClass(gameHeaders));
   node.aspects = null;
   node.chanceLost = missedOpportunity(Chess,node.parent,node);
-  node.classification = reviewClass(node,before,node.evaluation,best,exactChoices,index);
+  node.classification = reviewClass(node,before,node.evaluation,best,choices,index);
 }
 
 function moveSan(ChessClass,fen,command){try{return new ChessClass(fen).move(moveFromUci(command)).san}catch{return command||''}}
