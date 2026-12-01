@@ -12,6 +12,7 @@ Transformar os puzzles já extraídos das revisões em uma fila de treino recorr
 - Um resultado abaixo de 3 reinicia a sequência de acertos e programa uma nova tentativa para o dia seguinte. O fator de facilidade diminui, respeitando o piso de 1,3.
 - O intervalo tem limite de 365 dias. A agenda guarda a próxima data, o número de acertos consecutivos, o fator de facilidade e a qualidade da última tentativa.
 - Ao vencer, o exercício pode ser reaberto diretamente pela lista do arquivo. Uma tentativa em andamento não é reiniciada se a página for fechada ou recarregada.
+- Puzzles já concluídos antes da Parte 7, mas ainda sem agenda, entram como revisão vencida imediatamente ao abrir a partida. O progresso antigo é preservado até a nova tentativa ser concluída.
 
 ## Armazenamento e desempenho
 
