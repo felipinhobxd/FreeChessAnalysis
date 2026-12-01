@@ -1,0 +1,87 @@
+# Estado da pesquisa, produção e próximas validações
+
+Atualizado para a `main` em `962af3d`.
+
+Este documento separa três coisas que não devem ser misturadas: código que já está em produção, candidatos de pesquisa e evidência que ainda falta. “Passou nos testes” significa que as regressões conhecidas passaram; não significa que um modelo esteja calibrado para toda a população de partidas.
+
+## O que já está integrado
+
+| Área | Estado atual | Onde verificar |
+|---|---|---|
+| Precisão e classificação por Expected Points | Integração original pelo PR #24; aproximação própria, nunca fórmula oficial do Chess.com | `dist/review-classification.js`, `dist/expected-points-model.js`, `dist/review-metrics.js` |
+| Lances brilhantes | Detector conservador de sacrifício voluntário, qualidade do lance e evidência MultiPV | `dist/brilliant-analysis.js`, `dist/review-classification.js` |
+| Oportunidades perdidas | Mate, ganho material, garfos, ataques descobertos, cravadas, espetos e outros padrões com validação legal da linha | `dist/review-evidence.js` |
+| Motivos táticos avançados | Remoção/desvio de defensor, atração, peça presa e padrões que aparecem mais tarde na PV; PR #26 | `dist/review-evidence.js` |
+| Mobile | Pool Lite de dois workers somente em aparelhos que passam os gates de CPU/memória; mantém depth/MultiPV | `dist/mobile-review.js`, `tests/mobile-review-benchmark.integration.spec.mjs` |
+| Arquivo de estudos | Backup/importação, histórico de jogador e explorador de aberturas a partir das partidas locais; PR #33 | `dist/archive-backup.js`, `dist/player-history.js`, `dist/opening-explorer.js` |
+| Tempo por lance | Exibe `%emt` ou calcula `%clk` apenas quando a referência é confiável; PR #34 | `dist/move-timing.js` |
+| Motor | Stockfish 19 Full/Lite/Economy; a versão npm usada pelo build é 19.0.1 | `package.json`, `dist/engine.js`, `android/README.md` |
+
+## Modelos: o que os números significam
+
+### Accuracy / CAPS2
+
+A accuracy pública do Chess.com é um alvo de **partida inteira**. O Published Data API não oferece um rótulo oficial por lance nem a fórmula proprietária CAPS2. Assim, o projeto pode ajustar uma aproximação de accuracy agregada; não pode afirmar que reconstruiu os rótulos oficiais de cada lance.
+
+O arquivo `dist/caps2-model.js` é o baseline provisório carregado por `dist/review-metrics.js`. A pesquisa mais antiga de 10 mil jogos reportou melhoria no split usado à época, mas esse conjunto de teste já havia sido inspecionado em ciclos anteriores. Não deve ser tratado como confirmação independente final.
+
+O conjunto de 500 mil jogos é útil para estimar relações em escala de partida e criar amostras estratificadas. Não é necessário analisar os 500 mil jogos com Stockfish depth 14. Para promover coeficientes novos, a próxima experiência deve:
+1. fixar antes de olhar os resultados um holdout final por jogador, não por partida;
+2. manter ambos os jogadores de cada jogo no mesmo split e excluir jogos cruzados;
+3. estratificar por Bullet/Blitz/Rapid, rating, tamanho, resultado e grupos populacionais;
+4. usar pesos de amostragem quando a seleção não for proporcional à população;
+5. comparar MAE/RMSE/bias e cobertura por classe, rating, comprimento e resultado com a baseline;
+6. não publicar o candidato se ele não superar a baseline no holdout novo ou se houver segmentos claramente piores.
+
+### Brilliant
+
+A prova atual procura um sacrifício material voluntário, líquido e sound, não apenas uma captura da peça na primeira PV. O código separa explicitamente dificuldade de busca de dificuldade humana. A última ainda não está medida: precisamos de rótulos humanos independentes e de posições negativas difíceis, não apenas de exemplos brilhantes.
+
+### Oportunidades perdidas
+
+O benchmark sintético atual é regressão de código. As posições públicas de puzzles do Lichess ajudam a conferir se o motor e os leitores de PV interpretam táticas conhecidas, mas uma amostra composta apenas por soluções positivas não estima falsos positivos. É necessário um corpus balanceado, com motivos positivos e posições negativas parecidas, e divisão desenvolvimento/teste antes de alterar limiares.
+
+### Dados da comunidade
+
+A ingestão valida estrutura, legalidade, hashes e consistência interna, mas o navegador é um cliente não confiável. Uma sequência legal não comprova que o Stockfish foi executado nem que os scores/classificações enviados sejam verdadeiros. Esses registros **não são ground truth** para treinar modelos ou alegar precisão. Para esse uso, seria necessária reanálise independente confiável e um estado separado de verificação.
+
+## O que falta para subir de nível
+
+### Prioridade 0: correção e confiança
+
+- Corrigir e manter sincronizados os documentos das Partes 2/3/4/6. Os textos originais ainda diziam que as mudanças não estavam integradas.
+- Fazer benchmark tático real com positivos e negativos, análise de erros e revisão humana. Não afrouxar detector de Brilliant com base somente em fixtures.
+- Reexecutar accuracy com holdout final realmente intocado e publicar resultados por modalidade/faixa; manter o modelo provisório se a nova validação não melhorar.
+
+### Prioridade 1: recursos que agregam informação nova
+
+- **Opening explorer com estatísticas:** além do ECO/nome, trazer frequência e score por lance a partir do Lichess Masters/Elite ou da API Opening Explorer. Usar cache, consultas sob demanda, controle de taxa e fallback offline. Não fazer uma request por casa/lance sem cache.
+- **Tablebases Syzygy:** oferecer um botão/indicador para posições standard cobertas de até sete peças. Quando disponível, usar WDL/DTZ como resultado exato e comparar com Stockfish; quando offline/fora de cobertura, manter o motor. A fonte pública Lichess usa `tablebase.lichess.org`, não `lichess.org`.
+- **Resumo do relógio:** aproveitar os tempos já lidos para mostrar mediana/tempo total em erros vs. lances normais, mas apenas com quantidade e cobertura suficientes. Relógio ausente ou ambíguo deve continuar sem inferência.
+- **Treino adaptativo:** agrupar erros persistentes por motivo (peças soltas, garfos, cravadas, defesa, conversão de vantagem, finais) e montar revisão espaçada a partir das próprias partidas, com botão para corrigir a fraqueza recorrente.
+
+### Prioridade 2: qualidade de explicação e uso
+
+- Transformar as explicações em fatos verificáveis: o que ficou atacado, o que o lance ameaça, qual resposta refuta, o que muda depois da troca. Mostrar a linha no mini-tabuleiro; nunca gerar uma afirmação apenas a partir de um número de avaliação.
+- Melhorar a classificação de fases/estruturas de peões e de tipos de final com testes de transposição e cores invertidas.
+- Criar PWA/offline: manifest, service worker, cache versionado dos arquivos essenciais e do Stockfish Lite após download consentido; importação/revisão PGN local deve funcionar sem rede. Chess.com/Lichess, Supabase e tablebase online devem falhar de forma clara e opcional.
+- Validar Android em aparelhos reais de diferentes RAM/CPU, calor/bateria e retorno de suspensão. O APK atual é um WebView remoto e ainda depende de internet para carregar o site; não prometer análise totalmente offline antes do PWA/cache funcionar dentro dele.
+
+## Projetos de referência examinados
+
+- [Chess Review](https://github.com/T-Julsgaard/Chess-Review): método reprodutível, corpus de Brilliant revisado, perfis e hábitos por relógio.
+- [Chess Game Analyzer](https://github.com/cooperbuilds/chess-game-analyzer): exportação completa, explicações baseadas no motor, gráficos e cache local.
+- [Chess Analyzer](https://github.com/Barabosik/chess-analyzer): relação entre tempo gasto e qualidade dos lances.
+- [OpenChess](https://github.com/NerdBlud/OpenChess): painéis móveis, autoplay e diferentes perfis de força.
+- [what’sthisposition](https://github.com/acunli/whatsthisposition): explicações passo a passo, mini-tabuleiros para linhas, estatísticas de livro, planos e visão de estruturas.
+- [Patzer](https://github.com/SikamikanikoBG/patzer): lessons, treino de abertura e coach opcional que explica fatos já verificados pelo motor.
+
+Os projetos foram estudados como referências de produto e metodologia. Não se deve copiar código sem avaliar licença e dependências. O repositório atual não tem um arquivo `LICENSE` na raiz, embora publique dependências e assets sob licenças diferentes; antes de convidar contribuições ou reutilizar código externo, o projeto precisa escolher e documentar explicitamente a licença do seu próprio código.
+
+## Referências técnicas
+
+- [Stockfish 19](https://stockfishchess.org/blog/2026/stockfish-19/) e [Stockfish.js 19.0.1](https://github.com/nmrugg/stockfish.js/releases): a versão usada pelo projeto ainda é a estável atual; não há motivo comprovado para trocar de engine agora.
+- [Lichess API](https://lichess-org.github.io/api/): explorer, puzzles e tablebase.
+- [Lichess API usage tips](https://lichess.org/page/api-tips): uma requisição por vez e pausa de um minuto depois de HTTP 429.
+- [Chess.com move classifications](https://support.chess.com/en/articles/8572705-how-are-moves-classified-what-is-a-blunder-or-brilliant-etc): bandas publicadas, sem fórmula interna completa.
+
