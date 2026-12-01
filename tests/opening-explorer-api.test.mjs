@@ -113,17 +113,23 @@ test('serializes live requests and imposes a 60-second cooldown after HTTP 429',
   await slow;
 
   clearOpeningExplorerCache();
+  let responseTime = 20_000;
   await assert.rejects(
     fetchOpeningExplorer({
-      source: 'masters', fen: fen.replace(' - 0 1', ' - 1 1'), moves, token, now: 20_000,
-      fetcher: async () => ({ ok: false, status: 429 }),
+      source: 'masters', fen: fen.replace(' - 0 1', ' - 1 1'), moves, token, now: 10_000,
+      clock: () => responseTime,
+      fetcher: async () => {
+        responseTime = 30_000;
+        return { ok: false, status: 429 };
+      },
     }),
     /wait at least 60 seconds/,
   );
-  assert.equal(openingExplorerCooldownRemaining(20_000), 60_000);
+  assert.equal(openingExplorerCooldownRemaining(responseTime), 60_000);
   await assert.rejects(
     fetchOpeningExplorer({
-      source: 'lichess', fen, moves, token, now: 79_999, fetcher: async () => { throw new Error('must not retry'); },
+      source: 'lichess', fen, moves, token, now: 89_999, clock: () => responseTime,
+      fetcher: async () => { throw new Error('must not retry'); },
     }),
     /wait 1 seconds/,
   );
