@@ -36,7 +36,7 @@ export function isTrainingReviewDue(schedule, now = Date.now()) {
 
 export function qualityForPuzzleReview({ status, attempts, hint } = {}) {
   if (status !== 'solved') return 1;
-  if (hint) return 3;
+  if (hint || arguments[0]?.hintUsed) return 3;
   const count = Number.isSafeInteger(attempts) && attempts > 0 ? attempts : 1;
   if (count <= 1) return 5;
   if (count === 2) return 4;
@@ -90,7 +90,7 @@ export function dueTrainingDrills(record, now = Date.now()) {
 
   return Object.entries(record.drills)
     .map(([key, drill]) => {
-      if (!/^\\d{1,4}$/.test(key) || !drill || typeof drill !== 'object') return null;
+      if (!/^[0-9]{1,4}$/.test(key) || !drill || typeof drill !== 'object') return null;
       const index = Number(key);
       const schedule = normalizeTrainingSchedule(drill.schedule);
       return index >= 1 && schedule && schedule.dueAt <= now
