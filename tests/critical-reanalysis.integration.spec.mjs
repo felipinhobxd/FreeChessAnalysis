@@ -108,5 +108,5 @@ test('re-searches an unstable move at a deeper equal MultiPV depth without chang
   expect(metrics.every(item => item.multiPV === 3)).toBe(true);
   expect(metrics.every(item => item.resultDepth === item.requestedDepth)).toBe(true);
   expect(new Set(deepSearches.map(item => item.side))).toEqual(new Set(['w', 'b']));
-  await expect(page.locator('#report-status')).toContainText('1 lances aprofundados até 18');
+  await expect(page.locator('#report-status')).toContainText('1 lance aprofundado até 18');
 });
