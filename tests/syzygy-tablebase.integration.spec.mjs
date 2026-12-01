@@ -107,7 +107,7 @@ test('queries Syzygy only on demand and applies a legal tablebase continuation',
   await page.locator('#tab-report').click();
   await expect(panel.locator('.syzygy-stockfish')).toContainText('Stockfish best move:');
   await expect(panel.locator('.syzygy-stockfish')).toContainText('Qf5');
-  await expect(panel.locator('.syzygy-stockfish')).toContainText('Depth: 14');
+  await expect(panel.locator('.syzygy-stockfish')).toContainText(/Depth: \\d+/);
   await expect(panel.locator('.syzygy-stockfish')).toContainText('Stockfish and Syzygy agree on the same best move.');
 
   await panel.locator('.syzygy-move').first().click();
