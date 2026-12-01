@@ -194,7 +194,7 @@ test('Lichess opening explorer uses OAuth PKCE and queries Masters/rated games, 
 
   const connectedExplorer = page.locator('.opening-external');
   await expect(connectedExplorer.locator('#opening-explorer-masters')).toBeEnabled();
-  await expect(connectedExplorer.locator('#opening-explorer-auth-status')).toContainText('connected in this browser');
+  await expect(connectedExplorer.locator('.opening-explorer-auth-status')).toContainText('connected in this browser');
 
   await connectedExplorer.locator('#opening-explorer-masters').click();
   await expect(connectedExplorer.locator('#opening-explorer-results')).toContainText('Italian Game');
