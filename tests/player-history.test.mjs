@@ -13,7 +13,7 @@ const PGN = `[Event "History fixture"]
 
 function savedGame({ boundedIndex = -1, date = 1000, id = 'a'.repeat(64), timeControl = null } = {}) {
   const pgn = timeControl
-    ? PGN.replace('[Result "1-0"]', '[Result "1-0"]\\n[TimeControl "' + timeControl + '"]')
+    ? PGN.replace('[Result "1-0"]', '[Result "1-0"]\n[TimeControl "' + timeControl + '"]')
     : PGN;
   const chess = new Chess();
   chess.loadPgn(pgn);
