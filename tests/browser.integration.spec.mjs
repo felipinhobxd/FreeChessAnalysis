@@ -508,7 +508,7 @@ test('sharing a side line keeps the original review and puzzle progress in the l
     await putStudy({ ...record, date: Date.now() + 1000, analysis });
   });
   await page.reload();
-  await openBoard(page);
+  await expect(page.locator('#board .square')).toHaveCount(64);
   await page.locator('#nav-library').click();
   await page.locator('#archive-list button').click();
   await expect(page.locator('#report-status')).toContainText('Review complete · depth', { timeout: 90_000 });
