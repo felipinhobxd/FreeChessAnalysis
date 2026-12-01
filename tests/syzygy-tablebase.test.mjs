@@ -71,7 +71,7 @@ test('counts standard FEN pieces and accepts eligible two-to-seven-piece positio
   assert.deepEqual(syzygyEligibility(fen), {
     eligible: true, pieces: 3, reason: null, turn: 'w',
   });
-  const seven = syzygyEligibility('8/8/8/8/8/2k5/2p5/2KQRBN w - - 0 1');
+  const seven = syzygyEligibility('8/8/8/8/8/2k5/2p5/3KQRBN w - - 0 1');
   assert.equal(seven.eligible, true);
   assert.equal(seven.pieces, 7);
 });
