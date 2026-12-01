@@ -13,6 +13,7 @@ import { hasBoundedScore, normalizeScoreBound } from './engine-score.js';
 import { isMobileReviewDevice, mobileReviewWorkerCount } from './mobile-review.js';
 import { compactSearchPosition, isIrreversibleTransition } from './engine-position.js';
 import { liveLinesFor, reviewLinesFor, reviewDataFromLive } from './analysis-reuse.js';
+import { selectCriticalReanalysis } from './critical-reanalysis.js';
 import { enqueueCommunityReview, flushCommunityQueue, clearCommunityQueue } from './community-data.js';
 import { calibrationModel } from './caps2-model.js';
 import { acceptedMove, inspectMove, isTrainingMove } from './coach.js';
@@ -2554,9 +2555,161 @@ async function runReview() {
     // Every move must have a matching full-depth before/after pair.
     for (let index = 1; index < path.length; index++) gradeWhenReady(index);
 
+    // Keep the first pass immutable: it remains the uniform-depth reference for
+    // the study cache and optional community sample.
+    const baselinePositions = positionResults.map((result, index) => {
+      const resolved = result || (path[index]?.terminal
+        ? { lines: [path[index].terminal], best: null }
+        : null);
+      return resolved ? { lines: resolved.lines, best: resolved.best } : null;
+    });
+    const communityPath = setting('community-data')
+      ? path.map(node => ({ ...node }))
+      : null;
+
+    const mobileReview = isMobileReviewDevice();
+    const moveBudget = Math.min(mobileReview ? 4 : 9,
+      Math.max(1, Math.ceil((path.length - 1) * (mobileReview ? 0.08 : 0.15))));
+    const criticalPlan = selectCriticalReanalysis(path, {
+      maxMoves: moveBudget,
+      maxPositions: mobileReview ? 8 : 18,
+    });
+    const deepDepth = Math.min(30, depth + 4);
+    const deepPositionResults = new Map();
+    const deepRecords = [];
+    let deepSearchFailures = 0;
+
+    if (criticalPlan.positions.length && deepDepth > depth) {
+      progress.max = path.length + criticalPlan.positions.length;
+      let nextCriticalPosition = 0;
+      let completedCriticalPositions = 0;
+      const deepWorkers = [engine];
+      if (auxiliaryReady && auxiliaryEngine) deepWorkers.push(auxiliaryEngine);
+
+      $('report-status').textContent =
+        'Aprofundando posições críticas · 0 de ' + criticalPlan.positions.length +
+        ' · profundidade ' + deepDepth + '…';
+
+      const deepenWithWorker = async worker => {
+        while (true) {
+          const queueIndex = nextCriticalPosition++;
+          if (queueIndex >= criticalPlan.positions.length) return;
+          if (review !== task) return;
+
+          const index = criticalPlan.positions[queueIndex];
+          const position = path[index];
+          const searchHistory = [];
+          try {
+            const raw = await worker.search(
+              path[searchBaseIndexes[index]].fen,
+              commands.slice(searchBaseIndexes[index], index),
+              deepDepth,
+              3,
+              {
+                signal: task.controller.signal,
+                update: lines => {
+                  if (!Array.isArray(lines) || !lines.length || !lines[0]?.pv?.[0]) return;
+                  const row = {
+                    depth: lines[0].depth,
+                    bestMove: lines[0].pv[0],
+                    secondMove: lines[1]?.pv?.[0] || null,
+                    thirdMove: lines[2]?.pv?.[0] || null,
+                  };
+                  const existing = searchHistory.findIndex(item => item.depth === row.depth);
+                  if (existing >= 0) searchHistory[existing] = row;
+                  else searchHistory.push(row);
+                  searchHistory.sort((a, b) => a.depth - b.depth);
+                },
+              },
+            );
+            const exactLines = raw.lines
+              .map(line => normalizeLine(line, position))
+              .filter(line => line.depth === deepDepth && !hasBoundedScore(line) &&
+                Array.isArray(line.pv) && line.pv.length > 0 &&
+                /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(line.pv[0]));
+            if (exactLines.length) {
+              const best = exactLines.some(line => line.pv[0] === raw.best)
+                ? raw.best
+                : exactLines[0].pv[0];
+              deepPositionResults.set(index, {
+                best,
+                lines: exactLines,
+                searchHistory,
+              });
+            }
+          } catch (error) {
+            if (task.controller.signal.aborted) throw error;
+            deepSearchFailures++;
+            // A failed deeper search never invalidates the completed base review.
+            if (worker === engine) {
+              if (sharedEngine === engine) {
+                sharedEngine = null;
+                engineProfile = null;
+              }
+              engine.dispose();
+            } else if (worker === auxiliaryEngine) {
+              worker.dispose();
+              auxiliaryEngine = null;
+              auxiliaryReady = false;
+            }
+            return;
+          } finally {
+            if (review === task) {
+              completedCriticalPositions++;
+              progress.value = path.length + completedCriticalPositions;
+              $('report-status').textContent =
+                'Aprofundando posições críticas · ' + completedCriticalPositions +
+                ' de ' + criticalPlan.positions.length + ' · profundidade ' + deepDepth + '…';
+            }
+          }
+        }
+      };
+
+      await Promise.all(deepWorkers.map(deepenWithWorker));
+      if (review !== task) return;
+
+      for (const candidate of criticalPlan.moves) {
+        const node = path[candidate.index];
+        const before = deepPositionResults.get(candidate.index - 1);
+        const after = node.terminal
+          ? { best: null, lines: [node.terminal], searchHistory: [] }
+          : deepPositionResults.get(candidate.index);
+        if (!before?.lines?.length || !after?.lines?.length) continue;
+        if (before.lines.some(line => line.depth !== deepDepth) ||
+            (!node.terminal && after.lines.some(line => line.depth !== deepDepth))) continue;
+
+        node.lines = after.lines;
+        node.evaluation = after.lines[0];
+        node.best = after.best;
+        node.depth = after.lines[0].depth;
+        node.searchHistory = after.searchHistory;
+        gradeMove(node, before.lines, before.best, candidate.index, before.searchHistory);
+
+        deepRecords.push({
+          index: candidate.index,
+          depth: deepDepth,
+          reasons: candidate.reasons,
+          before: {
+            best: before.best,
+            lines: before.lines,
+            searchHistory: before.searchHistory,
+          },
+          after: {
+            best: after.best,
+            lines: after.lines,
+            searchHistory: after.searchHistory,
+          },
+        });
+      }
+      if (deepRecords.length) {
+        render();
+        if (tab === 'report') renderReport();
+      }
+    }
+
     completed = true;
     if (setting('community-data')) {
-      void enqueueCommunityReview(path, gameHeaders, profile, depth, typeof originalPgn === 'string')
+      void enqueueCommunityReview(communityPath || path, gameHeaders, profile, depth, typeof originalPgn === 'string')
         .then(result => {
           if (result?.reason === 'queue-full') {
             toast(translate('Contribution queue full. Pending games are safe; this game was not added.'));
@@ -2566,9 +2719,22 @@ async function runReview() {
         })
         .catch(() => { /* Optional collection never blocks review. */ });
     }
-    studyAnalysis = { version: cacheVersion, scoreBoundsVersion, depth, positions: path.map(node => ({ lines: node.lines, best: node.best })) };
+    studyAnalysis = {
+      version: cacheVersion,
+      scoreBoundsVersion,
+      depth,
+      positions: baselinePositions,
+      ...(deepRecords.length ? {
+        deepReanalysis: { depth: deepDepth, moves: deepRecords },
+      } : {}),
+    };
     scheduleStudy();
-    $('report-status').textContent = 'Revisão concluída · profundidade ' + depth;
+    const deepSummary = deepRecords.length
+      ? ' · ' + deepRecords.length + ' lances aprofundados até ' + deepDepth
+      : criticalPlan.moves.length
+        ? ' · aprofundamento adicional não confirmado; avaliação base preservada'
+        : '';
+    $('report-status').textContent = 'Revisão concluída · profundidade ' + depth + deepSummary;
     readyEngine();
   } catch (error) {
     if (review === task) engineFailure(error, 'report-status');
@@ -2848,10 +3014,39 @@ function restoreStudy(record, preservePly = false) {
     const progress = record.drills?.[index];
     if (progress && isTrainingMove(node)) puzzleProgress.set(node.id, createPuzzleState(node, progress));
   }
+
+  const deepSaved = saved.deepReanalysis;
+  if (Number.isInteger(deepSaved?.depth) && Array.isArray(deepSaved.moves)) {
+    for (const item of deepSaved.moves) {
+      const index = item?.index;
+      if (!Number.isInteger(index) || index < 1 || index >= path.length ||
+          !validEngineResult(item.before) || !validEngineResult(item.after) ||
+          item.before.lines.some(line => line.depth !== deepSaved.depth)) continue;
+      const node = path[index];
+      if (node.terminal) {
+        if (item.after.lines.some(line => line.depth !== 0)) continue;
+      } else if (item.after.lines.some(line => line.depth !== deepSaved.depth)) {
+        continue;
+      }
+
+      node.lines = item.after.lines;
+      node.evaluation = item.after.lines[0];
+      node.best = item.after.best;
+      node.depth = node.evaluation.depth;
+      node.searchHistory = item.after.searchHistory || null;
+      gradeMove(node, item.before.lines, item.before.best, index,
+        item.before.searchHistory || null);
+    }
+  }
+
   if (!preservePly && Number.isInteger(record.data?.ply)) cursor = path[record.data.ply] ?? root;
   if (['all', 'w', 'b'].includes(record.side)) reviewSide = record.side;
   reviewMode = cursor === root ? 'summary' : 'guided';
-  $('report-status').textContent = 'Revisão salva · profundidade ' + (Number(saved.depth) || '—');
+  const deepCount = Array.isArray(saved.deepReanalysis?.moves)
+    ? saved.deepReanalysis.moves.length
+    : 0;
+  $('report-status').textContent = 'Revisão salva · profundidade ' + (Number(saved.depth) || '—') +
+    (deepCount ? ' · ' + deepCount + ' lances aprofundados até ' + saved.deepReanalysis.depth : '');
   $('review-btn').textContent = 'Reanalisar';
   if (!preservePly && record.panel === 'puzzles' && path[record.puzzle]?.move && isTrainingMove(path[record.puzzle])) {
     startPuzzle(path[record.puzzle]);
