@@ -13,7 +13,7 @@ Este documento separa três coisas que não devem ser misturadas: código que j�
 | Oportunidades perdidas | Mate, ganho material, garfos, ataques descobertos, cravadas, espetos e outros padrões com validação legal da linha | `dist/review-evidence.js` |
 | Motivos táticos avançados | Remoção/desvio de defensor, atração, peça presa e padrões que aparecem mais tarde na PV; PR #26 | `dist/review-evidence.js` |
 | Mobile | Pool Lite de dois workers somente em aparelhos que passam os gates de CPU/memória; mantém depth/MultiPV | `dist/mobile-review.js`, `tests/mobile-review-benchmark.integration.spec.mjs` |
-| Arquivo de estudos | Backup/importação, histórico de jogador e explorador de aberturas a partir das partidas locais; PR #33 | `dist/archive-backup.js`, `dist/player-history.js`, `dist/opening-explorer.js` |
+| Arquivo de estudos | Backup/importação, histórico, estatísticas locais e consultas externas do Lichess Masters/Lichess; PR #33 e Parte 3 | `dist/archive-backup.js`, `dist/player-history.js`, `dist/opening-explorer.js`, `dist/opening-explorer-api.js` |
 | Tempo por lance | Exibe `%emt` ou calcula `%clk` apenas quando a referência é confiável; PR #34 | `dist/move-timing.js` |
 | Motor | Stockfish 19 Full/Lite/Economy; a versão npm usada pelo build é 19.0.1 | `package.json`, `dist/engine.js`, `android/README.md` |
 
@@ -55,7 +55,7 @@ A ingestão valida estrutura, legalidade, hashes e consistência interna, mas o 
 
 ### Prioridade 1: recursos que agregam informação nova
 
-- **Opening explorer com estatísticas:** além do ECO/nome, trazer frequência e score por lance a partir do Lichess Masters/Elite ou da API Opening Explorer. Usar cache, consultas sob demanda, controle de taxa e fallback offline. Não fazer uma request por casa/lance sem cache.
+- **Opening explorer com estatísticas:** integrado na Parte 3. O Lichess Masters e a base de partidas ranqueadas do Lichess fornecem frequência, resultados e continuações. A consulta é sob demanda, com token sem escopos guardado localmente, cache de 24 horas, serialização, cooldown de 60 segundos após HTTP 429 e fallback para os dados locais.
 - **Tablebases Syzygy:** oferecer um botão/indicador para posições standard cobertas de até sete peças. Quando disponível, usar WDL/DTZ como resultado exato e comparar com Stockfish; quando offline/fora de cobertura, manter o motor. A fonte pública Lichess usa `tablebase.lichess.org`, não `lichess.org`.
 - **Resumo do relógio:** aproveitar os tempos já lidos para mostrar mediana/tempo total em erros vs. lances normais, mas apenas com quantidade e cobertura suficientes. Relógio ausente ou ambíguo deve continuar sem inferência.
 - **Treino adaptativo:** agrupar erros persistentes por motivo (peças soltas, garfos, cravadas, defesa, conversão de vantagem, finais) e montar revisão espaçada a partir das próprias partidas, com botão para corrigir a fraqueza recorrente.
@@ -105,3 +105,12 @@ A seleção considera erro grave, oportunidade perdida, erro, brilhante/ótimo, 
 Os resultados profundos ficam separados do cache de profundidade principal e são restaurados junto à revisão salva. A coleta comunitária recebe um snapshot da primeira passada, sem misturar profundidades. Consulte [Parte 2 · Segunda análise seletiva dos lances críticos](./PART-2-SELECTIVE-REANALYSIS.md).
 
 A integração adiciona testes unitários do planejador e um teste Playwright com motor simulado para confirmar a segunda busca. O benchmark mobile passa a contabilizar também as buscas adicionais, sem alterar o requisito de profundidade/MultiPV da primeira passada.
+
+
+## Parte 3 · Explorador de aberturas com estatísticas externas
+
+**Implementada nesta branch; aguarda CI antes do merge.** A área de revisão agora consulta sob demanda as bases oficiais Lichess Masters e Lichess rated games para a posição selecionada. Mostra volume, resultados, pontuação por lado e continuações mais frequentes com rating médio; clicar numa continuação abre a variante no tabuleiro.
+
+A API atual exige OAuth2. A interface pede um token pessoal Lichess sem escopos, guardado apenas no `localStorage` do navegador e enviado diretamente à API, nunca ao backend do projeto. Consultas são manuais; há cache de 24 horas, limite de uma requisição por vez e cooldown de 60 segundos após HTTP 429. O explorador local continua disponível sem token ou conexão.
+
+Consulte [Parte 3 · Explorador de aberturas com estatísticas externas](./PART-3-OPENING-EXPLORER.md).
