@@ -1,6 +1,6 @@
 # Estado da pesquisa, produção e próximas validações
 
-Atualizado após o merge da auditoria documental na `main` (`fef0ce9`); Parte 1 em revisão nesta branch.
+Atualizado após a auditoria da Parte 1 e com a implementação da Parte 2 em revisão nesta branch.
 
 Este documento separa três coisas que não devem ser misturadas: código que já está em produção, candidatos de pesquisa e evidência que ainda falta. “Passou nos testes” significa que as regressões conhecidas passaram; não significa que um modelo esteja calibrado para toda a população de partidas.
 
@@ -94,3 +94,14 @@ Os projetos foram estudados como referências de produto e metodologia. Não se 
 O benchmark tático de 90 posições do Lichess é um teste de estresse composto somente por posições positivas. As taxas de sinais e correspondência de tema não são precisão nem recall. Os 24 fixtures sintéticos continuam sendo testes de regressão. A suíte de Brilliant tem cinco fixtures de regras de sacrifício, mas não contém anotação humana independente.
 
 A próxima validação quantitativa exige novos jogadores que não apareçam nos conjuntos já analisados. A próxima validação tática exige negativos representativos e revisão humana independente, além de posições positivas. Até lá, preservar parâmetros e limiares atuais.
+
+
+## Parte 2 · Segunda análise seletiva
+
+**Implementada nesta branch; aguarda CI e revisão antes do merge.** A revisão principal mantém Stockfish 19, depth configurado e MultiPV 3. Depois dela, o planejador pode selecionar pares de posições críticas para uma busca adicional no mesmo motor, com quatro níveis extras de profundidade.
+
+A seleção considera erro grave, oportunidade perdida, erro, brilhante/ótimo, score limitado, mate, oscilação do melhor lance, emergência tardia da melhor linha e algumas perdas táticas grandes. O orçamento é de até nove lances/dezoito posições em desktop e quatro lances/oito posições em mobile. Pares antes/depois são mantidos juntos.
+
+Os resultados profundos ficam separados do cache de profundidade principal e são restaurados junto à revisão salva. A coleta comunitária recebe um snapshot da primeira passada, sem misturar profundidades. Consulte [Parte 2 · Segunda análise seletiva dos lances críticos](./PART-2-SELECTIVE-REANALYSIS.md).
+
+A integração adiciona testes unitários do planejador e um teste Playwright com motor simulado para confirmar a segunda busca. O benchmark mobile passa a contabilizar também as buscas adicionais, sem alterar o requisito de profundidade/MultiPV da primeira passada.
