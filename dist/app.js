@@ -114,18 +114,10 @@ function saveCommunityConsent(allowed) {
   refreshCommunityConsentUI();
   if (!allowed) clearCommunityQueue();
 }
-function hasNativeStockfish() {
-  try {
-    return typeof globalThis.MoveByMoveAndroid?.supportsNativeStockfish === 'function' &&
-      globalThis.MoveByMoveAndroid.supportsNativeStockfish() === true;
-  } catch {
-    return false;
-  }
-}
 function readEngineChoice() {
   const mode = readStoredPreferences()['engine-mode'];
   if (['lite', 'full', 'economy'].includes(mode)) return mode;
-  return hasNativeStockfish() ? 'full' : 'lite';
+  return 'lite';
 }
 function hasSavedEngineChoice() {
   const mode = readStoredPreferences()['engine-mode'];

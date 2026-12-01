@@ -638,3 +638,17 @@ test.describe('small-screen game review', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   });
 });
+
+test('Android defaults to Lite even when a native Full engine is available', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.MoveByMoveAndroid = {
+      supportsNativeStockfish: () => true,
+      supportsNativeLiteStockfish: () => true,
+    };
+  });
+  await page.goto('/analysis');
+  await expect(page.locator('input[name="welcome-engine-mode"][value="lite"]')).toBeChecked();
+  await page.locator('#community-consent-decline').click();
+  await page.locator('#language-enter').click();
+  await expect(page.locator('#engine-mode')).toHaveValue('lite');
+});
