@@ -51,6 +51,7 @@ test('hints and repeated attempts lower the quality grade', () => {
   assert.equal(qualityForPuzzleReview({ status: 'solved', attempts: 2 }), 4);
   assert.equal(qualityForPuzzleReview({ status: 'solved', attempts: 3 }), 3);
   assert.equal(qualityForPuzzleReview({ status: 'solved', attempts: 1, hint: true }), 3);
+  assert.equal(qualityForPuzzleReview({ status: 'solved', attempts: 1, hintUsed: true }), 3);
   assert.equal(qualityForPuzzleReview({ status: 'failed', attempts: 3 }), 1);
 });
 
