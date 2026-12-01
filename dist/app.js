@@ -2910,7 +2910,7 @@ async function renderPlayerHistoryPanel() {
   const target = $('archive-history-content');
   target.replaceChildren(element('p', 'Calculando evolução a partir das revisões salvas…', 'muted'));
   const entries = await archiveEntriesForTools();
-  const history = summarizePlayerHistory(entries);
+  const history = summarizePlayerHistory(entries, Chess);
   target.replaceChildren();
   target.append(element('p',
     'As estatísticas usam somente partidas revisadas e salvas neste navegador. Jogadores são agrupados pelo nome do cabeçalho PGN, que não é uma identidade verificada.',
