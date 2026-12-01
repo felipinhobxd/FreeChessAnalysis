@@ -3,7 +3,7 @@ export const OPENING_EXPLORER_CACHE_KEY = 'move-by-move/lichess-opening-explorer
 export const OPENING_EXPLORER_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 export const OPENING_EXPLORER_COOLDOWN_KEY = 'move-by-move/lichess-opening-explorer-cooldown/v1';
 
-const TOKEN_PATTERN = /^[A-Za-z0-9_]{1,512}$/;
+const TOKEN_PATTERN = /^[A-Za-z0-9_]{1,4096}$/;
 const UCI_PATTERN = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
 const MAX_CACHE_ENTRIES = 40;
 const memoryCache = new Map();
