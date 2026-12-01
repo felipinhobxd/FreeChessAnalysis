@@ -35,7 +35,7 @@ O benchmark usa evidência sintética/manual e é apenas uma suíte de regressã
 
 ## Dependências e integração
 
-Este ramo parte de `research/part3-brilliant-detection`, que por sua vez inclui as alterações do PR #21. A ordem de integração deve ser reconciliada. Não mesclar este PR diretamente antes de resolver as Partes 2 e 3. `main` e produção permanecem intocadas.
+A implementação inicial desta etapa foi integrada à `main` pelo PR #24, depois ampliada pelo PR #26. As referências às branches empilhadas descrevem a ancestralidade histórica da pesquisa; não são instruções de merge pendentes.
 
 
 ## Estado na versão de produção
