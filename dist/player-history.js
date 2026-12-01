@@ -2,6 +2,9 @@ import { expectedPointsLoss } from './expected-points-model.js';
 import { hasBoundedScore } from './engine-score.js';
 import { classifyByLoss } from './move-classification.js';
 import { phaseForPosition } from './review-metrics.js';
+import { missedOpportunity } from './review-evidence.js';
+import { opportunityPattern, patternDetails } from './review-insights.js';
+import { moveElapsedTimeDetails, normalizeTimeControl } from './move-timing.js';
 
 const ERROR_CLASSES = new Set(['inaccuracy', 'mistake', 'blunder']);
 const UCI = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
@@ -26,6 +29,7 @@ function emptySide() {
     decisions: 0, errors: 0, inaccuracies: 0, mistakes: 0, blunders: 0,
     forced: 0, unscored: 0, bestMoves: 0,
     phases: { opening: { decisions: 0, errors: 0 }, middlegame: { decisions: 0, errors: 0 }, endgame: { decisions: 0, errors: 0 } },
+    patterns: {},
   };
 }
 
@@ -44,7 +48,12 @@ function snapshotFromReviewedPath(path) {
     }
     side.decisions++;
     if (node.coach.best && node.coach.best === node.move.from + node.move.to + (node.move.promotion || '')) side.bestMoves++;
-    if (ERROR_CLASSES.has(node.classification) || node.classification === 'chance-lost') side.errors++;
+    const isError = ERROR_CLASSES.has(node.classification) || node.classification === 'chance-lost';
+    if (isError) side.errors++;
+    if (isError) {
+      const pattern = opportunityPattern(node.chanceLost);
+      if (pattern) side.patterns[pattern] = (side.patterns[pattern] || 0) + 1;
+    }
     if (node.classification === 'inaccuracy') side.inaccuracies++;
     if (node.classification === 'mistake') side.mistakes++;
     if (node.classification === 'blunder') side.blunders++;
@@ -57,7 +66,19 @@ function snapshotFromReviewedPath(path) {
   return { version: 1, sides };
 }
 
-function evaluateStoredReview(record, ChessClass) {
+function emptyTimingSide() {
+  return {
+    errorDecisions: 0,
+    otherDecisions: 0,
+    errorSeconds: [],
+    otherSeconds: [],
+  };
+}
+
+function evaluateStoredReview(record, ChessClass, {
+  missedOpportunityFn = missedOpportunity,
+  moveTimingFn = moveElapsedTimeDetails,
+} = {}) {
   const pgn = record?.data?.pgn;
   const positions = record?.analysis?.positions;
   if (typeof pgn !== 'string' || !Array.isArray(positions)) return null;
@@ -69,7 +90,15 @@ function evaluateStoredReview(record, ChessClass) {
     const headers = chess.getHeaders();
     const moves = chess.history({ verbose: true });
     if (positions.length !== moves.length + 1) return null;
+
     const sides = { w: emptySide(), b: emptySide() };
+    const patterns = { w: {}, b: {} };
+    const patternExamples = { w: {}, b: {} };
+    const timingBySide = { w: emptyTimingSide(), b: emptyTimingSide() };
+    const timeControl = normalizeTimeControl(headers.TimeControl);
+    const elapsed = moveTimingFn(moves, chess.getComments(), headers.TimeControl || '');
+    let unclassifiedTimedMoves = 0;
+
     for (let index = 0; index < moves.length; index++) {
       const move = moves[index];
       const side = sides[move.color];
@@ -80,41 +109,138 @@ function evaluateStoredReview(record, ChessClass) {
       if (beforeBoard.moves().length === 1) { side.forced++; continue; }
       const loss = expectedPointsLoss(before, after, move.color);
       if (!Number.isFinite(loss)) { side.unscored++; continue; }
+
       const played = move.from + move.to + (move.promotion || '');
       const classification = classifyByLoss({ loss: loss * 100, exactBest: positions[index].best === played });
+      const isError = ERROR_CLASSES.has(classification) || classification === 'chance-lost';
       side.decisions++;
       if (positions[index].best === played) side.bestMoves++;
-      if (ERROR_CLASSES.has(classification)) side.errors++;
+      if (isError) side.errors++;
       if (classification === 'inaccuracy') side.inaccuracies++;
       if (classification === 'mistake') side.mistakes++;
       if (classification === 'blunder') side.blunders++;
+
       const phase = phaseForPosition(move.before, index + 1);
       if (side.phases[phase]) {
         side.phases[phase].decisions++;
-        if (ERROR_CLASSES.has(classification)) side.phases[phase].errors++;
+        if (isError) side.phases[phase].errors++;
+      }
+
+      const timing = timingBySide[move.color];
+      if (timeControl) {
+        if (isError) timing.errorDecisions++;
+        else timing.otherDecisions++;
+        const seconds = elapsed?.[index]?.seconds;
+        if (Number.isFinite(seconds) && seconds >= 0 && seconds <= 3600) {
+          if (isError) timing.errorSeconds.push(seconds);
+          else timing.otherSeconds.push(seconds);
+        }
+      } else if (Number.isFinite(elapsed?.[index]?.seconds)) {
+        // Exact %emt annotations remain usable, but without a comparable
+        // TimeControl header they are not mixed with other games.
+        unclassifiedTimedMoves++;
+      }
+
+      if (isError && typeof missedOpportunityFn === 'function') {
+        let chanceLost = null;
+        try {
+          chanceLost = missedOpportunityFn(ChessClass, { fen: move.before }, {
+            move,
+            forced: false,
+            coach: {
+              before,
+              after,
+              best: positions[index].best,
+              choices: positions[index].lines,
+            },
+          });
+        } catch {
+          chanceLost = null;
+        }
+        const pattern = opportunityPattern(chanceLost);
+        if (pattern) {
+          patterns[move.color][pattern] = (patterns[move.color][pattern] || 0) + 1;
+          const examples = patternExamples[move.color][pattern] || (patternExamples[move.color][pattern] = []);
+          if (examples.length < 3) {
+            examples.push({
+              recordId: record.id || null,
+              ply: index + 1,
+              move: move.san,
+              opponent: String(headers[move.color === 'w' ? 'Black' : 'White'] || 'Adversário'),
+              date: monthOf(record, headers),
+              reason: typeof chanceLost?.reason === 'string' ? chanceLost.reason : '',
+            });
+          }
+        }
       }
     }
-    return { headers, sides };
+    return { headers, sides, patterns, patternExamples, timingBySide, timeControl, unclassifiedTimedMoves };
   } catch {
     return null;
   }
+}
+
+function median(values) {
+  if (!Array.isArray(values) || !values.length) return null;
+  const sorted = [...values].filter(Number.isFinite).sort((a, b) => a - b);
+  if (!sorted.length) return null;
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2
+    ? sorted[middle]
+    : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+function summarizeTiming(group) {
+  const errorCoverage = group.errorDecisions ? group.errorSeconds.length / group.errorDecisions : 0;
+  const otherCoverage = group.otherDecisions ? group.otherSeconds.length / group.otherDecisions : 0;
+  const enoughEvidence = group.games >= 3 &&
+    group.errorSeconds.length >= 5 &&
+    group.otherSeconds.length >= 10 &&
+    errorCoverage >= 0.3 &&
+    otherCoverage >= 0.3;
+  return {
+    timeControl: group.timeControl,
+    games: group.games,
+    errorDecisions: group.errorDecisions,
+    otherDecisions: group.otherDecisions,
+    errorCount: group.errorSeconds.length,
+    otherCount: group.otherSeconds.length,
+    errorMedian: enoughEvidence ? median(group.errorSeconds) : null,
+    otherMedian: enoughEvidence ? median(group.otherSeconds) : null,
+    errorCoverage,
+    otherCoverage,
+    enoughEvidence,
+  };
 }
 
 export function summarizeCurrentReview(path) {
   return snapshotFromReviewedPath(path);
 }
 
-export function summarizePlayerHistory(records, ChessClass) {
+export function summarizePlayerHistory(records, ChessClass, {
+  missedOpportunityFn = missedOpportunity,
+  moveTimingFn = moveElapsedTimeDetails,
+} = {}) {
   const players = new Map();
   let eligibleGames = 0;
   let skippedGames = 0;
 
   for (const record of records || []) {
     if (!record?.analysis?.positions || !record.data?.pgn) { skippedGames++; continue; }
-    const snapshot = record.metrics?.version === 1 && record.metrics.sides
-      ? { headers: (() => { try { const chess = new ChessClass(); chess.loadPgn(record.data.pgn); return chess.getHeaders(); } catch { return {}; } })(), sides: record.metrics.sides }
-      : evaluateStoredReview(record, ChessClass);
+    const derived = evaluateStoredReview(record, ChessClass, { missedOpportunityFn, moveTimingFn });
+    const storedMetrics = record.metrics?.version === 1 && record.metrics.sides
+      ? record.metrics.sides
+      : null;
+    const snapshot = derived
+      ? { ...derived, sides: storedMetrics || derived.sides }
+      : storedMetrics
+        ? { headers: (() => {
+            try { const chess = new ChessClass(); chess.loadPgn(record.data.pgn); return chess.getHeaders(); }
+            catch { return {}; }
+          })(), sides: storedMetrics }
+        : null;
     if (!snapshot) { skippedGames++; continue; }
+
     eligibleGames++;
     const headers = snapshot.headers || {};
     const month = monthOf(record, headers);
@@ -125,6 +251,7 @@ export function summarizePlayerHistory(records, ChessClass) {
       if (!players.has(key)) players.set(key, {
         name, games: 0, decisions: 0, errors: 0, inaccuracies: 0, mistakes: 0, blunders: 0,
         bestMoves: 0, forced: 0, unscored: 0, months: new Map(),
+        patterns: new Map(), timingByControl: new Map(), unclassifiedTimedMoves: 0,
         phases: { opening: { decisions: 0, errors: 0 }, middlegame: { decisions: 0, errors: 0 }, endgame: { decisions: 0, errors: 0 } },
       });
       const player = players.get(key);
@@ -138,6 +265,44 @@ export function summarizePlayerHistory(records, ChessClass) {
         player.phases[phase].decisions += Number(stats.phases?.[phase]?.decisions) || 0;
         player.phases[phase].errors += Number(stats.phases?.[phase]?.errors) || 0;
       }
+
+      const patternCounts = snapshot.patterns?.[color] ||
+        (stats.patterns && typeof stats.patterns === 'object' ? stats.patterns : {});
+      for (const [pattern, rawCount] of Object.entries(patternCounts)) {
+        const count = Number.isSafeInteger(rawCount) && rawCount > 0 ? Math.min(rawCount, 2000) : 0;
+        if (!count) continue;
+        const aggregate = player.patterns.get(pattern) || { key: pattern, count: 0, games: 0, examples: [] };
+        aggregate.count += count;
+        aggregate.games++;
+        const examples = snapshot.patternExamples?.[color]?.[pattern] || [];
+        for (const example of examples) {
+          if (aggregate.examples.length >= 3) break;
+          aggregate.examples.push(example);
+        }
+        player.patterns.set(pattern, aggregate);
+      }
+
+      const timing = snapshot.timingBySide?.[color];
+      if (timing && snapshot.timeControl) {
+        const group = player.timingByControl.get(snapshot.timeControl) || {
+          timeControl: snapshot.timeControl,
+          games: 0,
+          errorDecisions: 0,
+          otherDecisions: 0,
+          errorSeconds: [],
+          otherSeconds: [],
+        };
+        if (timing.errorDecisions || timing.otherDecisions) group.games++;
+        group.errorDecisions += Number(timing.errorDecisions) || 0;
+        group.otherDecisions += Number(timing.otherDecisions) || 0;
+        group.errorSeconds.push(...(Array.isArray(timing.errorSeconds) ? timing.errorSeconds.filter(Number.isFinite) : []));
+        group.otherSeconds.push(...(Array.isArray(timing.otherSeconds) ? timing.otherSeconds.filter(Number.isFinite) : []));
+        player.timingByControl.set(snapshot.timeControl, group);
+      }
+      if (derived && !derived.timeControl) {
+        player.unclassifiedTimedMoves += Number(derived.unclassifiedTimedMoves) || 0;
+      }
+
       if (!player.months.has(month)) player.months.set(month, { month, decisions: 0, errors: 0, games: 0 });
       const trend = player.months.get(month);
       trend.decisions += Number(stats.decisions) || 0;
@@ -146,13 +311,29 @@ export function summarizePlayerHistory(records, ChessClass) {
     }
   }
 
-  const result = [...players.values()].map(player => ({
-    ...player,
-    errorRate: player.decisions ? player.errors / player.decisions : null,
-    bestMoveRate: player.decisions ? player.bestMoves / player.decisions : null,
-    months: [...player.months.values()].filter(item => item.month !== 'unknown').sort((a, b) => a.month.localeCompare(b.month)).slice(-12)
-      .map(item => ({ ...item, errorRate: item.decisions ? item.errors / item.decisions : null })),
-  })).sort((a, b) => b.decisions - a.decisions || a.name.localeCompare(b.name));
+  const result = [...players.values()].map(player => {
+    const enoughEvidence = player.games >= 3 && player.decisions >= 30;
+    const patterns = [...player.patterns.values()]
+      .filter(item => enoughEvidence && item.count >= 3 && item.games >= 2)
+      .map(item => ({
+        ...item,
+        ...(patternDetails(item.key) || { key: item.key, label: item.key, advice: 'Revise as posições de exemplo antes de tirar uma conclusão.' }),
+        confidence: item.games >= 3 && item.count >= 5 ? 'strong' : 'repeated',
+      }))
+      .sort((a, b) => b.count - a.count || b.games - a.games || a.label.localeCompare(b.label));
+    const timing = [...player.timingByControl.values()]
+      .map(summarizeTiming)
+      .sort((a, b) => b.games - a.games || (b.errorCount + b.otherCount) - (a.errorCount + a.otherCount));
+    return {
+      ...player,
+      patterns,
+      timing,
+      errorRate: player.decisions ? player.errors / player.decisions : null,
+      bestMoveRate: player.decisions ? player.bestMoves / player.decisions : null,
+      months: [...player.months.values()].filter(item => item.month !== 'unknown').sort((a, b) => a.month.localeCompare(b.month)).slice(-12)
+        .map(item => ({ ...item, errorRate: item.decisions ? item.errors / item.decisions : null })),
+    };
+  }).sort((a, b) => b.decisions - a.decisions || a.name.localeCompare(b.name));
 
   return {
     players: result,
