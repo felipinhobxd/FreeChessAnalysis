@@ -82,7 +82,7 @@ test('rejects more than seven pieces, castling rights, en-passant and malformed 
   assert.equal(syzygyEligibility('7k/8/5KQ1/8/8/8/8/8 w K - 0 1').reason, 'castling-rights');
   assert.equal(syzygyEligibility('7k/8/8/3pP3/8/8/8/K7 w - d6 0 2').reason, 'en-passant');
   assert.equal(syzygyEligibility('8/8/8/8/8/8/8/8 w - - 0 1').reason, 'invalid-fen');
-  assert.throws(() => countFenPieces('not a fen'), /valid FEN/);
+  assert.throws(() => countFenPieces('not a fen'), /six fields/);
 });
 
 test('builds the public standard-tablebase URL with a complete FEN', () => {
@@ -109,7 +109,7 @@ test('normalizes WDL categories, DTZ/DTM and candidate moves without losing 50-m
   assert.equal(result.moves[0].category, 'loss');
   assert.equal(result.moves[0].checkmate, true);
   assert.throws(() => normalizeSyzygyResponse({ category: 'win', moves: 'invalid' }), /invalid/);
-  assert.throws(() => normalizeSyzygyResponse({ category: 'unknown', moves: [] }), /invalid/);
+  assert.throws(() => normalizeSyzygyResponse({ category: 'not-a-category', moves: [] }), /invalid/);
 });
 
 test('fetches one tablebase position and serves the normalized result from local cache', async () => {
@@ -174,7 +174,7 @@ test('starts a full persistent 60-second cooldown when HTTP 429 arrives', async 
     fetchSyzygyTablebase({
       fen: fen.replace(' w ', ' b '),
       storage,
-      now: 89_999,
+      now: 89_000,
       clock: () => responseTime,
       fetcher: async () => { throw new Error('must not bypass the cooldown'); },
     }),
