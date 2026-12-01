@@ -983,6 +983,7 @@ function renderMoments(path) {
 function renderRatingEstimates(path) {
   const unavailable = {
     pending: 'A revisão ainda não terminou.',
+    'bounded-score': 'Uma ou mais avaliações foram limitadas pelo Stockfish.',
     short: 'Poucas decisões úteis para estimar.',
     'outside-range': 'Perfil fora da amostra de referência.',
     'time-control': 'Ritmo da partida não identificado.',
