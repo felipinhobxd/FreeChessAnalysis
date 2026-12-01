@@ -4,7 +4,7 @@ import { createArchiveBackup, parseArchiveBackup, MAX_ARCHIVE_BACKUP_BYTES } fro
 import { summarizeCurrentReview, summarizePlayerHistory } from './player-history.js';
 import { exploreSavedOpenings } from './opening-explorer.js';
 import { createLichessOAuthAuthorizationUrl, exchangeLichessOAuthCode, fetchOpeningExplorer, revokeLichessOAuthToken, validateLichessToken } from './opening-explorer-api.js';
-import { fetchSyzygyTablebase, syzygyCooldownRemaining, syzygyEligibility } from './syzygy-tablebase.js';
+import { compareSyzygyMove, fetchSyzygyTablebase, syzygyCooldownRemaining, syzygyEligibility } from './syzygy-tablebase.js';
 import { moveElapsedTimes, formatElapsedTime } from './move-timing.js';
 import { syncArchive, newSyncCode, syncCodeKey, validCode, prepareSyncArchive } from './study-cloud.js';
 import { missedOpportunity, shortMateAfter, aspectEvidence, aspectGrade } from './review-evidence.js';
@@ -1871,6 +1871,32 @@ function syzygyCategoryLabel(category) {
   return translate(SYZYGY_CATEGORY_LABELS[category] || SYZYGY_CATEGORY_LABELS.unknown);
 }
 
+function syzygyStockfishAnalysis(position) {
+  const liveLines = Array.isArray(position.lines) ? position.lines : [];
+  const reviewLines = Array.isArray(position.reviewData?.result?.lines)
+    ? position.reviewData.result.lines
+    : [];
+  const lines = (liveLines.length ? liveLines : reviewLines)
+    .filter(line => line && Array.isArray(line.pv) && line.pv.length)
+    .sort((a, b) => (Number(b.depth) || 0) - (Number(a.depth) || 0));
+  const line = lines[0] || null;
+  const best = line?.pv?.[0] || position.best || position.reviewData?.result?.best || null;
+  if (!best || !/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(best)) return null;
+  let san = best;
+  try {
+    const board = new Chess(position.fen);
+    const move = board.moves({ verbose: true }).find(candidate => uci(candidate) === best);
+    if (!move) return null;
+    san = move.san;
+  } catch { return null; }
+  return {
+    uci: best,
+    san,
+    depth: Number.isSafeInteger(line?.depth) ? line.depth : Number.isSafeInteger(position.depth) ? position.depth : null,
+    evaluation: line && Number.isFinite(line.white) ? evaluationLabel(line) : null,
+  };
+}
+
 async function lookupSyzygyPosition(fen) {
   if (!fen || syzygyUiState.get(fen)?.status === 'loading') return;
   if (!syzygyUiState.has(fen) && syzygyUiState.size >= 40) {
@@ -2004,6 +2030,52 @@ function renderSyzygyPanel() {
   if (eligibility.pieces === 7 && data.dtm === null) {
     result.append(element('p', translate('DTM não está disponível para posições de sete peças.'), 'syzygy-meta'));
   }
+
+  const comparison = element('section', undefined, 'syzygy-stockfish');
+  comparison.append(element('strong', translate('Comparação com Stockfish 19')));
+  const engineAnalysis = syzygyStockfishAnalysis(position);
+  if (!engineAnalysis) {
+    comparison.append(element('p',
+      translate('O Stockfish ainda não analisou esta posição. A tablebase é independente do motor.'),
+      'syzygy-meta'
+    ));
+    const analyzeButton = element('button', translate('Analisar com Stockfish em Variantes'), 'mini syzygy-stockfish-open');
+    analyzeButton.type = 'button';
+    analyzeButton.onclick = () => setTab('lines');
+    comparison.append(analyzeButton);
+  } else {
+    const engineSummary = element('p', undefined, 'syzygy-stockfish-summary');
+    engineSummary.append(
+      document.createTextNode(translate('Melhor lance do Stockfish:') + ' '),
+      element('strong', engineAnalysis.san)
+    );
+    if (engineAnalysis.depth !== null) {
+      engineSummary.append(document.createTextNode(' · ' + translate('Profundidade:') + ' ' + engineAnalysis.depth));
+    }
+    if (engineAnalysis.evaluation) {
+      engineSummary.append(document.createTextNode(' · ' + translate('Avaliação:') + ' ' + engineAnalysis.evaluation));
+    }
+    comparison.append(engineSummary);
+    const match = compareSyzygyMove(engineAnalysis.uci, data.moves);
+    const messages = {
+      'same-best-move': 'Stockfish e Syzygy indicam o mesmo melhor lance.',
+      'same-precise-result': 'O lance do Stockfish tem o mesmo resultado WDL e DTZ preciso do melhor lance Syzygy.',
+      'same-rounded-result': 'O lance do Stockfish tem a mesma categoria e DTZ arredondado; a igualdade exata não está confirmada.',
+      'ranked-lower': 'O melhor lance do Stockfish aparece em outra posição na lista Syzygy:',
+      'not-listed': 'O melhor lance do Stockfish não aparece na lista de candidatos retornada pela tablebase.',
+      'no-tablebase-moves': 'A tablebase não retornou lances para comparar.',
+      'no-engine-move': 'Não foi possível identificar o melhor lance do Stockfish.',
+    };
+    const comparisonText = element('p', translate(messages[match.status] || messages['no-engine-move']), 'syzygy-stockfish-result');
+    if (match.rank && match.status !== 'same-best-move') {
+      comparisonText.append(document.createTextNode(' ' + match.rank + 'º ' + translate('lance da lista Syzygy') + '.'));
+    }
+    if (match.tablebaseBest?.san && match.status !== 'same-best-move') {
+      comparisonText.append(document.createTextNode(' ' + translate('Melhor lance Syzygy:') + ' ' + match.tablebaseBest.san + '.'));
+    }
+    comparison.append(comparisonText);
+  }
+  result.append(comparison);
 
   if (data.moves.length) {
     result.append(element('strong', translate('Melhores lances segundo Syzygy'), 'syzygy-moves-heading'));
