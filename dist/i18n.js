@@ -360,6 +360,19 @@ Object.assign(MESSAGES, {
   'Último lance': ['Last move','Último lance','Última jugada','Dernier coup','Letzter Zug','Ultima mossa','Laatste zet','Последний ход','最后一步','最後の手','마지막 수','Son hamle','النقلة الأخيرة','आखिरी चाल']
 });
 
+
+Object.assign(MESSAGES, {
+  'Revisar agora': ['Review now','Revisar agora','Revisar ahora','Réviser maintenant','Jetzt wiederholen','Ripassa ora','Nu opnieuw oefenen','Повторить сейчас','现在复习','今すぐ復習','지금 복습','Şimdi tekrar et','راجع الآن','अभी दोहराएँ'],
+  'Revisar em': ['Review in','Revisar em','Revisar en','Réviser dans','Wiederholen in','Ripassa tra','Herhaal over','Повторить через','距离复习','次の復習まで','다음 복습까지','Şu sürede tekrar','راجع خلال','में दोहराएँ'],
+  'dia': ['day','dia','día','jour','Tag','giorno','dag','день','天','日','일','gün','يوم','दिन'],
+  'dias': ['days','dias','días','jours','Tage','giorni','dagen','дней','天','日','일','gün','أيام','दिन'],
+  'para revisar': ['to review','para revisar','por repasar','à réviser','zum Wiederholen','da ripassare','om te oefenen','для повторения','待复习','復習する','복습할 항목','tekrar edilecek','للمراجعة','समीक्षा के लिए'],
+  'puzzle para revisar': ['puzzle to review','puzzle para revisar','puzzle por repasar','puzzle à réviser','Puzzle zum Wiederholen','puzzle da ripassare','puzzel om te oefenen','задача для повторения','待复习题目','復習するパズル','복습할 퍼즐','tekrar edilecek bulmaca','لغز للمراجعة','दोहराने की पहेली'],
+  'puzzles para revisar': ['puzzles to review','puzzles para revisar','puzzles por repasar','puzzles à réviser','Puzzles zum Wiederholen','puzzle da ripassare','puzzels om te oefenen','задачи для повторения','待复习题目','復習するパズル','복습할 퍼즐','tekrar edilecek bulmacalar','ألغاز للمراجعة','दोहराने की पहेलियाँ'],
+  'revisão pendente': ['review due','revisão pendente','revisión pendiente','révision due','fällige Wiederholung','ripasso in scadenza','herhaling nodig','пора повторить','待复习','復習期限','복습 예정','tekrar zamanı','مراجعة مستحقة','समीक्षा लंबित'],
+  'revisões pendentes': ['reviews due','revisões pendentes','revisiones pendientes','révisions dues','fällige Wiederholungen','ripassi in scadenza','herhalingen nodig','пора повторить','待复习','復習期限','복습 예정','tekrar zamanı','مراجعات مستحقة','समीक्षाएँ लंबित']
+});
+
 let activeLanguage = 'en';
 const textSources = new WeakMap();
 const textRendered = new WeakMap();
