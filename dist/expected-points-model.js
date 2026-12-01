@@ -1,3 +1,4 @@
+import { hasBoundedScore } from './engine-score.js';
 // Experimental Expected Points model for move classification.
 // Fit against the final game outcome of player-disjoint Chess.com games.
 // This is NOT Chess.com's proprietary Expected Points implementation.
@@ -69,7 +70,7 @@ const fallbackExpectedPoints = cp =>
   1 / (1 + Math.exp(-0.00368208 * clamp(cp, -1000, 1000)));
 
 export function expectedPointsFromScore(score, side, ratingDifference = null, timeClass = null) {
-  if (!score) return 0.5;
+  if (!score || hasBoundedScore(score)) return null;
   const white = Number(score.white ?? score.value);
   if (!Number.isFinite(white)) return 0.5;
   const sign = side === 'w' ? 1 : -1;
@@ -100,6 +101,7 @@ export function expectedPointsFromScore(score, side, ratingDifference = null, ti
 }
 
 export function expectedPointsLoss(before, after, side, ratingDifference = null, timeClass = null) {
+  if (hasBoundedScore(before) || hasBoundedScore(after)) return null;
   const beforePoints = expectedPointsFromScore(before, side, ratingDifference, timeClass);
   const afterPoints = expectedPointsFromScore(after, side, ratingDifference, timeClass);
   return clamp(Math.max(0, beforePoints - afterPoints), 0, 1);
