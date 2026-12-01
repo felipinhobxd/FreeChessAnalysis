@@ -52,7 +52,7 @@ test('rejects invalid sources, FENs, UCI moves and malformed tokens', () => {
   assert.equal(validateLichessToken('short'), 'short');
   assert.equal(validateLichessToken('abc_12345_demoToken'), token);
   assert.equal(validateLichessToken('bad token'), null);
-  assert.equal(validateLichessToken('x'.repeat(513)), null);
+  assert.equal(validateLichessToken('x'.repeat(4097)), null);
 });
 
 test('normalizes totals, candidate move scores and optional opening names', () => {
