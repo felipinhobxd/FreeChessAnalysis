@@ -2324,6 +2324,7 @@ function createPuzzleState(node, saved) {
     result: null, reviewPath, reviewIndex: decisionIndex, decisionIndex,
     attempts: Number.isInteger(saved?.attempts) ? Math.max(0, saved.attempts) : 0,
     hint: Boolean(saved?.hint),
+    hintUsed: Boolean(saved?.hintUsed || saved?.hint),
     schedule: normalizeTrainingSchedule(saved?.schedule),
   };
   if (saved?.status === 'active' && Number.isInteger(saved.lives)) state.lives = Math.max(1, Math.min(3, saved.lives));
@@ -2355,7 +2356,7 @@ function startPuzzle(node) {
     puzzle = createPuzzleState(node);
   } else if (puzzle.status !== 'active' && isTrainingReviewDue(puzzle.schedule)) {
     puzzle = createPuzzleState(node, {
-      status: 'active', lives: 3, attempts: 0, hint: false, schedule: puzzle.schedule,
+      status: 'active', lives: 3, attempts: 0, hint: false, hintUsed: false, schedule: puzzle.schedule,
     });
   }
   puzzleProgress.set(node.id, puzzle);
@@ -2475,7 +2476,7 @@ function renderPuzzles() {
         const hint = element('button', puzzle.hint ? 'Ocultar dica' : 'Ver dica', 'mini puzzle-hint-button');
         hint.type = 'button';
         hint.setAttribute('aria-expanded', String(puzzle.hint));
-        hint.onclick = () => { puzzle.hint = !puzzle.hint; selected = null; render(); scheduleStudy(); $('puzzle-content').querySelector('.puzzle-hint-button')?.focus(); };
+        hint.onclick = () => { puzzle.hint = !puzzle.hint; if (puzzle.hint) puzzle.hintUsed = true; selected = null; render(); scheduleStudy(); $('puzzle-content').querySelector('.puzzle-hint-button')?.focus(); };
         card.append(hint);
         if (puzzle.hint) {
           let message;
@@ -2505,7 +2506,7 @@ function renderPuzzles() {
         if (puzzle.status === 'failed') {
           const retry = element('button', 'Tentar de novo', 'mini');
           retry.onclick = () => {
-            puzzleProgress.set(puzzle.node.id, createPuzzleState(puzzle.node, { attempts: puzzle.attempts }));
+            puzzleProgress.set(puzzle.node.id, createPuzzleState(puzzle.node, { attempts: puzzle.attempts, hintUsed: puzzle.hintUsed, schedule: puzzle.schedule }));
             startPuzzle(puzzle.node);
             render();
           };
@@ -3545,6 +3546,7 @@ function currentStudy() {
     drills[index] = {
       lives: progress.lives, status: progress.status, hint: Boolean(progress.hint),
       attempts: progress.attempts || 0, answer: progress.result ? uci(progress.result.move) : null,
+      hintUsed: Boolean(progress.hintUsed),
       ...(progress.schedule ? { schedule: progress.schedule } : {}),
     };
   }
