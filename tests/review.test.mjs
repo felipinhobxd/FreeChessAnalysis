@@ -7,6 +7,8 @@ import { decisionProfile, predictBand, sideDecisions } from '../dist/decision-pr
 import { performanceModel } from '../dist/performance-model.js';
 import { moveSound } from '../dist/board-ui.js';
 import { expectedPointsFromScore, expectedPointsLoss } from '../dist/expected-points-model.js';
+import { classifyReviewMove, multiPvMargin } from '../dist/review-classification.js';
+import { acceptedMove } from '../dist/coach.js';
 
 const cp = (white, pv = [], depth = 16) => ({type:'cp', white, pv, depth});
 const mate = (white, pv = [], depth = 16) => ({type:'mate', white, value:white, pv, depth});
@@ -829,4 +831,28 @@ test('centipawn floor is optional and separate from the final accuracy floor', (
   } finally {
     installAccuracyModel({ ...original });
   }
+});
+
+test('bounded Stockfish scores are not treated as exact review evidence', () => {
+  const before = { ...cp(340, ['e2e4', 'e7e5']), bound: 'lowerbound' };
+  const after = cp(120, ['g1f3']);
+  assert.equal(expectedPointsFromScore(before, 'w'), null);
+  assert.equal(expectedPointsLoss(before, after, 'w'), null);
+  assert.equal(moveAccuracyBetween(before, after, 'w'), null);
+  assert.equal(classifyReviewMove({
+    side: 'w', before, after, actual: 'e2e4', bestMove: 'e2e4', accepted: true,
+  }), null);
+  assert.equal(multiPvMargin([before, cp(300, ['d2d4'])], 'w'), 0);
+
+  const node = position('7k/8/8/8/8/8/4K3/4R3 w - - 0 1', 'Re8+', before, after);
+  node.coach.before = before;
+  assert.equal(missedOpportunity(Chess, node.parent, node), null);
+});
+
+test('a bounded MultiPV alternative cannot be accepted as an exact best move', () => {
+  const best = cp(320, ['e2e4'], 16);
+  const boundedAlternative = { ...cp(315, ['d2d4'], 16), bound: 'upperbound' };
+  const coach = { before: best, after: cp(280), best: 'e2e4', choices: [best, boundedAlternative] };
+  assert.equal(acceptedMove(coach, 'e2e4'), true);
+  assert.equal(acceptedMove(coach, 'd2d4'), false);
 });
