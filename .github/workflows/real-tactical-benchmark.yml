@@ -28,7 +28,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run build
       - name: Sample real Lichess puzzle positions
-        run: node tools/sample-lichess-puzzles.mjs --per-theme 3
+        run: node tools/sample-lichess-puzzles.mjs --per-theme 10
       - name: Re-evaluate positions with Stockfish 19 Lite depth 14
         run: npx playwright test tests/real-puzzle-benchmark.integration.spec.mjs
         env:
@@ -38,7 +38,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: real-tactical-benchmark-\${{ github.run_id }}
+          name: real-tactical-benchmark-${{ github.run_id }}
           path: |
             artifacts/lichess-real-puzzles.json
             artifacts/real-tactical-benchmark.json
