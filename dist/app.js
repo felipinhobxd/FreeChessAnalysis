@@ -981,7 +981,8 @@ function renderMoments(path) {
       element('small', displayName(node.move.color) + ' · ' + CLASSIFICATIONS[node.classification][1])
     );
     if (node.chanceLost?.reason) {
-      details.append(element('small', node.chanceLost.reason, 'moment-reason'));
+      const proposal = moveSan(Chess, node.parent.fen, node.coach?.best);
+      details.append(element('small', [proposal, node.chanceLost.reason].filter(Boolean).join(' · '), 'moment-reason'));
     } else if (node.coach?.best) {
       const guide = node.momentCoach === node.coach ? node.momentGuide : inspectMove(Chess, node);
       node.momentCoach = node.coach; node.momentGuide = guide;
@@ -2228,7 +2229,7 @@ function renderCoach(node, path) {
     element('span', evaluationLabel(reviewed.evaluation), 'move-detail-eval'));
   detail.append(head);
 
-  const guide = reviewed.coach?.best ? inspectMove(Chess, reviewed) : null;
+  const guide = reviewed.coach?.best ? inspectMove(Chess, reviewed, path) : null;
   const reason = guide?.reason || (reviewed.scoreBounded
     ? translate('O Stockfish retornou um limite de avaliação, não um valor exato. Este lance ficou sem classificação para evitar uma conclusão incorreta.')
     : reviewed.move
@@ -2269,7 +2270,8 @@ function renderCoach(node, path) {
     flow.append(element('span', 'Antes ' + evaluationLabel(guide.before)),
       element('span', 'Depois ' + evaluationLabel(guide.after)));
     explanation.append(flow);
-    appendCoachLine(explanation, 'Na partida', guide.chosen);
+    appendCoachLine(explanation, 'Na partida', guide.actual);
+    appendCoachLine(explanation, 'Resposta possível do motor', guide.reply);
     appendCoachLine(explanation, 'Melhor linha', guide.recommended);
   }
   if (guide?.proposal && guide.played !== guide.proposal) {

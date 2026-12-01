@@ -22,12 +22,16 @@ function lineFrom(Chess, fen, line) {
   return { moves, material, text: moves.map(move => move.caption).join(' ') };
 }
 
-export function inspectMove(Chess, node) {
+export function inspectMove(Chess, node, gamePath = []) {
   const { before, after, best, choices } = node.coach;
   const fen = node.parent.fen;
   const played = node.move.from + node.move.to + (node.move.promotion || '');
-  const recommended = choices.find(line => line.pv[0] === best)?.pv ?? [best];
-  const chosenLine = lineFrom(Chess, fen, [played, ...after.pv]);
+  const recommended = choices.find(line => line.pv?.[0] === best)?.pv ?? (best ? [best] : []);
+  const index = gamePath.indexOf(node);
+  const recorded = index < 0 ? [] : gamePath.slice(index, index + 6).map(({ move }) =>
+    move.from + move.to + (move.promotion || ''));
+  const actualLine = lineFrom(Chess, fen, recorded);
+  const chosenLine = lineFrom(Chess, fen, [played, ...(hasBoundedScore(after) ? [] : (after.pv ?? []))]);
   const bestLine = lineFrom(Chess, fen, recommended);
   const proposal = bestLine.moves[0]?.san;
   const player = node.move.color === 'w' ? 1 : -1;
@@ -49,15 +53,17 @@ export function inspectMove(Chess, node) {
     const pieceName = PIECE[node.chanceLost.piece] || 'peça';
     reason = 'Você deixou passar ' + proposal + ', que capturava uma peça sem defesa suficiente (' + pieceName + '). A posição ainda era favorável, mas a oportunidade de ganhar material foi perdida.';
   } else if (node.chanceLost?.kind === 'attack') {
-    reason = node.chanceLost.reason;
+    reason = (proposal ? 'A melhor opção encontrada foi ' + proposal + '. ' : '') + node.chanceLost.reason;
   } else if (node.chanceLost?.kind === 'advantage') {
     reason = node.chanceLost.reason;
+  } else if (!proposal) {
+    reason = 'O Stockfish avaliou o lance sem fornecer uma alternativa verificável.';
   } else if (best === played) {
     reason = 'O Stockfish escolheu ' + node.move.san + ' como a melhor opção desta posição.';
   } else if (opponentMate && !alreadyLosingToMate && Math.abs(after.value) <= 1) {
     reason = reply
       ? 'Depois de ' + node.move.san + ', o adversário dá mate imediatamente com ' + reply.san + '. O motor recomenda ' + proposal + '.'
-      : node.move.san + ' encerrou a posição em mate contra o lado que jogou.';
+      : 'Depois de ' + node.move.san + ', o motor encontrou mate em um para o adversário.';
   } else if (opponentMate && !alreadyLosingToMate) {
     reason = 'Depois de ' + node.move.san + ', o adversário passa a ter mate forçado em ' + Math.abs(after.value) + '. Com ' + proposal + ', essa sequência é evitada.';
   } else if (missedMate) {
@@ -71,7 +77,7 @@ export function inspectMove(Chess, node) {
   } else {
     reason = 'A posição após ' + node.move.san + ' ficou próxima da melhor linha encontrada, que começa com ' + proposal + '.';
   }
-  return { before, after, played: node.move.san, proposal, reason, chosen: chosenLine.text, recommended: bestLine.text };
+  return { before, after, played: node.move.san, proposal, reason, actual: actualLine.text, reply: reply ? chosenLine.text : '', recommended: bestLine.text };
 }
 
 export function acceptedMove(coach, command) {

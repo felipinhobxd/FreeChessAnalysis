@@ -1396,6 +1396,10 @@ const englishReviewPatterns = [
   [/ das pretas/g, ' for Black'],
 ];
 
+Object.assign(MESSAGES, {
+  'Resposta possível do motor': ['Possible engine reply', 'Resposta possível do motor', 'Respuesta posible del motor', 'Réponse possible du moteur', 'Mögliche Engine-Antwort', 'Possibile risposta del motore', 'Mogelijk engineantwoord', 'Возможный ответ движка', '引擎给出的可能应对', 'エンジンが示す応手', '엔진이 제시한 응수', 'Motorun olası yanıtı', 'رد المحرك المحتمل', 'इंजन का संभावित जवाब'],
+});
+
 function languageIndex() {
   const index = CODES.indexOf(activeLanguage);
   return index < 0 ? 0 : index;
