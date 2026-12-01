@@ -32,7 +32,7 @@ function savedGame({ boundedIndex = -1, date = 1000 } = {}) {
 }
 
 test('history groups saved reviewed games by player and month without mixing the sides', () => {
-  const result = summarizePlayerHistory([savedGame()]);
+  const result = summarizePlayerHistory([savedGame()], Chess);
   assert.equal(result.eligibleGames, 1);
   assert.equal(result.skippedGames, 0);
   const alice = result.players.find(player => player.name === 'Alice');
@@ -49,7 +49,7 @@ test('history groups saved reviewed games by player and month without mixing the
 });
 
 test('history abstains on bounded engine evaluations instead of inventing a result', () => {
-  const result = summarizePlayerHistory([savedGame({ boundedIndex: 0 })]);
+  const result = summarizePlayerHistory([savedGame({ boundedIndex: 0 })], Chess);
   const alice = result.players.find(player => player.name === 'Alice');
   assert.ok(alice.unscored >= 1);
   assert.equal(alice.decisions, 2);
@@ -57,7 +57,7 @@ test('history abstains on bounded engine evaluations instead of inventing a resu
 });
 
 test('history marks small samples as insufficient evidence', () => {
-  const result = summarizePlayerHistory([savedGame()]);
+  const result = summarizePlayerHistory([savedGame()], Chess);
   assert.equal(result.enoughEvidence, false);
   assert.equal(result.players[0].games, 1);
 });
