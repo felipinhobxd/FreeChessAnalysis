@@ -97,7 +97,7 @@ function evaluateStoredReview(record, ChessClass, {
     const timingBySide = { w: emptyTimingSide(), b: emptyTimingSide() };
     const timeControl = normalizeTimeControl(headers.TimeControl);
     const elapsed = moveTimingFn(moves, chess.getComments(), headers.TimeControl || '');
-    let unclassifiedTimedMoves = 0;
+    const unclassifiedTimedMoves = { w: 0, b: 0 };
 
     for (let index = 0; index < moves.length; index++) {
       const move = moves[index];
@@ -138,7 +138,7 @@ function evaluateStoredReview(record, ChessClass, {
       } else if (Number.isFinite(elapsed?.[index]?.seconds)) {
         // Exact %emt annotations remain usable, but without a comparable
         // TimeControl header they are not mixed with other games.
-        unclassifiedTimedMoves++;
+        unclassifiedTimedMoves[move.color]++;
       }
 
       if (isError && typeof missedOpportunityFn === 'function') {
@@ -300,7 +300,7 @@ export function summarizePlayerHistory(records, ChessClass, {
         player.timingByControl.set(snapshot.timeControl, group);
       }
       if (derived && !derived.timeControl) {
-        player.unclassifiedTimedMoves += Number(derived.unclassifiedTimedMoves) || 0;
+        player.unclassifiedTimedMoves += Number(derived.unclassifiedTimedMoves?.[color]) || 0;
       }
 
       if (!player.months.has(month)) player.months.set(month, { month, decisions: 0, errors: 0, games: 0 });
