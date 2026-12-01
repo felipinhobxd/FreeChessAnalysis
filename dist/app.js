@@ -5,7 +5,7 @@ import { missedOpportunity, shortMateAfter, aspectEvidence, aspectGrade } from '
 import { analyzePieceSacrifice } from './brilliant-analysis.js';
 import { syncSprites, resetSprites, liftSprite, moveLiftedSprite, releaseLiftedSprite } from './board-motion.js';
 import { Engine, analysisLimits } from './engine.js';
-import { exactScoreLines, hasBoundedScore } from './engine-score.js';
+import { exactScoreLines, hasBoundedScore, normalizeScoreBound } from './engine-score.js';
 import { isMobileReviewDevice, mobileReviewWorkerCount } from './mobile-review.js';
 import { compactSearchPosition, isIrreversibleTransition } from './engine-position.js';
 import { liveLinesFor, reviewLinesFor, reviewDataFromLive } from './analysis-reuse.js';
@@ -572,9 +572,10 @@ function renderPlayers() {
 
 function evaluationLabel(evaluation) {
   if (!evaluation) return '—';
-  if (evaluation.type === 'mate') return (evaluation.white < 0 ? '−' : '+') + 'M' + Math.abs(evaluation.value);
+  const bound = evaluation.bound === 'lowerbound' ? '≥' : evaluation.bound === 'upperbound' ? '≤' : '';
+  if (evaluation.type === 'mate') return bound + (evaluation.white < 0 ? '−' : '+') + 'M' + Math.abs(evaluation.value);
   const value = evaluation.white / 100;
-  return (value > 0 ? '+' : '') + value.toFixed(2).replace('.', ',').replace('-', '−');
+  return bound + (value > 0 ? '+' : '') + value.toFixed(2).replace('.', ',').replace('-', '−');
 }
 
 
@@ -860,20 +861,38 @@ function renderChart() {
   const { context, width, height } = surface;
   const nodes = mainPath();
   const y = evaluation => CHART_INSET + (height - 2 * CHART_INSET) * (1 - winPercent(evaluation) / 100);
-  const points = nodes.flatMap((node, index) => node.evaluation
-    ? [{ node, x: chartX(index, nodes.length, width), y: y(node.evaluation) }]
-    : []);
+  const segments = [];
+  let segment = [];
+  for (const [index, node] of nodes.entries()) {
+    if (node.evaluation && !hasBoundedScore(node.evaluation)) {
+      segment.push({ node, x: chartX(index, nodes.length, width), y: y(node.evaluation) });
+    } else if (segment.length) {
+      segments.push(segment);
+      segment = [];
+    }
+  }
+  if (segment.length) segments.push(segment);
+  const points = segments.flat();
 
-  if (points.length) {
-    const first = points[0];
-    const last = points.at(-1);
+  for (const pointsInSegment of segments) {
+    if (pointsInSegment.length < 2) continue;
+    const first = pointsInSegment[0];
+    const last = pointsInSegment.at(-1);
     context.beginPath();
     context.moveTo(first.x, height);
-    for (const point of points) context.lineTo(point.x, point.y);
+    for (const point of pointsInSegment) context.lineTo(point.x, point.y);
     context.lineTo(last.x, height);
     context.closePath();
     context.fillStyle = '#c9d0c6';
     context.fill();
+
+    context.beginPath();
+    context.moveTo(first.x, first.y);
+    for (const point of pointsInSegment.slice(1)) context.lineTo(point.x, point.y);
+    context.strokeStyle = '#f7f8f2';
+    context.lineWidth = 1.5;
+    context.lineJoin = 'round';
+    context.stroke();
   }
 
   context.beginPath();
@@ -882,16 +901,6 @@ function renderChart() {
   context.strokeStyle = 'rgba(126, 145, 136, .65)';
   context.lineWidth = 1;
   context.stroke();
-
-  if (points.length) {
-    context.beginPath();
-    context.moveTo(points[0].x, points[0].y);
-    for (const point of points.slice(1)) context.lineTo(point.x, point.y);
-    context.strokeStyle = '#f7f8f2';
-    context.lineWidth = 1.5;
-    context.lineJoin = 'round';
-    context.stroke();
-  }
 
   const current = chartSelectionFor(cursor, nodes);
   const selected = points.find(point => point.node === current);
@@ -1456,6 +1465,11 @@ function renderVariantEvaluation(node) {
   const back=element('button','Voltar à partida','mini');back.onclick=()=>{goTo(original);if(original.children[0])preferred.set(original,original.children[0])};
   target.append(back,element('h4','Análise da variante exploratória'));
   if(!node.evaluation){target.append(element('p','Aguardando a avaliação do Stockfish para esta nova posição…','muted'));return}
+  if (hasBoundedScore(node.evaluation)) {
+    target.append(element('p', translate('O Stockfish retornou um limite de avaliação, não um valor exato. Este lance ficou sem classificação para evitar uma conclusão incorreta.'), 'muted'));
+    target.append(element('strong', evaluationLabel(node.evaluation), 'variant-score'));
+    return;
+  }
   const percentage=winPercent(node.evaluation);
   const advantage=percentage>55?'Vantagem das brancas · '+Math.round(percentage)+'%':percentage<45?'Vantagem das pretas · '+Math.round(100-percentage)+'%':'Posição equilibrada · '+Math.round(Math.max(percentage,100-percentage))+'%';
   const summary=element('div',undefined,'variant-summary');
@@ -2147,7 +2161,8 @@ async function toggleFullscreen() {
 
 function normalizeLine(line, node) {
   const sign = node.fen.split(' ')[1] === 'w' ? 1 : -1;
-  return { ...line, white: (line.type === 'mate' ? Math.sign(line.value) : line.value) * sign };
+  const bound = normalizeScoreBound(line.bound, sign);
+  return { ...line, ...(bound ? { bound } : {}), white: (line.type === 'mate' ? Math.sign(line.value) : line.value) * sign };
 }
 
 function syncEngine(status, caption) {
