@@ -72,7 +72,7 @@ export async function exchangeLichessOAuthCode({
   fetcher = globalThis.fetch,
 } = {}) {
   if (typeof code !== 'string' || !code || typeof codeVerifier !== 'string' || !codeVerifier ||
-  if (typeof redirectUri !== 'string' || !/^https?:\/\//.test(redirectUri)) {
+      typeof redirectUri !== 'string' || !redirectUri) {
     throw new TypeError('The Lichess authorization code and PKCE verifier are required.');
   }
   if (typeof fetcher !== 'function') throw new Error('Fetch is not available in this browser.');
