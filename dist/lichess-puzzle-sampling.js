@@ -1,14 +1,14 @@
 const THEME_PRIORITY = Object.freeze([
   ['mate', themes => /(?:^|,)mateIn[1-5](?:,|$)/.test(themes)],
-  ['fork', themes => /(?:^|,)fork(?:,|$)/.test(themes)],
-  ['pin', themes => /(?:^|,)pin(?:,|$)/.test(themes)],
-  ['skewer', themes => /(?:^|,)skewer(?:,|$)/.test(themes)],
-  ['discovered-attack', themes => /(?:^|,)discoveredAttack(?:,|$)/.test(themes)],
-  ['deflection', themes => /(?:^|,)deflection(?:,|$)/.test(themes)],
-  ['attraction', themes => /(?:^|,)attraction(?:,|$)/.test(themes)],
-  ['trapped-piece', themes => /(?:^|,)trappedPiece(?:,|$)/.test(themes)],
-  ['hanging-piece', themes => /(?:^|,)hangingPiece(?:,|$)/.test(themes)],
-  ['remove-defender', themes => /(?:^|,)removeTheDefender(?:,|$)/.test(themes)],
+  ['fork', themes => /(?:^|[,\\s])fork(?:[,\\s]|$)/.test(themes)],
+  ['pin', themes => /(?:^|[,\\s])pin(?:[,\\s]|$)/.test(themes)],
+  ['skewer', themes => /(?:^|[,\\s])skewer(?:[,\\s]|$)/.test(themes)],
+  ['discovered-attack', themes => /(?:^|[,\\s])discoveredAttack(?:[,\\s]|$)/.test(themes)],
+  ['deflection', themes => /(?:^|[,\\s])deflection(?:[,\\s]|$)/.test(themes)],
+  ['attraction', themes => /(?:^|[,\\s])attraction(?:[,\\s]|$)/.test(themes)],
+  ['trapped-piece', themes => /(?:^|[,\\s])trappedPiece(?:[,\\s]|$)/.test(themes)],
+  ['hanging-piece', themes => /(?:^|[,\\s])hangingPiece(?:[,\\s]|$)/.test(themes)],
+  ['remove-defender', themes => /(?:^|[,\\s])removeTheDefender(?:[,\\s]|$)/.test(themes)],
 ]);
 
 export function parseCsvLine(line) {
@@ -69,7 +69,6 @@ export function normalizeLichessPuzzle(row, ChessClass) {
     for (const command of rawMoves.slice(1)) {
       if (!chess.move(moveFromUci(command))) return null;
     }
-    if (!chess.isCheck() && rawMoves.length < 3) return null;
     return {
       id, theme, rating, popularity, nbPlays, themes,
       rootFen: fen,
@@ -107,8 +106,7 @@ export function createPuzzleSampler({ perTheme = 4, seed = 0x19a2026 } = {}) {
       if (!puzzle) { rejected++; return false; }
       eligible++;
       const current = samples.get(puzzle.theme) || [];
-      const seen = current.length ? current[0]._seen + 1 : 1;
-      // Keep the per-theme population count outside the candidate records.
+        // Keep the per-theme population count outside the candidate records.
       const count = (this.counts.get(puzzle.theme) || 0) + 1;
       this.counts.set(puzzle.theme, count);
       const candidate = { ...puzzle, _seen: count };
