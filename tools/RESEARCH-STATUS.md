@@ -55,7 +55,7 @@ A ingestão valida estrutura, legalidade, hashes e consistência interna, mas o 
 
 ### Prioridade 1: recursos que agregam informação nova
 
-- **Opening explorer com estatísticas:** integrado na Parte 3. O Lichess Masters e a base de partidas ranqueadas do Lichess fornecem frequência, resultados e continuações. A consulta é sob demanda, com token sem escopos guardado localmente, cache de 24 horas, serialização, cooldown de 60 segundos após HTTP 429 e fallback para os dados locais.
+- **Opening explorer com estatísticas:** integrado na Parte 3. O Lichess Masters e a base de partidas ranqueadas do Lichess fornecem frequência, resultados e continuações. A consulta é sob demanda, com OAuth2 Authorization Code + PKCE (S256), sem escopos de escrita, token salvo localmente e revogável pela interface, cache de 24 horas, serialização, cooldown de 60 segundos após HTTP 429 e fallback para os dados locais.
 - **Tablebases Syzygy:** oferecer um botão/indicador para posições standard cobertas de até sete peças. Quando disponível, usar WDL/DTZ como resultado exato e comparar com Stockfish; quando offline/fora de cobertura, manter o motor. A fonte pública Lichess usa `tablebase.lichess.org`, não `lichess.org`.
 - **Resumo do relógio:** aproveitar os tempos já lidos para mostrar mediana/tempo total em erros vs. lances normais, mas apenas com quantidade e cobertura suficientes. Relógio ausente ou ambíguo deve continuar sem inferência.
 - **Treino adaptativo:** agrupar erros persistentes por motivo (peças soltas, garfos, cravadas, defesa, conversão de vantagem, finais) e montar revisão espaçada a partir das próprias partidas, com botão para corrigir a fraqueza recorrente.
@@ -111,6 +111,6 @@ A integração adiciona testes unitários do planejador e um teste Playwright co
 
 **Implementada nesta branch; aguarda CI antes do merge.** A área de revisão agora consulta sob demanda as bases oficiais Lichess Masters e Lichess rated games para a posição selecionada. Mostra volume, resultados, pontuação por lado e continuações mais frequentes com rating médio; clicar numa continuação abre a variante no tabuleiro.
 
-A API atual exige OAuth2. A interface pede um token pessoal Lichess sem escopos, guardado apenas no `localStorage` do navegador e enviado diretamente à API, nunca ao backend do projeto. Consultas são manuais; há cache de 24 horas, limite de uma requisição por vez e cooldown de 60 segundos após HTTP 429. O explorador local continua disponível sem token ou conexão.
+A API atual exige OAuth2. A interface usa Authorization Code com PKCE (S256), como cliente público sem segredo e sem escopos de escrita. O verificador/estado fica no `sessionStorage`; o token de acesso é guardado apenas no `localStorage` do navegador, enviado diretamente à API e pode ser revogado pela interface. Nunca passa pelo backend do projeto. Consultas são manuais; há cache de 24 horas, limite de uma requisição por vez e cooldown de 60 segundos após HTTP 429. O explorador local continua disponível sem token ou conexão.
 
 Consulte [Parte 3 · Explorador de aberturas com estatísticas externas](./PART-3-OPENING-EXPLORER.md).
