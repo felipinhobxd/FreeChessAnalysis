@@ -1135,7 +1135,7 @@ function currentOpeningExplorerPosition() {
   const moves = node ? pathTo(node).map(item => uci(item.move)) : [];
   let side = 'w';
   try { side = new Chess(node?.fen || root.fen).turn(); } catch { /* Keep the initial side. */ }
-  return { fen: root?.fen || '', moves, side };
+  return { fen: root?.fen || '', moves, side, node };
 }
 
 function appendOpeningExplorerStats(container) {
@@ -1258,7 +1258,7 @@ function appendOpeningExplorerStats(container) {
     }
   };
 
-  function renderStats(data) {
+  function renderStats(data, selectedPosition) {
     results.replaceChildren();
     const sourceLabel = data.source === 'masters' ? 'Base de mestres' : 'Partidas ranqueadas do Lichess';
     const heading = element('div', undefined, 'opening-explorer-result-heading');
@@ -1292,10 +1292,9 @@ function appendOpeningExplorerStats(container) {
       results.append(element('p', translate('O Lichess não retornou continuações para esta posição.'), 'muted'));
       return;
     }
-    const position = currentOpeningExplorerPosition();
     const moveGrid = element('div', undefined, 'opening-explorer-api-moves');
     for (const move of data.moves) {
-      const scoreForMover = position.side === 'w' ? move.whiteScorePercent : move.blackScorePercent;
+      const scoreForMover = selectedPosition.side === 'w' ? move.whiteScorePercent : move.blackScorePercent;
       const button = element('button', undefined, 'opening-explorer-api-move');
       button.type = 'button';
       const main = element('span', undefined, 'opening-explorer-api-move-main');
@@ -1305,7 +1304,13 @@ function appendOpeningExplorerStats(container) {
       stats.append(element('small', move.averageRating ? 'Elo ' + move.averageRating.toLocaleString(getLanguage()) : ''));
       button.append(main, stats);
       button.title = translate('Explorar esta jogada no tabuleiro');
-      button.onclick = () => commitMoves([move.uci]);
+      button.onclick = () => {
+        if ((cursor || root) !== selectedPosition.node) {
+          status.textContent = translate('A posição mudou. Faça uma nova consulta antes de aplicar esta continuação.');
+          return;
+        }
+        commitMoves([move.uci]);
+      };
       moveGrid.append(button);
     }
     results.append(moveGrid);
@@ -1337,7 +1342,7 @@ function appendOpeningExplorerStats(container) {
         ratings,
         speeds,
       });
-      renderStats(data);
+      renderStats(data, position);
       status.textContent = data.cached
         ? translate('Estatísticas carregadas do cache local.')
         : translate('Estatísticas atualizadas do Lichess.');
