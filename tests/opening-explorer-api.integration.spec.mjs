@@ -32,7 +32,7 @@ test('Lichess opening explorer uses OAuth PKCE and queries Masters/rated games, 
       expect(body.get('code')).toBe('oauth_code_for_test');
       expect(body.get('code_verifier')).toBeTruthy();
       expect(body.get('client_id')).toBe('freechessanalysis.vercel.app');
-      expect(body.get('redirect_uri')).toMatch(/\\/analysis$/);
+      expect(body.get('redirect_uri')).toMatch(/\/analysis$/);
       await route.fulfill({
         status: 200,
         headers: { 'access-control-allow-origin': '*' },
