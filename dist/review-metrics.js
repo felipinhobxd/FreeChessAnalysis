@@ -123,8 +123,11 @@ function aggregateScores(scores, aggregation) {
 
 export function aggregateGameAccuracy(path, side, timeClass = null) {
   const model = getAccuracyModel(timeClass);
-  const sideMoves = path.slice(1)
-    .filter(node => node?.move?.color === side && Number.isFinite(node.accuracy));
+  const decisions = path.slice(1).filter(node => node?.move?.color === side);
+  // Never publish a whole-game percentage when some moves have only bounded
+  // or missing evaluations; silently averaging the remaining moves is biased.
+  if (decisions.some(node => node.scoreBounded || !Number.isFinite(node.accuracy))) return null;
+  const sideMoves = decisions;
   let scoredMoves = sideMoves;
   if (model.forcedPolicy === 'exclude') {
     const nonForced = sideMoves.filter(node => !node.forced);
