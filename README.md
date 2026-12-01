@@ -99,6 +99,7 @@ See the [methodology and validation notes](https://freechessanalysis.vercel.app/
 - [Part 1: accuracy, Brilliant and tactical validation audit](tools/PART-1-VALIDATION-AUDIT.md)
 - [Part 2: selective deeper reanalysis of critical moves](tools/PART-2-SELECTIVE-REANALYSIS.md)
 - [Part 3: Lichess opening explorer and external statistics](tools/PART-3-OPENING-EXPLORER.md)
+- [Part 4: Syzygy endgame tablebases](tools/PART-4-SYZYGY-TABLEBASES.md)
 - [External services and rollout](tools/EXTERNAL-SERVICES.md)
 - [Third-party credits and licenses](dist/notices.html)
 - [Board sound credits](dist/sounds/sharechess/README.md)

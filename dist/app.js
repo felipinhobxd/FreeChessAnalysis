@@ -4,6 +4,7 @@ import { createArchiveBackup, parseArchiveBackup, MAX_ARCHIVE_BACKUP_BYTES } fro
 import { summarizeCurrentReview, summarizePlayerHistory } from './player-history.js';
 import { exploreSavedOpenings } from './opening-explorer.js';
 import { createLichessOAuthAuthorizationUrl, exchangeLichessOAuthCode, fetchOpeningExplorer, revokeLichessOAuthToken, validateLichessToken } from './opening-explorer-api.js';
+import { compareSyzygyMove, fetchSyzygyTablebase, syzygyCooldownRemaining, syzygyEligibility } from './syzygy-tablebase.js';
 import { moveElapsedTimes, formatElapsedTime } from './move-timing.js';
 import { syncArchive, newSyncCode, syncCodeKey, validCode, prepareSyncArchive } from './study-cloud.js';
 import { missedOpportunity, shortMateAfter, aspectEvidence, aspectGrade } from './review-evidence.js';
@@ -283,6 +284,8 @@ let mateTimer;
 let fullscreenFallback = false;
 const puzzleProgress = new Map();
 const positions = new Map();
+const syzygyUiState = new Map();
+let syzygyCooldownTimer = null;
 let boardMarks = [];
 let activeBoardMark = null;
 let activePieceDrag = null;
@@ -1845,6 +1848,274 @@ function startGuidedReview() {
   }
 }
 
+const SYZYGY_CATEGORY_LABELS = {
+  win: 'Vitória forçada para quem joga',
+  loss: 'Derrota forçada para quem joga',
+  draw: 'Empate com jogo perfeito',
+  'cursed-win': 'Empate pela regra dos 50 lances; seria vitória sem ela',
+  'blessed-loss': 'Empate pela regra dos 50 lances; seria derrota sem ela',
+  'syzygy-win': 'Ganho Syzygy; a regra dos 50 lances pode afetar a conversão',
+  'syzygy-loss': 'Perda Syzygy; a regra dos 50 lances pode afetar a conversão',
+  'maybe-win': 'Possível ganho; efeito da regra dos 50 lances indeterminado',
+  'maybe-loss': 'Possível perda; efeito da regra dos 50 lances indeterminado',
+  unknown: 'Resultado desconhecido',
+};
+const SYZYGY_OPPOSITE_CATEGORY = {
+  win: 'loss', loss: 'win', draw: 'draw',
+  'cursed-win': 'blessed-loss', 'blessed-loss': 'cursed-win',
+  'syzygy-win': 'syzygy-loss', 'syzygy-loss': 'syzygy-win',
+  'maybe-win': 'maybe-loss', 'maybe-loss': 'maybe-win', unknown: 'unknown',
+};
+
+function syzygyCategoryLabel(category) {
+  return translate(SYZYGY_CATEGORY_LABELS[category] || SYZYGY_CATEGORY_LABELS.unknown);
+}
+
+function syzygyStockfishAnalysis(position) {
+  const liveLines = Array.isArray(position.lines) ? position.lines : [];
+  const reviewLines = Array.isArray(position.reviewData?.result?.lines)
+    ? position.reviewData.result.lines
+    : [];
+  const lines = (liveLines.length ? liveLines : reviewLines)
+    .filter(line => line && Array.isArray(line.pv) && line.pv.length)
+    .sort((a, b) => (Number(b.depth) || 0) - (Number(a.depth) || 0));
+  const line = lines[0] || null;
+  const best = line?.pv?.[0] || position.best || position.reviewData?.result?.best || null;
+  if (!best || !/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(best)) return null;
+  let san = best;
+  try {
+    const board = new Chess(position.fen);
+    const move = board.moves({ verbose: true }).find(candidate => uci(candidate) === best);
+    if (!move) return null;
+    san = move.san;
+  } catch { return null; }
+  return {
+    uci: best,
+    san,
+    depth: Number.isSafeInteger(line?.depth) ? line.depth : Number.isSafeInteger(position.depth) ? position.depth : null,
+    evaluation: line && Number.isFinite(line.white) ? evaluationLabel(line) : null,
+  };
+}
+
+async function lookupSyzygyPosition(fen) {
+  if (!fen || syzygyUiState.get(fen)?.status === 'loading') return;
+  if (!syzygyUiState.has(fen) && syzygyUiState.size >= 40) {
+    syzygyUiState.delete(syzygyUiState.keys().next().value);
+  }
+  syzygyUiState.set(fen, { status: 'loading' });
+  if ((cursor || root)?.fen === fen) renderSyzygyPanel();
+  try {
+    const data = await fetchSyzygyTablebase({ fen });
+    syzygyUiState.set(fen, data
+      ? { status: 'ready', data }
+      : { status: 'not-found' });
+  } catch (error) {
+    syzygyUiState.set(fen, {
+      status: 'error',
+      code: error?.code || 'unknown',
+      retryAfterMs: Number.isFinite(error?.retryAfterMs) ? error.retryAfterMs : 0,
+    });
+  }
+  if ((cursor || root)?.fen === fen) renderSyzygyPanel();
+}
+
+function renderSyzygyPanel() {
+  const panel = $('syzygy-panel');
+  if (!panel) return;
+  panel.replaceChildren();
+  const position = cursor || root;
+  if (!position?.fen) { panel.hidden = true; return; }
+
+  const eligibility = syzygyEligibility(position.fen);
+  // Avoid noise in opening/middlegame positions. The card appears as soon as
+  // the selected position enters the supported seven-piece endgame range.
+  if (eligibility.reason === 'too-many-pieces' || eligibility.reason === 'invalid-fen') {
+    panel.hidden = true;
+    return;
+  }
+  panel.hidden = false;
+  panel.append(element('h4', translate('Tablebases Syzygy')));
+  panel.append(element('p',
+    translate('Consulte resultados de finais com até sete peças. A regra dos 50 lances continua valendo.'),
+    'syzygy-intro'
+  ));
+
+  if (!eligibility.eligible) {
+    const messages = {
+      'castling-rights': 'Esta posição ainda tem direitos de roque, que não são codificados pela tablebase.',
+      'en-passant': 'Esta posição tem uma captura en passant disponível, não representada pela tablebase.',
+    };
+    panel.append(element('p', translate(messages[eligibility.reason] || 'Esta posição não pode ser consultada na tablebase.'), 'muted syzygy-status'));
+    return;
+  }
+
+  panel.append(element('p',
+    translate('Peças na posição:') + ' ' + eligibility.pieces + ' · ' +
+      translate('Vez de jogar:') + ' ' + (eligibility.turn === 'w' ? translate('Brancas') : translate('Pretas')),
+    'syzygy-meta'
+  ));
+
+  const state = syzygyUiState.get(position.fen);
+  const remaining = syzygyCooldownRemaining();
+  if (syzygyCooldownTimer) clearTimeout(syzygyCooldownTimer);
+  syzygyCooldownTimer = remaining > 0 ? setTimeout(() => {
+    syzygyCooldownTimer = null;
+    if ((cursor || root)?.fen === position.fen && tab === 'report') renderSyzygyPanel();
+  }, remaining + 25) : null;
+  if (!state || state.status === 'error' || state.status === 'not-found') {
+    const button = element('button',
+      translate(state ? 'Tentar novamente' : 'Consultar Syzygy'),
+      'mini syzygy-lookup'
+    );
+    button.type = 'button';
+    button.id = 'syzygy-lookup';
+    button.disabled = state?.status === 'loading' || remaining > 0;
+    button.onclick = () => lookupSyzygyPosition(position.fen);
+    panel.append(button);
+  }
+  if (!state && remaining > 0) {
+    panel.append(element('p',
+      translate('Limite temporário de consultas. Aguarde um minuto antes de tentar novamente.') + ' ' +
+        translate('Tempo de espera restante:') + ' ' + Math.ceil(remaining / 1000) + ' s',
+      'syzygy-status'
+    ));
+  }
+
+  if (state?.status === 'loading') {
+    panel.append(element('p', translate('Consultando as tablebases…'), 'syzygy-status'));
+    return;
+  }
+  if (state?.status === 'not-found') {
+    panel.append(element('p', translate('A posição não foi encontrada nas tablebases disponíveis.'), 'syzygy-status'));
+    return;
+  }
+  if (state?.status === 'error') {
+    const message = state.code === 'rate-limited'
+      ? translate('Limite temporário de consultas. Aguarde um minuto antes de tentar novamente.')
+      : state.code === 'request-active'
+        ? translate('Outra consulta Syzygy está em andamento nesta aba.')
+        : translate('Não foi possível consultar as tablebases agora.');
+    panel.append(element('p', state.code === 'rate-limited' && remaining === 0
+      ? translate('O tempo de espera terminou. Tente novamente.')
+      : message, 'syzygy-status'));
+    if (state.retryAfterMs > 0 && remaining > 0) {
+      panel.append(element('p',
+        translate('Tempo de espera restante:') + ' ' + Math.ceil(remaining / 1000) + ' s',
+        'syzygy-meta'
+      ));
+    }
+    return;
+  }
+  if (state?.status !== 'ready') return;
+
+  const data = state.data;
+  const result = element('div', undefined, 'syzygy-result');
+  const category = element('strong', syzygyCategoryLabel(data.category), 'syzygy-category syzygy-' + data.category);
+  result.append(category);
+  if (data.cached) result.append(element('span', translate('Resultado salvo em cache.'), 'syzygy-meta'));
+  if (data.checkmate) result.append(element('p', translate('Xeque-mate.'), 'syzygy-special'));
+  if (data.stalemate) result.append(element('p', translate('Afogamento.'), 'syzygy-special'));
+  if (data.insufficientMaterial) result.append(element('p', translate('Material insuficiente.'), 'syzygy-special'));
+
+  const metrics = [];
+  if (data.dtz !== null) metrics.push([translate('DTZ (meias-jogadas):'), String(data.dtz)]);
+  if (data.preciseDtz !== null) metrics.push([translate('DTZ preciso:'), String(data.preciseDtz)]);
+  if (data.dtm !== null) metrics.push([translate('DTM (meias-jogadas):'), String(data.dtm)]);
+  if (data.dtc !== null) metrics.push([translate('DTC (meias-jogadas):'), String(data.dtc)]);
+  if (metrics.length) {
+    const grid = element('dl', undefined, 'syzygy-metrics');
+    for (const [label, value] of metrics) grid.append(element('dt', label), element('dd', value));
+    result.append(grid);
+  }
+  if (eligibility.pieces === 7 && data.dtm === null) {
+    result.append(element('p', translate('DTM não está disponível para posições de sete peças.'), 'syzygy-meta'));
+  }
+
+  const comparison = element('section', undefined, 'syzygy-stockfish');
+  comparison.append(element('strong', translate('Comparação com Stockfish 19')));
+  const engineAnalysis = syzygyStockfishAnalysis(position);
+  if (!engineAnalysis) {
+    comparison.append(element('p',
+      translate('O Stockfish ainda não analisou esta posição. A tablebase é independente do motor.'),
+      'syzygy-meta'
+    ));
+    const analyzeButton = element('button', translate('Analisar com Stockfish em Variantes'), 'mini syzygy-stockfish-open');
+    analyzeButton.type = 'button';
+    analyzeButton.onclick = () => setTab('lines');
+    comparison.append(analyzeButton);
+  } else {
+    const engineSummary = element('p', undefined, 'syzygy-stockfish-summary');
+    engineSummary.append(
+      document.createTextNode(translate('Melhor lance do Stockfish:') + ' '),
+      element('strong', engineAnalysis.san)
+    );
+    if (engineAnalysis.depth !== null) {
+      engineSummary.append(document.createTextNode(' · ' + translate('Profundidade:') + ' ' + engineAnalysis.depth));
+    }
+    if (engineAnalysis.evaluation) {
+      engineSummary.append(document.createTextNode(' · ' + translate('Avaliação:') + ' ' + engineAnalysis.evaluation));
+    }
+    comparison.append(engineSummary);
+    const match = compareSyzygyMove(engineAnalysis.uci, data.moves);
+    const messages = {
+      'same-best-move': 'Stockfish e Syzygy indicam o mesmo melhor lance.',
+      'same-precise-result': 'O lance do Stockfish tem o mesmo resultado WDL e DTZ preciso do melhor lance Syzygy.',
+      'same-rounded-result': 'O lance do Stockfish tem a mesma categoria e DTZ arredondado; a igualdade exata não está confirmada.',
+      'ranked-lower': 'O melhor lance do Stockfish aparece em outra posição na lista Syzygy:',
+      'not-listed': 'O melhor lance do Stockfish não aparece na lista de candidatos retornada pela tablebase.',
+      'no-tablebase-moves': 'A tablebase não retornou lances para comparar.',
+      'no-engine-move': 'Não foi possível identificar o melhor lance do Stockfish.',
+    };
+    const comparisonText = element('p', translate(messages[match.status] || messages['no-engine-move']), 'syzygy-stockfish-result');
+    if (match.rank && match.status !== 'same-best-move') {
+      comparisonText.append(document.createTextNode(' ' + match.rank + 'º ' + translate('lance da lista Syzygy') + '.'));
+    }
+    if (match.tablebaseBest?.san && match.status !== 'same-best-move') {
+      comparisonText.append(document.createTextNode(' ' + translate('Melhor lance Syzygy:') + ' ' + match.tablebaseBest.san + '.'));
+    }
+    comparison.append(comparisonText);
+  }
+  result.append(comparison);
+
+  if (data.moves.length) {
+    result.append(element('strong', translate('Melhores lances segundo Syzygy'), 'syzygy-moves-heading'));
+    const list = element('div', undefined, 'syzygy-moves');
+    for (const move of data.moves.slice(0, 5)) {
+      const button = element('button', undefined, 'syzygy-move');
+      button.type = 'button';
+      const main = element('span', undefined, 'syzygy-move-main');
+      main.append(element('strong', move.san), element('small', syzygyCategoryLabel(
+        SYZYGY_OPPOSITE_CATEGORY[move.category] || move.category
+      )));
+      const extra = element('span', undefined, 'syzygy-move-extra');
+      if (move.dtz !== null) extra.append(element('b', 'DTZ ' + move.dtz));
+      if (move.dtm !== null) extra.append(element('small', 'DTM ' + move.dtm));
+      button.append(main, extra);
+      button.title = translate('Aplicar esta jogada no tabuleiro');
+      button.onclick = () => {
+        if ((cursor || root)?.fen !== position.fen) {
+          toast(translate('A posição mudou. Consulte novamente antes de aplicar este lance.'));
+          return;
+        }
+        try {
+          const board = boardAt(cursor || root);
+          const legal = board.moves({ verbose: true }).some(candidate => uci(candidate) === move.uci);
+          if (!legal) throw new Error('illegal');
+        } catch {
+          toast(translate('A tablebase retornou uma jogada que não é legal nesta posição.'));
+          return;
+        }
+        commitMoves([move.uci]);
+      };
+      list.append(button);
+    }
+    result.append(list);
+  } else {
+    result.append(element('p', translate('A tablebase não retornou lances candidatos para esta posição.'), 'muted'));
+  }
+  panel.append(result);
+}
+
 function renderReport() {
   renderChart();
   if (!root) return;
@@ -1868,6 +2139,7 @@ function renderReport() {
   renderRatingEstimates(path);
   renderPhaseReport(path);
   renderVariantEvaluation(cursor);
+  renderSyzygyPanel();
   $('chart-end').textContent = path.length === 1 ? 'Fim' : (path.length - 1) + ' lances';
   renderMoments(path);
   $('review-btn').disabled = path.length === 1 && !review;

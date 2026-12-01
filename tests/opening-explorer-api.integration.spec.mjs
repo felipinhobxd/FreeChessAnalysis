@@ -130,7 +130,7 @@ test('Lichess opening explorer uses OAuth PKCE and queries Masters/rated games, 
   ].join('\n');
   await page.locator('#game-input').fill(pgn);
   await page.locator('#submit').click();
-  await expect(page.locator('#report-status')).toContainText('Review complete · depth 14', { timeout: 20_000 });
+  await expect(page.locator('#report-status')).toContainText(/(?:Review complete|Saved review) · depth 14/, { timeout: 20_000 });
   await page.locator('#tab-lines').click();
   await expect(page.locator('#move-list')).toContainText('Nc6');
   await page.locator('#move-list').getByRole('button', { name: 'Nc6' }).click();
@@ -186,7 +186,7 @@ test('Lichess opening explorer uses OAuth PKCE and queries Masters/rated games, 
 
   await page.locator('#game-input').fill(pgn);
   await page.locator('#submit').click();
-  await expect(page.locator('#report-status')).toContainText('Review complete · depth 14', { timeout: 20_000 });
+  await expect(page.locator('#report-status')).toContainText(/(?:Review complete|Saved review) · depth 14/, { timeout: 20_000 });
   await page.locator('#tab-lines').click();
   await expect(page.locator('#move-list')).toContainText('Nc6');
   await page.locator('#move-list').getByRole('button', { name: 'Nc6' }).click();
@@ -220,7 +220,11 @@ test('Lichess opening explorer uses OAuth PKCE and queries Masters/rated games, 
   await expect(page.locator('#board [data-square="c4"]')).toHaveClass(/occupied/);
 
   // The disconnect action revokes the OAuth token and clears local storage.
-  await connectedExplorer.locator('.opening-explorer-auth').evaluate(element => { element.open = true; });
+  const authDetails = connectedExplorer.locator('.opening-explorer-auth');
+  await authDetails.evaluate(element => {
+    if (!element.open) element.querySelector('summary')?.click();
+  });
+  await expect(connectedExplorer.locator('#opening-explorer-disconnect')).toBeVisible();
   await connectedExplorer.locator('#opening-explorer-disconnect').click();
   await expect.poll(() => page.evaluate(() =>
     localStorage.getItem('move-by-move/lichess-opening-explorer-token/v1')

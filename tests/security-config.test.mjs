@@ -30,6 +30,7 @@ test('deployment sends a restrictive content security policy for only required s
     'https://www.chess.com',
     'https://lichess.org',
     'https://explorer.lichess.org',
+    'https://tablebase.lichess.org',
     'https://iqlfryqkbmadmirkxlvv.supabase.co',
   ]) assert.ok(csp.includes(directive), 'Missing CSP entry: ' + directive);
   assert.ok(!csp.includes('https:;'), 'CSP must not allow arbitrary HTTPS origins.');

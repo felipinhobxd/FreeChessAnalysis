@@ -56,7 +56,7 @@ A ingestão valida estrutura, legalidade, hashes e consistência interna, mas o 
 ### Prioridade 1: recursos que agregam informação nova
 
 - **Opening explorer com estatísticas:** integrado na Parte 3. O Lichess Masters e a base de partidas ranqueadas do Lichess fornecem frequência, resultados e continuações. A consulta é sob demanda, com OAuth2 Authorization Code + PKCE (S256), sem escopos de escrita, token salvo localmente e revogável pela interface, cache de 24 horas, serialização, cooldown persistente de 60 segundos contado da resposta HTTP 429 e fallback para os dados locais.
-- **Tablebases Syzygy:** oferecer um botão/indicador para posições standard cobertas de até sete peças. Quando disponível, usar WDL/DTZ como resultado exato e comparar com Stockfish; quando offline/fora de cobertura, manter o motor. A fonte pública Lichess usa `tablebase.lichess.org`, não `lichess.org`.
+- **Parte 4 · Tablebases Syzygy:** implementação na branch `feature/part4-syzygy-tablebases` / PR #39. Consulta manual à API pública oficial do Lichess para finais standard cobertos de até sete peças; WDL, DTZ/DTM quando disponíveis, nuances da regra dos 50 lances, lista completa de candidatos e comparação do melhor lance Stockfish com WDL/DTZ da tablebase. O Stockfish e as classificações permanecem inalterados. Cache local de 30 dias (80 posições), uma consulta ativa por instância e cooldown persistente após HTTP 429. Build, unit tests e benchmark passaram; Playwright de comparação está em validação. O serviço é opcional e fica fora do caminho de análise principal.
 - **Resumo do relógio:** aproveitar os tempos já lidos para mostrar mediana/tempo total em erros vs. lances normais, mas apenas com quantidade e cobertura suficientes. Relógio ausente ou ambíguo deve continuar sem inferência.
 - **Treino adaptativo:** agrupar erros persistentes por motivo (peças soltas, garfos, cravadas, defesa, conversão de vantagem, finais) e montar revisão espaçada a partir das próprias partidas, com botão para corrigir a fraqueza recorrente.
 
@@ -116,3 +116,13 @@ A área de revisão consulta sob demanda as bases oficiais Lichess Masters e Lic
 A autenticação é Authorization Code com PKCE (S256), como cliente público sem segredo e sem escopos de escrita. O verificador/estado fica no `sessionStorage`; o token de acesso é guardado apenas no `localStorage` do navegador, enviado diretamente à API e pode ser revogado pela interface. Nunca passa pelo backend do projeto. Consultas são manuais; há cache de 24 horas, uma consulta por vez e cooldown persistente de 60 segundos após a resposta HTTP 429. A CSP autoriza somente o host oficial `explorer.lichess.org`, sem liberar origens HTTPS genéricas. O explorador local continua disponível sem conta ou conexão.
 
 Consulte [Parte 3 · Explorador de aberturas com estatísticas externas](./PART-3-OPENING-EXPLORER.md).
+
+## Part 4 · Syzygy endgame tablebases
+
+**Implemented on `feature/part4-syzygy-tablebases`; awaiting CI before merge.** The review panel can query the public Lichess Syzygy endpoint on demand for the currently selected standard-chess position. Only the FEN is sent. Results are kept separate from Stockfish scores and do not change analysis depth, classifications, or accuracy.
+
+The integration accepts positions with up to seven pieces, exactly one king for each side, no castling rights and no en-passant target. It preserves the tablebase's 50-move-rule categories instead of flattening them to win/draw/loss. DTZ, precise DTZ, DTC and DTM are shown when supplied; DTM is unavailable for seven-piece positions. Returned candidate moves are checked for legality locally before they can be played.
+
+There is no login, API key, paid service, or backend proxy. The browser uses a 30-day cache capped at 80 entries, serializes lookups, and persists a 60-second cooldown after HTTP 429. The Content Security Policy allows only the exact host `tablebase.lichess.org`. Unit and Playwright tests cover eligibility, response parsing, cache, rate-limit behavior and on-demand move application.
+
+See [Part 4 · Syzygy endgame tablebases](./PART-4-SYZYGY-TABLEBASES.md).
