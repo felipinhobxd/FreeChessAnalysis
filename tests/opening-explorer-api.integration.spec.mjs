@@ -1,5 +1,11 @@
 import { test, expect } from '@playwright/test';
 
+async function showReviewSummary(page) {
+  const overview = page.locator('#review-overview-link');
+  if (await overview.isVisible()) await overview.click();
+  await expect(page.locator('#review-summary')).toBeVisible();
+}
+
 test('Lichess opening explorer uses OAuth PKCE and queries Masters/rated games, then opens a continuation', async ({ page }) => {
   const explorerRequests = [];
   let authorizationRequest = null;
@@ -135,6 +141,7 @@ test('Lichess opening explorer uses OAuth PKCE and queries Masters/rated games, 
   await expect(page.locator('#move-list')).toContainText('Nc6');
   await page.locator('#move-list').getByRole('button', { name: 'Nc6' }).click();
   await page.locator('#tab-report').click();
+  await showReviewSummary(page);
 
   const explorer = page.locator('.opening-external');
   await expect(explorer).toBeVisible();
@@ -191,6 +198,7 @@ test('Lichess opening explorer uses OAuth PKCE and queries Masters/rated games, 
   await expect(page.locator('#move-list')).toContainText('Nc6');
   await page.locator('#move-list').getByRole('button', { name: 'Nc6' }).click();
   await page.locator('#tab-report').click();
+  await showReviewSummary(page);
 
   const connectedExplorer = page.locator('.opening-external');
   await expect(connectedExplorer.locator('#opening-explorer-masters')).toBeEnabled();
@@ -223,6 +231,7 @@ test('Lichess opening explorer uses OAuth PKCE and queries Masters/rated games, 
   await expect.poll(() => page.evaluate(() =>
     localStorage.getItem('move-by-move/lichess-opening-explorer-token/v1')
   )).toBe('oauth_access_token_for_test');
+  await showReviewSummary(page);
   const authDetails = connectedExplorer.locator('.opening-explorer-auth');
   await authDetails.evaluate(element => {
     element.open = true;
