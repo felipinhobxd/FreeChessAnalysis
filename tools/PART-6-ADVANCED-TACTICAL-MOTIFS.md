@@ -104,7 +104,7 @@ Esta implementação não declara resolvidos todos os padrões listados na audit
 
 ## Integração
 
-A Parte 6 está empilhada sobre a Parte 4 para preservar a ordem de pesquisa. A antiga proposta de puzzles comunitários (PR #25) foi fechada sem merge e não faz parte desta branch. Não integrar fora de ordem nem publicar antes da validação.
+A Parte 6 foi integrada à `main` pelo PR #26. A antiga proposta de puzzles comunitários (PR #25) foi fechada sem merge e não faz parte do produto atual. As limitações de validação descritas neste documento continuam válidas para novas ampliações do detector.
 
 
 ## Estado da validação real
