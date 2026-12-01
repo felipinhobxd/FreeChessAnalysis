@@ -196,7 +196,7 @@ td,th{text-align:center;border-bottom:1px solid var(--soft-line);padding:6px 4px
 #puzzle-lives .lost{color:#747b6c}#puzzle-lives .lost .ui-icon{fill:none}
 .puzzle-navigation button:disabled{opacity:.35;cursor:default}
 .puzzle-list,#remote-games{margin-top:10px}.game-option{width:100%;text-align:left;justify-content:flex-start}
-.puzzle-option{justify-content:space-between}.puzzle-option[aria-current=true]{border-color:var(--accent)}.puzzle-state{color:var(--muted);font-size:12px}.puzzle-done{color:var(--accent)}.puzzle-failed{color:#ffb1a3}
+.puzzle-option{justify-content:space-between}.puzzle-option[aria-current=true]{border-color:var(--accent)}.puzzle-state{color:var(--muted);font-size:12px}.puzzle-done{color:var(--accent)}.puzzle-failed{color:#ffb1a3}.puzzle-due .puzzle-state{color:var(--accent);font-weight:700}
 /* Dialogs and board focus mode */
 dialog{color:var(--ink);background:var(--panel);border:1px solid #52584a;border-radius:12px;padding:0;width:min(425px,calc(100vw - 28px));max-height:88dvh;box-shadow:0 16px 64px #10130db0}
 dialog::backdrop{background:#141711af}.dialog-head,.dialog-body{padding:16px 19px}.dialog-head{border-bottom:1px solid var(--line)}.dialog-head h2{font-size:19px}
