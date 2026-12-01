@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { Chess } from 'chess.js';
 import { moveElapsedTimes, formatElapsedTime } from '../dist/move-timing.js';
 
 const moves = [
@@ -72,4 +73,18 @@ test('formatting stays compact for move-list badges', () => {
   assert.equal(formatElapsedTime(64.9), '1:04');
   assert.equal(formatElapsedTime(-1), null);
   assert.equal(formatElapsedTime(Infinity), null);
+});
+
+
+test('chess.js PGN comments align with the resulting position for every move', () => {
+  const chess = new Chess();
+  chess.loadPgn(\`[Event "Clock sample"]
+[TimeControl "300+5"]
+
+1. e4 {[%clk 0:04:58.0]} e5 {[%clk 0:04:57.0]}
+2. Nf3 {[%clk 0:04:49.5]} Nc6 {[%clk 0:04:50.0]} *
+\`);
+  const moves = chess.history({ verbose: true });
+  const elapsed = moveElapsedTimes(moves, chess.getComments(), chess.getHeaders().TimeControl);
+  assert.deepEqual(elapsed, [7, 8, 13.5, 12]);
 });
