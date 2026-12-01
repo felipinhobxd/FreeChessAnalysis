@@ -68,7 +68,7 @@ test('archive UI shows history, local opening stats and round-trips a complete b
   const downloadPromise = page.waitForEvent('download');
   await page.locator('#archive-export').click();
   const download = await downloadPromise;
-  expect(download.suggestedFilename()).toMatch(/^move-by-move-backup-\\d{4}-\\d{2}-\\d{2}\\.json$/);
+  expect(download.suggestedFilename()).toMatch(/^move-by-move-backup-\d{4}-\d{2}-\d{2}\.json$/);
 
   const incoming = {
     id: 'd'.repeat(64), date: 4000, name: 'Import test',
