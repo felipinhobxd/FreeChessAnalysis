@@ -84,6 +84,15 @@ export function scheduleTrainingReview(previous, quality, now = Date.now()) {
   };
 }
 
+export function trainingScheduleForDrill(drill, now = Date.now()) {
+  const saved = normalizeTrainingSchedule(drill?.schedule);
+  if (saved) return saved;
+  if (!['solved', 'failed'].includes(drill?.status) || !Number.isSafeInteger(now) || now < 0) return null;
+  // Pre-Part-7 solved drills have no due date. Make them eligible immediately
+  // without changing the original record until the player reviews them again.
+  return scheduleTrainingReview(null, 1, Math.max(0, now - TRAINING_DAY_MS));
+}
+
 export function dueTrainingDrills(record, now = Date.now()) {
   if (!record?.drills || typeof record.drills !== 'object' || Array.isArray(record.drills) ||
       !Number.isFinite(now)) return [];
@@ -92,7 +101,7 @@ export function dueTrainingDrills(record, now = Date.now()) {
     .map(([key, drill]) => {
       if (!/^[0-9]{1,4}$/.test(key) || !drill || typeof drill !== 'object') return null;
       const index = Number(key);
-      const schedule = normalizeTrainingSchedule(drill.schedule);
+      const schedule = trainingScheduleForDrill(drill, now);
       return index >= 1 && schedule && schedule.dueAt <= now
         ? { index, schedule, status: drill.status }
         : null;
