@@ -97,6 +97,7 @@ See the [methodology and validation notes](https://freechessanalysis.vercel.app/
 - [Performance models and validation](tools/PERFORMANCE.md)
 - [Research status and validation gaps](tools/RESEARCH-STATUS.md)
 - [Part 1: accuracy, Brilliant and tactical validation audit](tools/PART-1-VALIDATION-AUDIT.md)
+- [Part 2: selective deeper reanalysis of critical moves](tools/PART-2-SELECTIVE-REANALYSIS.md)
 - [External services and rollout](tools/EXTERNAL-SERVICES.md)
 - [Third-party credits and licenses](dist/notices.html)
 - [Board sound credits](dist/sounds/sharechess/README.md)
