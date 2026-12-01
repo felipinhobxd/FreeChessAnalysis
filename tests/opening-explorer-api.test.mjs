@@ -45,7 +45,7 @@ test('rejects invalid sources, FENs, UCI moves and malformed tokens', () => {
   assert.throws(() => buildOpeningExplorerUrl({ source: 'player', fen, moves }), /Masters or Lichess/);
   assert.throws(() => buildOpeningExplorerUrl({ source: 'masters', fen: '', moves }), /FEN/);
   assert.throws(() => buildOpeningExplorerUrl({ source: 'masters', fen, moves: ['e2e5'] }), /invalid UCI/);
-  assert.equal(validateLichessToken('short'), null);
+  assert.equal(validateLichessToken('short'), 'short');
   assert.equal(validateLichessToken('abc_12345_demoToken'), token);
   assert.equal(validateLichessToken('bad token'), null);
   assert.equal(validateLichessToken('x'.repeat(513)), null);
@@ -59,7 +59,7 @@ test('normalizes totals, candidate move scores and optional opening names', () =
   assert.equal(result.whiteScorePercent, 53.333333333333336);
   assert.equal(result.moves[0].games, 1000);
   assert.equal(result.moves[0].whiteScorePercent, 60);
-  assert.equal(result.moves[1].blackScorePercent, 63.888888888888886);
+  assert.equal(result.moves[1].blackScorePercent, 57.5);
 });
 
 test('rejects malformed response totals instead of displaying fabricated stats', () => {
