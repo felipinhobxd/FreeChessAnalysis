@@ -19,15 +19,22 @@ function moveFromUci(command) {
 }
 
 function preparePuzzle(puzzle) {
-  const board = new Chess(puzzle.rootFen);
+  const board = new Chess(puzzle.solverFen);
   const side = board.turn();
-  const move = board.move(moveFromUci(puzzle.playedUci));
+  const solutionFirst = puzzle.solutionUci[0];
+  const alternatives = board.moves({ verbose: true })
+    .filter(move => move.from + move.to + (move.promotion || '') !== solutionFirst && !move.san.endsWith('#'));
+  if (!alternatives.length) return null;
+  const seed = [...puzzle.id].reduce((total, char) => (total * 31 + char.charCodeAt(0)) >>> 0, 7);
+  const selected = alternatives[seed % alternatives.length];
+  const move = board.move({ from: selected.from, to: selected.to, ...(selected.promotion ? { promotion: selected.promotion } : {}) });
   if (!move) return null;
   return {
     id: puzzle.id, theme: puzzle.theme, rating: puzzle.rating,
-    rootFen: puzzle.rootFen, afterFen: board.fen(), side,
-    played: puzzle.playedUci, solutionFirst: puzzle.solutionUci[0],
-    forced: new Chess(puzzle.rootFen).moves().length === 1,
+    rootFen: puzzle.solverFen, afterFen: board.fen(), side,
+    played: puzzle.playedUci, syntheticMistake: selected.from + selected.to + (selected.promotion || ''),
+    solutionFirst,
+    forced: new Chess(puzzle.solverFen).moves().length === 1,
   };
 }
 
@@ -116,13 +123,14 @@ test('real Lichess positions are re-evaluated by Stockfish 19 Lite at depth 14',
       rating: puzzle.rating,
       solutionFirst: puzzle.solutionFirst,
       engineBest: engine.beforeBest,
+      syntheticMistake: puzzle.syntheticMistake,
       engineConfirmedSolution: engine.beforeBest === puzzle.solutionFirst,
       depth: Math.min(...[...beforeLines, ...afterLines].map(line => line.depth)),
       bounded: [...beforeLines, ...afterLines].some(line => Boolean(line.bound)),
       detectedKind: detected?.kind || null,
       detectedMotif: detected?.motif || null,
       detectedReason: detected?.reason || null,
-      themeMatchedByDetector: themeMatch(puzzle, detected),
+      themeMatchedByDetector: engine.beforeBest === puzzle.solutionFirst && themeMatch(puzzle, detected),
     });
   }
 
@@ -136,7 +144,7 @@ test('real Lichess positions are re-evaluated by Stockfish 19 Lite at depth 14',
     if (item.bounded) row.bounded++;
   }
   const report = {
-    benchmark: 'Real Lichess puzzle positions · positive examples only',
+    benchmark: 'Real Lichess puzzle positions · synthetic blunders in verified puzzle positions',
     source: artifact.source,
     license: 'CC0 1.0',
     engine: 'Stockfish 19 Lite',
@@ -145,9 +153,9 @@ test('real Lichess positions are re-evaluated by Stockfish 19 Lite at depth 14',
     positions: results.length,
     byTheme,
     limitations: [
-      'Puzzles are positive tactical examples, not a balanced negative set.',
+      'Each sampled puzzle is a positive tactical position. A legal non-solution move is played locally to simulate a missed opportunity.',
       'This report does not estimate precision, false-positive rate, or population-wide recall.',
-      'Lichess theme labels and Stockfish best lines are evidence, not independent human adjudication.',
+      'A detector theme match is counted only when Stockfish 19 Lite chooses the published puzzle solution as its top move.',
       'Any detector changes require separate negative positions and human-reviewed labels.',
     ],
     results,
