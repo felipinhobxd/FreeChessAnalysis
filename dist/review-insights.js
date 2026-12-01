@@ -73,7 +73,7 @@ const ERROR_FOCUS = Object.freeze({
   'chance-lost': { label: 'Oportunidades perdidas', advice: 'Em cada posição crítica, procure xeques, capturas e ameaças forçadas antes de escolher um plano tranquilo.' },
 });
 
-function opportunityPattern(chanceLost) {
+export function opportunityPattern(chanceLost) {
   if (!chanceLost) return null;
   if (MOTIFS[chanceLost.motif]) return chanceLost.motif;
   if (chanceLost.kind === 'mate' || chanceLost.kind === 'faster-mate') return 'mate';
@@ -81,6 +81,11 @@ function opportunityPattern(chanceLost) {
     return chanceLost.kind;
   }
   return null;
+}
+
+export function patternDetails(key) {
+  const item = MOTIFS[key];
+  return item ? { key, label: item.label, advice: item.advice } : null;
 }
 
 function countBy(items, keyOf) {
