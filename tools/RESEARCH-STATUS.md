@@ -89,7 +89,7 @@ Os projetos foram estudados como referências de produto e metodologia. Não se 
 
 ## Parte 1 · Auditoria de validação
 
-**Concluída na branch `research/part1-validation-audit`; PR #36 aberta e em CI.** A revisão confirmou que o holdout do experimento 10k foi consultado novamente para avaliar o piso CP 2,25. O resultado mais baixo desse segundo teste é exploratório, não confirmação independente. O baseline em produção permanece provisório.
+**Concluída e integrada à `main` pelo PR #36 (`0f1b3e7`).** A revisão confirmou que o holdout do experimento 10k foi consultado novamente para avaliar o piso CP 2,25. O resultado mais baixo desse segundo teste é exploratório, não confirmação independente. O baseline em produção permanece provisório.
 
 O benchmark tático de 90 posições do Lichess é um teste de estresse composto somente por posições positivas. As taxas de sinais e correspondência de tema não são precisão nem recall. Os 24 fixtures sintéticos continuam sendo testes de regressão. A suíte de Brilliant tem cinco fixtures de regras de sacrifício, mas não contém anotação humana independente.
 
