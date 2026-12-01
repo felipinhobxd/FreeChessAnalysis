@@ -2412,7 +2412,7 @@ function submitPuzzleMove(command) {
 function renderPuzzles() {
   const training = mainPath().filter(isTrainingMove);
   const solved = training.filter(node => puzzleProgress.get(node.id)?.status === 'solved').length;
-  const due = training.filter(node => isTrainingReviewDue(puzzleProgress.get(node.id)?.schedule)).length;
+  const due = training.filter(node => isTrainingReviewDue(trainingScheduleForDrill(puzzleProgress.get(node.id)))).length;
   const puzzle = activeChallenge();
   const list = $('puzzle-list');
   const content = $('puzzle-content');
@@ -2500,7 +2500,7 @@ function renderPuzzles() {
       const next = training.find(node => {
         if (node.id === puzzle.node.id) return false;
         const progress = puzzleProgress.get(node.id);
-        return (progress?.status ?? 'active') === 'active' || isTrainingReviewDue(progress?.schedule);
+        return (progress?.status ?? 'active') === 'active' || isTrainingReviewDue(trainingScheduleForDrill(progress));
       });
       if (next || puzzle.status === 'failed') {
         const actions = element('div', undefined, 'coach-actions');
