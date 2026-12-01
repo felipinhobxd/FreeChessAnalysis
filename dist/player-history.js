@@ -50,7 +50,7 @@ function snapshotFromReviewedPath(path) {
     if (node.coach.best && node.coach.best === node.move.from + node.move.to + (node.move.promotion || '')) side.bestMoves++;
     const isError = ERROR_CLASSES.has(node.classification) || node.classification === 'chance-lost';
     if (isError) side.errors++;
-    if (isError) {
+    if (node.chanceLost) {
       const pattern = opportunityPattern(node.chanceLost);
       if (pattern) side.patterns[pattern] = (side.patterns[pattern] || 0) + 1;
     }
@@ -143,7 +143,7 @@ function evaluateStoredReview(record, ChessClass, {
         unclassifiedTimedMoves[move.color]++;
       }
 
-      if (isError && typeof missedOpportunityFn === 'function') {
+      if (positions[index].best && positions[index].best !== played && typeof missedOpportunityFn === 'function') {
         let chanceLost = null;
         try {
           chanceLost = missedOpportunityFn(ChessClass, { fen: move.before }, {
