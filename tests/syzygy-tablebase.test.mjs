@@ -219,9 +219,10 @@ test('rejects unsupported positions before making a network request', async () =
 
 
 test('keeps the full candidate list so Stockfish moves beyond the first ten can be compared', () => {
-  const extras = Array.from({ length: 10 }, (_, index) => ({
+  const extraMoves = ['a1b1', 'b1c1', 'c1d1', 'd1e1', 'e1f1', 'f1g1', 'g1h1', 'h1a2', 'a2b2', 'b2c2'];
+  const extras = extraMoves.map((uci, index) => ({
     ...payload.moves[1],
-    uci: 'a' + (index + 1) + 'b' + (index + 1),
+    uci,
     san: 'R' + (index + 1),
   }));
   const normalized = normalizeSyzygyResponse({
