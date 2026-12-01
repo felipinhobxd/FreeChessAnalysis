@@ -161,6 +161,7 @@ export function estimatePerformance(path, side, headers = {}) {
   if (!['blitz', 'rapid'].includes(timeClass) && !(pool === 'chesscom' && timeClass === 'bullet')) {
     return { available: false, reason: timeClass };
   }
+  if (path.slice(1).some(node => node.scoreBounded)) return { available: false, reason: 'bounded-score' };
   if (path.slice(1).some(node => !node.coach)) return { available: false, reason: 'pending' };
   if (path.length < 25) return { available: false, reason: 'short' };
   const actual = recordedRating(headers[side === 'w' ? 'WhiteElo' : 'BlackElo']);
