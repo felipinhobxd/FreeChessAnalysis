@@ -74,6 +74,7 @@ test('legacy completed puzzles without a schedule are immediately eligible', () 
   assert.equal(legacy.repetitions, 0);
   assert.equal(trainingScheduleForDrill({ status: 'active' }, NOW), null);
   assert.equal(trainingScheduleForDrill({ status: 'failed', schedule: null }, NOW).dueAt, NOW);
+  assert.equal(trainingScheduleForDrill({ status: 'solved', schedule: { ...legacy, easeFactor: 9 } }, NOW), null);
 });
 
 test('due puzzles are sorted by due time and only valid saved schedules are returned', () => {
