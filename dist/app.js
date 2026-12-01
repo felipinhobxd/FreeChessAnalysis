@@ -5,7 +5,7 @@ import { summarizeCurrentReview, summarizePlayerHistory } from './player-history
 import { exploreSavedOpenings } from './opening-explorer.js';
 import { createLichessOAuthAuthorizationUrl, exchangeLichessOAuthCode, fetchOpeningExplorer, revokeLichessOAuthToken, validateLichessToken } from './opening-explorer-api.js';
 import { compareSyzygyMove, fetchSyzygyTablebase, syzygyCooldownRemaining, syzygyEligibility } from './syzygy-tablebase.js';
-import { moveElapsedTimes, formatElapsedTime } from './move-timing.js';
+import { moveElapsedTimeDetails, formatElapsedTime } from './move-timing.js';
 import { syncArchive, newSyncCode, syncCodeKey, validCode, prepareSyncArchive } from './study-cloud.js';
 import { missedOpportunity, shortMateAfter, aspectEvidence, aspectGrade } from './review-evidence.js';
 import { analyzePieceSacrifice } from './brilliant-analysis.js';
@@ -395,14 +395,16 @@ function setGame({ pgn, fen, ply, side } = {}, shouldReview = false) {
   }
   let nextRoot = createPosition(position);
   const newPositions = [nextRoot];
-  const elapsedTimes = pgn !== undefined
-    ? moveElapsedTimes(moves, loader.getComments(), loader.getHeaders().TimeControl)
+  const moveTiming = pgn !== undefined
+    ? moveElapsedTimeDetails(moves, loader.getComments(), loader.getHeaders().TimeControl)
     : [];
   for (const [moveIndex, incoming] of moves.entries()) {
     const move = position.move(moveFromUci(uci(incoming)));
     const parent = newPositions.at(-1);
     const child = createPosition(position, parent, move);
-    if (Number.isFinite(elapsedTimes[moveIndex])) child.elapsedSeconds = elapsedTimes[moveIndex];
+    const timing = moveTiming[moveIndex];
+    if (timing?.seconds != null) child.elapsedSeconds = timing.seconds;
+    if (timing?.clockBefore != null) child.clockBefore = timing.clockBefore;
     parent.children.push(child);
     newPositions.push(child);
   }
@@ -2245,6 +2247,12 @@ function renderCoach(node, path) {
       ? 'A explicação aparece quando esta posição for revisada.'
       : 'Selecione um lance no histórico ou no gráfico.');
   detail.append(element('p', reason, 'coach-reason'));
+  const elapsed = formatElapsedTime(reviewed.elapsedSeconds);
+  const startingClock = formatElapsedTime(reviewed.clockBefore);
+  const clockLabels = [];
+  if (elapsed) clockLabels.push(translate('Tempo gasto') + ' ' + elapsed);
+  if (startingClock) clockLabels.push(translate('Relógio antes do lance') + ' ' + startingClock);
+  if (clockLabels.length) detail.append(element('p', clockLabels.join(' · '), 'muted'));
   if (demo) {
     const frame = demo.frames[demo.index];
     detail.append(element('p', frame === reviewed.parent ? 'Posição antes do lance' : 'No tabuleiro: ' + moveNumber(frame) + ' ' + frame.move.san, 'coach-preview'));

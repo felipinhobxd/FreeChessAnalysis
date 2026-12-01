@@ -1397,6 +1397,8 @@ const englishReviewPatterns = [
 ];
 
 Object.assign(MESSAGES, {
+  'Tempo gasto': ['Time spent','Tempo gasto','Tiempo empleado','Temps écoulé','Verbrauchte Zeit','Tempo impiegato','Bestede tijd','Затраченное время','用时','考慮時間','소요 시간','Harcanan süre','الوقت المستغرق','लगा समय'],
+  'Relógio antes do lance': ['Clock before move','Relógio antes do lance','Reloj antes de la jugada','Temps avant le coup','Restzeit vor dem Zug','Tempo prima della mossa','Klok vóór de zet','Время до хода','走棋前剩余时间','着手前の残り時間','착수 전 남은 시간','Hamle öncesi süre','الوقت قبل النقلة','चाल से पहले बचा समय'],
   'Mais destaques': ['More highlights', 'Mais destaques', 'Más momentos clave', 'Autres moments clés', 'Weitere Schlüsselmomente', 'Altri momenti chiave', 'Meer hoogtepunten', 'Другие ключевые моменты', '更多关键时刻', 'その他の重要局面', '주요 장면 더 보기', 'Diğer önemli anlar', 'المزيد من اللحظات المهمة', 'और अहम क्षण'],
   'Resposta possível do motor': ['Possible engine reply', 'Resposta possível do motor', 'Respuesta posible del motor', 'Réponse possible du moteur', 'Mögliche Engine-Antwort', 'Possibile risposta del motore', 'Mogelijk engineantwoord', 'Возможный ответ движка', '引擎给出的可能应对', 'エンジンが示す応手', '엔진이 제시한 응수', 'Motorun olası yanıtı', 'رد المحرك المحتمل', 'इंजन का संभावित जवाब'],
 });

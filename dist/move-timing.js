@@ -1,4 +1,5 @@
 const MAX_ELAPSED_SECONDS = 60 * 60;
+const STANDARD_START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const TIME_PATTERN = /^(?:(\d+):)?(\d{1,2}):(\d{2})(?:\.(\d+))?$/;
 
 function parseTimeValue(value) {
@@ -32,14 +33,14 @@ function parseTimeControl(value) {
 }
 
 /**
- * Return one elapsed time per mainline move. Explicit %emt annotations take
+ * Return the clock context for each mainline move. Explicit %emt annotations take
  * precedence. %clk values are converted only when the previous clock reading
  * for that same player is known, including a simple PGN TimeControl baseline.
  *
  * chess.js stores comments by resulting FEN. Repeated positions are therefore
  * treated as ambiguous rather than assigning one comment to multiple moves.
  */
-export function moveElapsedTimes(moves, comments = [], timeControl = '') {
+export function moveElapsedTimeDetails(moves, comments = [], timeControl = '') {
   if (!Array.isArray(moves) || !moves.length || !Array.isArray(comments)) return [];
   const commentsByFen = new Map();
   for (const item of comments) {
@@ -55,10 +56,8 @@ export function moveElapsedTimes(moves, comments = [], timeControl = '') {
   }
 
   const control = parseTimeControl(timeControl);
-  const previousClock = {
-    w: control?.base ?? null,
-    b: control?.base ?? null,
-  };
+  const initialClock = moves[0]?.before === STANDARD_START ? control?.base ?? null : null;
+  const previousClock = { w: initialClock, b: initialClock };
   const result = Array(moves.length).fill(null);
 
   moves.forEach((move, index) => {
@@ -73,23 +72,31 @@ export function moveElapsedTimes(moves, comments = [], timeControl = '') {
     const explicitElapsed = parseTimeValue(annotationValue(comment, 'emt'));
     const clock = parseTimeValue(annotationValue(comment, 'clk'));
 
+    const clockBefore = control ? previousClock[color] : null;
+    const clockDelta = clockBefore !== null && clock !== null ? clockBefore + control.increment - clock : null;
+    let seconds = null;
+    let source = null;
     if (explicitElapsed !== null && explicitElapsed <= MAX_ELAPSED_SECONDS) {
-      result[index] = Math.round(explicitElapsed * 10) / 10;
-    } else if (clock !== null) {
-      const previous = previousClock[color];
-      if (previous !== null) {
-        const elapsed = previous + (control?.increment || 0) - clock;
-        if (Number.isFinite(elapsed) && elapsed >= 0 && elapsed <= MAX_ELAPSED_SECONDS) {
-          result[index] = Math.round(elapsed * 10) / 10;
-        }
-      }
+      seconds = explicitElapsed;
+      source = 'emt';
+    } else if (clockDelta !== null && clockDelta >= 0 && clockDelta <= MAX_ELAPSED_SECONDS) {
+      seconds = clockDelta;
+      source = 'clk';
     }
+    if (seconds !== null || clockBefore !== null) result[index] = {
+      seconds: seconds === null ? null : Math.round(seconds * 10) / 10,
+      source, clockBefore,
+    };
 
     // A missing clock on this move breaks the chain: the next clock would
     // otherwise include time spent on more than one move.
     previousClock[color] = clock;
   });
   return result;
+}
+
+export function moveElapsedTimes(moves, comments = [], timeControl = '') {
+  return moveElapsedTimeDetails(moves, comments, timeControl).map(timing => timing?.seconds ?? null);
 }
 
 export function formatElapsedTime(seconds) {
