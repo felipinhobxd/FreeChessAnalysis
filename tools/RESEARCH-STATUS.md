@@ -1,6 +1,6 @@
 # Estado da pesquisa, produção e próximas validações
 
-Atualizado em 1º de dezembro de 2026, após os PRs #30, #33, #34, #37, #38 e #39. A Parte 7 está em implementação na branch `feature/part7-spaced-repetition`.
+Atualizado em 1º de dezembro de 2026, após os PRs #30, #33, #34, #37, #38, #39 e #40.
 
 Este documento separa três coisas que não devem ser misturadas: código que já está em produção, candidatos de pesquisa e evidência que ainda falta. “Passou nos testes” significa que as regressões conhecidas passaram; não significa que um modelo esteja calibrado para toda a população de partidas.
 
@@ -15,7 +15,7 @@ Este documento separa três coisas que não devem ser misturadas: código que j�
 | Mobile | Pool Lite de dois workers somente em aparelhos que passam os gates de CPU/memória; mantém depth/MultiPV | `dist/mobile-review.js`, `tests/mobile-review-benchmark.integration.spec.mjs` |
 | Arquivo de estudos | Backup/importação, histórico e estatísticas locais; explorador de aberturas externo do Lichess; PR #33 e Parte 3 | `dist/archive-backup.js`, `dist/player-history.js`, `dist/opening-explorer.js`, `dist/opening-explorer-api.js`, `dist/study-storage.js` |
 | Foco de aprendizagem | Foco de treino por partida com limites de evidência (PR #30); histórico entre partidas por fase e mês (PR #33) | `dist/review-insights.js`, `dist/player-history.js` |
-| Repetição espaçada | Em implementação na Parte 7; agenda local por puzzle, revisões vencidas no arquivo e sem buscas extras do motor | `dist/training-schedule.js`, `tests/training-schedule.test.mjs` |
+| Repetição espaçada | Integrada pelo PR #40; agenda local por puzzle, revisões vencidas no arquivo, compatibilidade com puzzles antigos e sem buscas extras do motor | `dist/training-schedule.js`, `tests/training-schedule.test.mjs` |
 | Tempo por lance | Exibe `%emt` ou calcula `%clk` apenas quando a referência é confiável; PR #34 | `dist/move-timing.js` |
 | Motor | Stockfish 19 Full/Lite/Economy; a versão npm usada pelo build é 19.0.1 | `package.json`, `dist/engine.js`, `android/README.md` |
 
@@ -132,6 +132,8 @@ Consulte [Parte 4 · Tablebases Syzygy](./PART-4-SYZYGY-TABLEBASES.md).
 
 ## Parte 7 · Repetição espaçada dos próprios erros
 
-**Em implementação na branch `feature/part7-spaced-repetition`.** Agenda os puzzles criados a partir de erros já analisados. O progresso fica no registro local de cada partida, aparece como revisão pendente no arquivo e pode ser transportado pelo backup e pela sincronização opcional. Usa um agendador SM-2-inspired com intervalos conservadores, reduz a qualidade quando uma dica foi usada ou são necessárias várias tentativas e reinicia a sequência após uma falha.
+**Integrada na `main` pelo PR #40 em 1º de dezembro de 2026** (squash `5b9441dfa4bf2ef946495f060ee41d8b61350e05`). O CI completo passou: build, 284 testes unitários, benchmark de oportunidades perdidas, Playwright/Chromium, PostgreSQL, type-check Deno e GitGuardian. Os benchmarks reais mobile e tático foram ignorados pelas condições do workflow, não foram executados.
 
-Não cria nova base, não exige migração Supabase, não faz chamadas adicionais ao Stockfish e não envia posições automaticamente. Consulte [Parte 7 · Repetição espaçada](./PART-7-SPACED-REPETITION.md). A implementação ainda depende de CI antes de ser considerada integrada.
+Agenda os puzzles criados a partir de erros já analisados. O progresso fica no registro local de cada partida, aparece como revisão pendente no arquivo e é transportado pelo backup e pela sincronização opcional. Usa um agendador SM-2-inspired com intervalos conservadores, reduz a qualidade quando uma dica foi usada ou são necessárias várias tentativas e reinicia a sequência após uma falha. Puzzles concluídos antes da Parte 7 ficam disponíveis para revisão imediata, sem migração ou reescrita de dados em segundo plano.
+
+Não cria nova base, não exige migração Supabase, não faz chamadas adicionais ao Stockfish e não envia posições automaticamente. Consulte [Parte 7 · Repetição espaçada](./PART-7-SPACED-REPETITION.md).

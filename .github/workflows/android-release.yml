@@ -1,6 +1,7 @@
 name: Android APK
 
 on:
+  workflow_dispatch:
   pull_request:
     branches: [main]
     paths:
@@ -14,6 +15,7 @@ on:
     branches: [main]
     paths:
       - "android/**"
+      - "dist/**"
       - ".github/workflows/android-release.yml"
       - "tools/prepare-android-stockfish.sh"
       - "tools/prepare-android-stockfish-lite.sh"
