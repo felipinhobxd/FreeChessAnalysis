@@ -1,3 +1,4 @@
+import { hasBoundedScore } from './engine-score.js';
 import {decisionProfile,sideDecisions,predictBand} from './decision-profile.js';
 import {performanceModel as rapid} from './performance-model.js';
 import {performanceModel as blitz} from './blitz-model.js';
@@ -91,7 +92,7 @@ export function moveAccuracyFromWinLoss(loss, timeClass = null) {
 }
 
 export function moveAccuracyBetween(before, after, side, timeClass = null) {
-  if (!before || !after) return null;
+  if (!before || !after || hasBoundedScore(before) || hasBoundedScore(after)) return null;
   const model = getAccuracyModel(timeClass);
   const beforeChance = expectedScore(before, side, model.winK);
   const afterChance = expectedScore(after, side, model.winK);
