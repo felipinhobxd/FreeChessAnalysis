@@ -155,6 +155,35 @@ test('Lichess opening explorer uses OAuth PKCE and queries Masters/rated games, 
   )).toBe('oauth_access_token_for_test');
   await expect(page).toHaveURL(/\/analysis$/);
 
+  // The OAuth redirect reloads the document, so reapply the engine test double.
+  await page.evaluate(async () => {
+    const { Engine } = await import('/engine.js');
+    const profile = {
+      name: 'Lite',
+      mode: 'lite',
+      version: '19.0.1',
+      file: 'stockfish-19-lite-single',
+      hash: 24,
+      threads: 1,
+      identity: 'Stockfish 19 test double',
+      native: false,
+    };
+    Engine.prototype.start = async function() { return profile; };
+    Engine.prototype.search = async function(_rootFen, _moves, depth, multiPV, { signal } = {}) {
+      signal?.throwIfAborted();
+      return {
+        best: 'e2e4',
+        lines: Array.from({ length: multiPV }, (_, index) => ({
+          depth,
+          type: 'cp',
+          value: 20 - index * 5,
+          white: 20 - index * 5,
+          pv: [],
+        })),
+      };
+    };
+  });
+
   await page.locator('#game-input').fill(pgn);
   await page.locator('#submit').click();
   await expect(page.locator('#report-status')).toContainText('Review complete · depth 14', { timeout: 20_000 });
