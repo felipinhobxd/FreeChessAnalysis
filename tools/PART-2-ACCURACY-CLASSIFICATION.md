@@ -1,7 +1,7 @@
 # Parte 2 · Precisão e classificação de jogadas
 
-**Status:** pesquisa implementada em ramo isolado; não integrada à versão de produção.  
-**Ramo:** `research/part2-accuracy-classification`  
+**Status atual:** integrada à `main` pelo PR #24 (`9717673`). Este documento preserva o histórico da pesquisa original; não descreve uma branch pendente.  
+**Branch histórica:** `research/part2-accuracy-classification`  
 **Motor de referência:** Stockfish 19 Lite single-thread, npm 19.0.1, profundidade 14, Hash 24 MB.
 
 ## 1. O que foi encontrado
@@ -16,7 +16,7 @@ A precisão agregada da partida e a classificação de cada lance são problemas
 O Chess.com documenta que a Classification V2 usa Expected Points, considerando rating e avaliação do motor. Os limites publicados para perda de Expected Points são: Excellent até 0,02; Good até 0,05; Inaccuracy até 0,10; Mistake até 0,20; Blunder acima disso. A fórmula interna não é publicada.  
 Referências: [Como as jogadas são classificadas?](https://support.chess.com/en/articles/8572705-how-are-moves-classified-what-is-a-blunder-or-brilliant-etc) · [Como a precisão é determinada?](https://support.chess.com/en/articles/8708970-how-is-accuracy-in-analysis-determined)
 
-## 2. Alterações realizadas neste ramo
+## 2. Alterações realizadas na pesquisa original e integradas à produção
 
 ### 2.1 Expectativa de resultado com rating
 
@@ -30,7 +30,7 @@ As entradas são a avaliação em centipawns do ponto de vista de quem joga e a 
 
 O modelo é usado na classificação-base de partidas Chess.com somente quando os dois ratings e a modalidade estão disponíveis. Partidas de outras fontes ou sem ratings usam uma curva de fallback publicada pelo Lichess. Os rótulos Brilliant, Great e Miss não foram reformulados nesta etapa.
 
-**Importante:** isto é uma aproximação empírica baseada no resultado final das partidas. Não é a fórmula oficial do Chess.com e não foi treinada com rótulos oficiais por lance.
+**Importante:** isto é uma aproximação empírica baseada no resultado final das partidas. Não é a fórmula oficial do Chess.com e não foi treinada com rótulos oficiais por lance. O módulo `dist/expected-points-model.js` continua identificado como candidato de pesquisa; seus resultados não devem ser apresentados como Expected Points oficial. A calibração de accuracy em `dist/caps2-model.js` é provisória e precisa de uma confirmação em holdout independente novo antes de qualquer substituição.
 
 ### 2.2 Alinhamento da agregação por jogador
 
@@ -85,19 +85,16 @@ O sinal é consistente nas três modalidades. Ainda assim, os resultados medem p
 
 A API pública do Chess.com fornece precisão agregada por jogador/partida, não rótulos oficiais CAPS2 nem rótulos oficiais de classificação para cada lance. Portanto, não é possível calcular precisão, recall ou taxa real de falsos positivos de Excellent, Good, Inaccuracy, Mistake e Blunder contra a classificação oficial apenas com esta base.
 
-A nova camada melhora a calibração do resultado esperado na validação, mas a qualidade final dos rótulos por lance ainda precisa de uma amostra rotulada por revisão oficial ou de uma avaliação manual controlada. Também é obrigatório repetir a validação em uma nova divisão por jogadores antes de integrar os parâmetros à produção.
+A nova camada melhora a calibração do resultado esperado na validação, mas a qualidade final dos rótulos por lance ainda precisa de uma amostra rotulada por revisão oficial ou de uma avaliação manual controlada. Antes de promover qualquer novo conjunto de parâmetros ao baseline de produção, é obrigatório repetir a validação em uma divisão por jogadores nova e intocada.
 
 O piso CP 2,25 continua experimental: o resultado anterior foi promissor, mas o teste correspondente não é um holdout intocado. O efeito também variou por faixa de rating.
 
-## 5. Decisão
+## 5. Decisão e estado atual
 
-**Parte 2: implementação de pesquisa concluída; promoção para produção pendente.**
+A pesquisa original foi integrada à `main` pelo PR #24. A agregação por jogador e a classificação baseada em Expected Points fazem parte do runtime atual; o piso CP experimental não deve ser tratado como limiar universal nem ativado sem validação.
 
-- A versão principal não foi alterada.
-- O código e os modelos experimentais estão isolados no ramo acima.
-- A agregação de lances forçados foi alinhada ao calibrador.
-- A classificação comum ganhou uma camada de Expected Points condicionada à diferença de rating.
-- O piso CP existe como opção de pesquisa, mas segue desligado por padrão.
-- Brilliant, Great e Miss ficam para a etapa própria de identificação de jogadas extraordinárias.
-
-Antes de qualquer merge, ainda é necessário executar a suíte completa no CI e validar os resultados em uma nova amostra player-disjoint.
+- A versão de produção usa `dist/expected-points-model.js` como aproximação de Expected Points, condicionada por rating/modalidade quando há dados suficientes, com fallback quando não há.
+- A implementação não reproduz a fórmula proprietária do Chess.com e não foi treinada em rótulos oficiais por lance.
+- O baseline de accuracy carregado por `dist/review-metrics.js` permanece provisório. O resultado do split de 10 mil jogos foi exploratório, pois o holdout final havia sido inspecionado em ciclos anteriores.
+- O candidato de calibração só deve substituir o baseline após uma avaliação player-disjoint nova, pré-registrada e sem consulta ao holdout durante o ajuste.
+- Brilliant, Great e Miss têm regras próprias documentadas na etapa específica; não são resultados diretos do ajuste Expected Points.

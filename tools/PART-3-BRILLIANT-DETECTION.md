@@ -1,8 +1,8 @@
 # Parte 3 · Identificação de lances brilhantes
 
-**Status:** implementação experimental em ramo isolado; não integrada à versão de produção.  
-**Ramo:** `research/part3-brilliant-detection`  
-**Base:** ramo de pesquisa da Parte 2.  
+**Status atual:** detector conservador integrado à `main` pelo PR #24 (`9717673`). Este documento registra a pesquisa original e suas limitações, não uma implementação pendente.  
+**Branch histórica:** `research/part3-brilliant-detection`  
+**Base histórica:** ramo de pesquisa da Parte 2.  
 **Motor:** Stockfish 19 Lite, sem alteração de versão, profundidade ou perfil.
 
 ## 1. Auditoria do detector anterior
@@ -104,13 +104,19 @@ Os limites são de até 128 estados para a prova de troca/voluntariedade e 512 e
 
 O detector implementado é conservador e local. Ele não pretende reconhecer todos os sacrifícios posicionais ou preparatórios, nem inferir beleza humana. Sacrifícios de qualidade sem uma oferta de peça capturável imediata podem continuar classificados como Excelente/Ótimo até uma etapa futura de reconhecimento por árvore de busca.
 
-## 6. Decisão
+## 6. Decisão e estado atual
 
-**Parte 3: primeira implementação de pesquisa concluída; promoção pendente.**
+A primeira implementação foi integrada à `main` pelo PR #24. O detector ativo está em `dist/brilliant-analysis.js` e `dist/review-classification.js`.
 
-- A lógica antiga baseada apenas na PV foi substituída no caminho usado pelo aplicativo.
 - Brilhante exige evidência material independente, voluntariedade, qualidade da posição e alternativas de raiz.
-- Dificuldade humana é tratada com honestidade: temos um proxy de alternativas/uniqueness, não uma medida humana validada.
-- A `main` e a versão de produção permanecem intactas.
-- A validação completa de CI e um benchmark de falsos positivos em partidas reais ainda são necessários antes de integrar.
+- Dificuldade humana é tratada com honestidade: temos um proxy da estabilidade da busca, não uma medida humana validada.
+- A integração não transforma o detector em cópia oficial do Chess.com.
+- A validação de CI cobre regressões conhecidas; a medição de falsos positivos/negativos em um conjunto humano independente continua pendente.
 
+
+
+## Estado na versão de produção
+
+O classificador ativo está em `dist/review-classification.js` e a prova de sacrifício material em `dist/brilliant-analysis.js`. A implementação exige um sacrifício voluntário legal, custo material líquido que não seja devolvido por trocas curtas, lance melhor ou quase melhor, posição resultante aceitável e evidência MultiPV coerente. Avaliações limitadas, alternativas ausentes ou linhas de profundidade incompatível fazem o detector se abster.
+
+**Limite ainda aberto:** a implementação não mede dificuldade humana de encontrar o lance. O código registra explicitamente `humanFindingDifficulty: 'not-measured'`; um proxy da estabilidade da busca não equivale a rótulo humano. Ainda falta um conjunto independente de lances brilhantes/não brilhantes anotados por pessoas para medir precisão e recall fora das fixtures.
