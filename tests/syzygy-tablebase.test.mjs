@@ -7,6 +7,7 @@ import {
   buildSyzygyTablebaseUrl,
   clearSyzygyTablebaseCache,
   countFenPieces,
+  compareSyzygyMove,
   fetchSyzygyTablebase,
   normalizeSyzygyResponse,
   syzygyCooldownRemaining,
@@ -214,4 +215,40 @@ test('rejects unsupported positions before making a network request', async () =
     error => error.code === 'too-many-pieces',
   );
   assert.equal(called, false);
+});
+
+
+test('keeps the full candidate list so Stockfish moves beyond the first ten can be compared', () => {
+  const extras = Array.from({ length: 10 }, (_, index) => ({
+    ...payload.moves[1],
+    uci: 'a' + (index + 1) + 'b' + (index + 1),
+    san: 'R' + (index + 1),
+  }));
+  const normalized = normalizeSyzygyResponse({
+    ...payload,
+    moves: [payload.moves[0], ...extras, payload.moves[1]],
+  });
+  assert.equal(normalized.moves.length, 12);
+  assert.equal(normalized.moves[11].uci, 'g6h6');
+  const comparison = compareSyzygyMove('g6h6', normalized.moves);
+  assert.equal(comparison.status, 'ranked-lower');
+  assert.equal(comparison.rank, 12);
+});
+
+test('compares Stockfish with Syzygy using move rank, WDL category and precise or rounded DTZ', () => {
+  const top = { uci: 'g6g7', category: 'loss', dtz: -1, preciseDtz: -1 };
+  const exactTie = { uci: 'g6h6', category: 'loss', dtz: -1, preciseDtz: -1 };
+  const roundedTie = { uci: 'g6f6', category: 'loss', dtz: -1, preciseDtz: null };
+  const lower = { uci: 'g6e6', category: 'draw', dtz: 0, preciseDtz: 0 };
+  assert.equal(compareSyzygyMove('g6g7', [top, exactTie]).status, 'same-best-move');
+  const exact = compareSyzygyMove('g6h6', [top, exactTie]);
+  assert.equal(exact.status, 'same-precise-result');
+  assert.equal(exact.rank, 2);
+  const rounded = compareSyzygyMove('g6f6', [top, roundedTie]);
+  assert.equal(rounded.status, 'same-rounded-result');
+  assert.equal(rounded.rank, 2);
+  assert.equal(compareSyzygyMove('g6e6', [top, lower]).status, 'ranked-lower');
+  assert.equal(compareSyzygyMove(null, [top]).status, 'no-engine-move');
+  assert.equal(compareSyzygyMove('g6h6', []).status, 'no-tablebase-moves');
+  assert.equal(compareSyzygyMove('a1a2', [top]).status, 'not-listed');
 });
