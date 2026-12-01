@@ -913,3 +913,24 @@ body.focus-board{overflow:hidden}.board-column:fullscreen,body.focus-board .boar
 .syzygy-stockfish-summary strong{color:var(--ink);font:700 12px var(--mono)}
 .syzygy-stockfish-result{color:var(--ink)}
 .syzygy-stockfish-open{justify-self:start}
+
+
+/* Cross-game learning profile */
+.history-patterns,.history-timing{display:grid;gap:8px;margin-top:13px}
+.history-patterns>strong,.history-timing>strong{font-size:12px}
+.history-pattern-note{margin:0;color:var(--muted);font-size:11px;line-height:1.45}
+.history-pattern-card{display:grid;gap:6px;padding:10px;border:1px solid var(--soft-line);border-radius:8px;background:var(--panel)}
+.history-pattern-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.history-pattern-heading strong{font-size:12px}
+.history-pattern-confidence{font-size:10px;color:var(--accent)}
+.history-pattern-count{margin:0;color:var(--muted);font-size:10px;font-variant-numeric:tabular-nums}
+.history-pattern-advice{margin:0;font-size:11px;line-height:1.45}
+.history-pattern-examples{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.history-pattern-example{font-size:10px;white-space:normal;text-align:left}
+.history-timing-row{display:grid;grid-template-columns:70px minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:center;padding:8px 9px;border:1px solid var(--line);border-radius:7px;font-size:11px;font-variant-numeric:tabular-nums}
+.history-timing-row span:first-child{font-weight:700}
+.history-timing-coverage{color:var(--muted);font-size:10px}
+@media(max-width:520px){
+  .history-timing-row{grid-template-columns:1fr 1fr}
+  .history-timing-row span:first-child{grid-column:1/-1}
+}
