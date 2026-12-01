@@ -129,7 +129,7 @@ export function brilliantDecisionEvidence({
   searchHistory = null,
   searchComplexity = null,
 }) {
-  if (hasBoundedScore(before) || hasBoundedScore(after)) {
+  if (hasBoundedScore(before) || hasBoundedScore(after) || alternatives.some(hasBoundedScore)) {
     return { qualifies: false, reason: 'bounded-engine-score' };
   }
   if (!accepted) return { qualifies: false, reason: 'move-is-not-best-or-nearly-best' };
