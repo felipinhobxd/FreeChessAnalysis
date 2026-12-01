@@ -109,8 +109,10 @@ A integração adiciona testes unitários do planejador e um teste Playwright co
 
 ## Parte 3 · Explorador de aberturas com estatísticas externas
 
-**Implementada nesta branch; aguarda CI antes do merge.** A área de revisão agora consulta sob demanda as bases oficiais Lichess Masters e Lichess rated games para a posição selecionada. Mostra volume, resultados, pontuação por lado e continuações mais frequentes com rating médio; clicar numa continuação abre a variante no tabuleiro.
+**Integrada na `main` pelo PR #38 em 1º de dezembro de 2026** (squash `847e399d6844d1507397950761ed9752704cd066`). Build, testes unitários, benchmark de oportunidades perdidas, Playwright e migrações PostgreSQL passaram no CI de validação do PR. Os benchmarks reais de mobile e do corpus tático ficaram ignorados pelas condições do workflow, não foram executados.
 
-A API atual exige OAuth2. A interface usa Authorization Code com PKCE (S256), como cliente público sem segredo e sem escopos de escrita. O verificador/estado fica no `sessionStorage`; o token de acesso é guardado apenas no `localStorage` do navegador, enviado diretamente à API e pode ser revogado pela interface. Nunca passa pelo backend do projeto. Consultas são manuais; há cache de 24 horas, limite de uma requisição por vez e cooldown de 60 segundos após HTTP 429. O explorador local continua disponível sem token ou conexão.
+A área de revisão consulta sob demanda as bases oficiais Lichess Masters e Lichess rated games para a posição selecionada. Mostra volume, resultados, pontuação por lado e continuações frequentes com rating médio; clicar numa continuação abre a variante no tabuleiro. A integração preserva o catálogo e as estatísticas locais de PGNs.
+
+A autenticação é Authorization Code com PKCE (S256), como cliente público sem segredo e sem escopos de escrita. O verificador/estado fica no `sessionStorage`; o token de acesso é guardado apenas no `localStorage` do navegador, enviado diretamente à API e pode ser revogado pela interface. Nunca passa pelo backend do projeto. Consultas são manuais; há cache de 24 horas, uma consulta por vez e cooldown persistente de 60 segundos após a resposta HTTP 429. A CSP autoriza somente o host oficial `explorer.lichess.org`, sem liberar origens HTTPS genéricas. O explorador local continua disponível sem conta ou conexão.
 
 Consulte [Parte 3 · Explorador de aberturas com estatísticas externas](./PART-3-OPENING-EXPLORER.md).
