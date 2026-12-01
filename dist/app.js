@@ -2729,8 +2729,12 @@ async function runReview() {
       } : {}),
     };
     scheduleStudy();
+    const deepIncomplete = deepPositionResults.size < criticalPlan.positions.length || deepSearchFailures > 0;
     const deepSummary = deepRecords.length
-      ? ' · ' + deepRecords.length + ' lances aprofundados até ' + deepDepth
+      ? ' · ' + deepRecords.length + (deepRecords.length === 1
+        ? ' lance aprofundado até '
+        : ' lances aprofundados até ') + deepDepth +
+        (deepIncomplete ? ' · busca adicional parcial' : '')
       : criticalPlan.moves.length
         ? ' · aprofundamento adicional não confirmado; avaliação base preservada'
         : '';
@@ -3046,7 +3050,9 @@ function restoreStudy(record, preservePly = false) {
     ? saved.deepReanalysis.moves.length
     : 0;
   $('report-status').textContent = 'Revisão salva · profundidade ' + (Number(saved.depth) || '—') +
-    (deepCount ? ' · ' + deepCount + ' lances aprofundados até ' + saved.deepReanalysis.depth : '');
+    (deepCount ? ' · ' + deepCount + (deepCount === 1
+      ? ' lance aprofundado até '
+      : ' lances aprofundados até ') + saved.deepReanalysis.depth : '');
   $('review-btn').textContent = 'Reanalisar';
   if (!preservePly && record.panel === 'puzzles' && path[record.puzzle]?.move && isTrainingMove(path[record.puzzle])) {
     startPuzzle(path[record.puzzle]);
