@@ -1,6 +1,6 @@
 # Estado da pesquisa, produção e próximas validações
 
-Atualizado após a integração da Parte 2 na `main` (PR #37, squash `fcda7b1`).
+Atualizado em 1º de dezembro de 2026, após os PRs #30, #33, #34, #37, #38 e #39. A Parte 7 está em implementação na branch `feature/part7-spaced-repetition`.
 
 Este documento separa três coisas que não devem ser misturadas: código que já está em produção, candidatos de pesquisa e evidência que ainda falta. “Passou nos testes” significa que as regressões conhecidas passaram; não significa que um modelo esteja calibrado para toda a população de partidas.
 
@@ -13,7 +13,9 @@ Este documento separa três coisas que não devem ser misturadas: código que j�
 | Oportunidades perdidas | Mate, ganho material, garfos, ataques descobertos, cravadas, espetos e outros padrões com validação legal da linha | `dist/review-evidence.js` |
 | Motivos táticos avançados | Remoção/desvio de defensor, atração, peça presa e padrões que aparecem mais tarde na PV; PR #26 | `dist/review-evidence.js` |
 | Mobile | Pool Lite de dois workers somente em aparelhos que passam os gates de CPU/memória; mantém depth/MultiPV | `dist/mobile-review.js`, `tests/mobile-review-benchmark.integration.spec.mjs` |
-| Arquivo de estudos | Backup/importação, histórico, estatísticas locais e consultas externas do Lichess Masters/Lichess; PR #33 e Parte 3 | `dist/archive-backup.js`, `dist/player-history.js`, `dist/opening-explorer.js`, `dist/opening-explorer-api.js` |
+| Arquivo de estudos | Backup/importação, histórico e estatísticas locais; explorador de aberturas externo do Lichess; PR #33 e Parte 3 | `dist/archive-backup.js`, `dist/player-history.js`, `dist/opening-explorer.js`, `dist/opening-explorer-api.js`, `dist/study-storage.js` |
+| Foco de aprendizagem | Foco de treino por partida com limites de evidência (PR #30); histórico entre partidas por fase e mês (PR #33) | `dist/review-insights.js`, `dist/player-history.js` |
+| Repetição espaçada | Em implementação na Parte 7; agenda local por puzzle, revisões vencidas no arquivo e sem buscas extras do motor | `dist/training-schedule.js`, `tests/training-schedule.test.mjs` |
 | Tempo por lance | Exibe `%emt` ou calcula `%clk` apenas quando a referência é confiável; PR #34 | `dist/move-timing.js` |
 | Motor | Stockfish 19 Full/Lite/Economy; a versão npm usada pelo build é 19.0.1 | `package.json`, `dist/engine.js`, `android/README.md` |
 
@@ -57,8 +59,9 @@ A ingestão valida estrutura, legalidade, hashes e consistência interna, mas o 
 
 - **Opening explorer com estatísticas:** integrado na Parte 3. O Lichess Masters e a base de partidas ranqueadas do Lichess fornecem frequência, resultados e continuações. A consulta é sob demanda, com OAuth2 Authorization Code + PKCE (S256), sem escopos de escrita, token salvo localmente e revogável pela interface, cache de 24 horas, serialização, cooldown persistente de 60 segundos contado da resposta HTTP 429 e fallback para os dados locais.
 **Parte 4 · Tablebases Syzygy: integrada na `main` pelo PR #39 em 1º de dezembro de 2026** (squash `ea61796fef1a4707afe8c3ca36c95534d8a883d7`). Consulta manual à API pública oficial do Lichess para finais standard cobertos de até sete peças; mostra categorias WDL com nuances da regra dos 50 lances, DTZ/DTM quando disponíveis, lista completa de candidatos e comparação do melhor lance Stockfish com a classificação/DTZ Syzygy. A interface distingue igualdade com DTZ preciso de igualdade apenas arredondada. O Stockfish, profundidade, classificações e precisão permanecem inalterados. Cache local de 30 dias (80 posições), uma consulta ativa por instância e cooldown persistente após HTTP 429. Build, testes unitários, benchmark de oportunidades perdidas, Playwright (incluindo comparação e continuação legal) e PostgreSQL passaram no CI do PR. Os benchmarks reais mobile e tático foram ignorados pelo workflow. **Deploy:** o status do Vercel para o commit de merge retornou `build-rate-limit`; a atualização do site público ainda não foi confirmada.
-- **Resumo do relógio:** aproveitar os tempos já lidos para mostrar mediana/tempo total em erros vs. lances normais, mas apenas com quantidade e cobertura suficientes. Relógio ausente ou ambíguo deve continuar sem inferência.
-- **Treino adaptativo:** agrupar erros persistentes por motivo (peças soltas, garfos, cravadas, defesa, conversão de vantagem, finais) e montar revisão espaçada a partir das próprias partidas, com botão para corrigir a fraqueza recorrente.
+- **Resumo do relógio:** ainda pendente. Os tempos por lance já são lidos e exibidos; falta agregar mediana e tempo total em erros vs. lances normais, somente com cobertura suficiente. Relógio ausente ou ambíguo deve continuar sem inferência.
+- **Padrões entre partidas:** o histórico já agrega taxa de erro, melhores lances, fases e evolução mensal, mas ainda não compara motivos táticos recorrentes com evidência suficiente entre partidas.
+- **Treino espaçado:** o foco de treino por partida e o histórico já estão integrados. A Parte 7 adiciona a agenda recorrente aos puzzles dos próprios erros, sem gerar análises novas.
 
 ### Prioridade 2: qualidade de explicação e uso
 
@@ -117,12 +120,18 @@ A autenticação é Authorization Code com PKCE (S256), como cliente público se
 
 Consulte [Parte 3 · Explorador de aberturas com estatísticas externas](./PART-3-OPENING-EXPLORER.md).
 
-## Part 4 · Syzygy endgame tablebases
+## Parte 4 · Tablebases Syzygy
 
-**Implemented on `feature/part4-syzygy-tablebases`; awaiting CI before merge.** The review panel can query the public Lichess Syzygy endpoint on demand for the currently selected standard-chess position. Only the FEN is sent. Results are kept separate from Stockfish scores and do not change analysis depth, classifications, or accuracy.
+**Integrada na `main` pelo PR #39 em 1º de dezembro de 2026** (squash `ea61796fef1a4707afe8c3ca36c95534d8a883d7`). A revisão consulta manualmente a API pública oficial do Lichess para finais standard cobertos de até sete peças. Apenas o FEN da posição selecionada é enviado. A referência fica separada das avaliações Stockfish e não altera profundidade, classificações ou accuracy.
 
-The integration accepts positions with up to seven pieces, exactly one king for each side, no castling rights and no en-passant target. It preserves the tablebase's 50-move-rule categories instead of flattening them to win/draw/loss. DTZ, precise DTZ, DTC and DTM are shown when supplied; DTM is unavailable for seven-piece positions. Returned candidate moves are checked for legality locally before they can be played.
+A integração preserva as categorias WDL com as nuances da regra dos 50 lances, apresenta DTZ/DTM quando disponíveis e valida localmente a legalidade dos lances sugeridos. O DTM não está disponível para posições de sete peças. Não há login, API key, serviço pago ou proxy próprio. O navegador usa cache de 30 dias limitado a 80 entradas, uma consulta ativa por instância e cooldown persistente de 60 segundos após HTTP 429. Testes unitários e Playwright cobrem elegibilidade, respostas, cache, limite de taxa e aplicação de continuações legais.
 
-There is no login, API key, paid service, or backend proxy. The browser uses a 30-day cache capped at 80 entries, serializes lookups, and persists a 60-second cooldown after HTTP 429. The Content Security Policy allows only the exact host `tablebase.lichess.org`. Unit and Playwright tests cover eligibility, response parsing, cache, rate-limit behavior and on-demand move application.
+O status Vercel do commit posterior `b073bcd9f24594f5429b64d3e158164c85517731` retornou sucesso. Isso confirma o check de implantação reportado pelo GitHub, não substitui a conferência visual do site público.
 
-See [Part 4 · Syzygy endgame tablebases](./PART-4-SYZYGY-TABLEBASES.md).
+Consulte [Parte 4 · Tablebases Syzygy](./PART-4-SYZYGY-TABLEBASES.md).
+
+## Parte 7 · Repetição espaçada dos próprios erros
+
+**Em implementação na branch `feature/part7-spaced-repetition`.** Agenda os puzzles criados a partir de erros já analisados. O progresso fica no registro local de cada partida, aparece como revisão pendente no arquivo e pode ser transportado pelo backup e pela sincronização opcional. Usa um agendador SM-2-inspired com intervalos conservadores, reduz a qualidade quando uma dica foi usada ou são necessárias várias tentativas e reinicia a sequência após uma falha.
+
+Não cria nova base, não exige migração Supabase, não faz chamadas adicionais ao Stockfish e não envia posições automaticamente. Consulte [Parte 7 · Repetição espaçada](./PART-7-SPACED-REPETITION.md). A implementação ainda depende de CI antes de ser considerada integrada.
