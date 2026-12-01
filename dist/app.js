@@ -2161,8 +2161,8 @@ async function toggleFullscreen() {
 
 function normalizeLine(line, node) {
   const sign = node.fen.split(' ')[1] === 'w' ? 1 : -1;
-  const bound = normalizeScoreBound(line.bound, sign);
-  return { ...line, ...(bound ? { bound } : {}), white: (line.type === 'mate' ? Math.sign(line.value) : line.value) * sign };
+  const bound = normalizeScoreBound(line.bound, sign, line.boundPerspective === 'white');
+  return { ...line, ...(bound ? { bound, boundPerspective: 'white' } : {}), white: (line.type === 'mate' ? Math.sign(line.value) : line.value) * sign };
 }
 
 function syncEngine(status, caption) {
