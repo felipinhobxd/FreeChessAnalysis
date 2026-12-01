@@ -33,7 +33,7 @@ A consulta só ocorre depois de clicar em um dos botões. A aplicação envia o 
 - Resultado em cache local por 24 horas, com até 40 entradas.
 - Uma consulta ativa por vez dentro da aplicação.
 - Nenhum retry automático.
-- Ao receber HTTP 429, o cliente bloqueia novas consultas por pelo menos 60 segundos, seguindo as orientações oficiais do Lichess.
+- Ao receber HTTP 429, o cliente bloqueia novas consultas por pelo menos 60 segundos, medidos a partir da resposta, seguindo as orientações oficiais do Lichess. O prazo é persistido localmente e sobrevive a recargas da página.
 - Erros de autenticação, indisponibilidade, posição inválida e limite de taxa são informados na interface.
 - Sem token ou sem internet, o catálogo local e as estatísticas das partidas salvas continuam funcionando.
 
