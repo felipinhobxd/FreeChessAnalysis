@@ -856,7 +856,7 @@ test('bounded Stockfish scores are not treated as exact review evidence', () => 
   assert.equal(multiPvMargin([before, cp(300, ['d2d4'])], 'w'), 0);
   assert.equal(multiPvMargin([cp(340, ['e2e4']), { ...cp(300, ['d2d4']), bound: 'upperbound' }], 'w'), 0);
 
-  const node = position('7k/8/8/8/8/8/4K3/4R3 w - - 0 1', 'Re8+', before, after);
+  const node = position('7k/8/8/8/8/8/6K1/4R3 w - - 0 1', 'Re8+', before, after);
   node.coach.before = before;
   assert.equal(missedOpportunity(Chess, node.parent, node), null);
 });
