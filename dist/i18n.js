@@ -1312,8 +1312,6 @@ Object.assign(MESSAGES, {
 
 
   'A posição mudou. Faça uma nova consulta antes de aplicar esta continuação.': ['The position changed. Run a new query before applying this continuation.','A posição mudou. Faça uma nova consulta antes de aplicar esta continuação.','La posición cambió. Haz una nueva consulta antes de aplicar esta continuación.','La position a changé. Effectuez une nouvelle recherche avant d’appliquer cette suite.','Die Stellung hat sich geändert. Führe eine neue Abfrage aus, bevor du diese Fortsetzung anwendest.','La posizione è cambiata. Esegui una nuova ricerca prima di applicare questa continuazione.','De stelling is gewijzigd. Voer een nieuwe zoekopdracht uit voordat je deze voortzetting toepast.','Позиция изменилась. Выполните новый запрос перед применением этого продолжения.','局面已更改。请重新查询后再应用此后续着法。','局面が変わりました。この継続手を適用する前に再検索してください。','포지션이 변경되었습니다. 이 후속 수를 적용하기 전에 다시 조회하세요.','Konum değişti. Bu devam yolunu uygulamadan önce yeni bir sorgu yapın.','تغير الوضع. أجرِ استعلامًا جديدًا قبل تطبيق هذا الاستمرار.','स्थिति बदल गई है। इस आगे की चाल को लागू करने से पहले नई खोज करें。'],
-,
-
   'Tablebases Syzygy': ['Syzygy tablebases','Tablebases Syzygy'],
   'Consulte resultados de finais com até sete peças. A regra dos 50 lances continua valendo.': ['Look up exact endgame results for positions with up to seven pieces. The 50-move rule still applies.','Consulte resultados de finais com até sete peças. A regra dos 50 lances continua valendo.'],
   'Peças na posição:': ['Pieces in position:','Peças na posição:'],
