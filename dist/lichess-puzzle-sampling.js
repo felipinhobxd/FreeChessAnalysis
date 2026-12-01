@@ -1,5 +1,5 @@
 const THEME_PRIORITY = Object.freeze([
-  ['mate', themes => /(?:^|,)mateIn[1-5](?:,|$)/.test(themes)],
+  ['mate', themes => /(?:^|[,\s])mateIn[1-5](?:[,\s]|$)/.test(themes)],
   ['fork', themes => /(?:^|[,\\s])fork(?:[,\\s]|$)/.test(themes)],
   ['pin', themes => /(?:^|[,\\s])pin(?:[,\\s]|$)/.test(themes)],
   ['skewer', themes => /(?:^|[,\\s])skewer(?:[,\\s]|$)/.test(themes)],
