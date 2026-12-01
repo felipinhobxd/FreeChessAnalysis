@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
-import { moveElapsedTimes, formatElapsedTime } from '../dist/move-timing.js';
+import { moveElapsedTimes, moveElapsedTimeDetails, normalizeTimeControl, formatElapsedTime } from '../dist/move-timing.js';
 
 const moves = [
   { color: 'w', after: 'fen-1' },
@@ -28,14 +28,14 @@ test('clock annotations use the starting clock and increment when available', ()
   assert.deepEqual(times, [7, 8, 13.5, 12]);
 });
 
-test('without a simple time control the first clock per side is a baseline only', () => {
+test('clock deltas are not inferred when the time-control increment is unknown', () => {
   const times = moveElapsedTimes(moves, [
     { fen: 'fen-1', comment: '[%clk 0:04:58]' },
     { fen: 'fen-2', comment: '[%clk 0:04:57]' },
     { fen: 'fen-3', comment: '[%clk 0:04:40]' },
     { fen: 'fen-4', comment: '[%clk 0:04:40]' },
   ]);
-  assert.deepEqual(times, [null, null, 18, 17]);
+  assert.deepEqual(times, [null, null, null, null]);
 });
 
 test('a missing clock breaks the chain instead of attributing multiple moves to one', () => {
@@ -66,6 +66,35 @@ test('malformed, negative and excessive values are ignored', () => {
     { fen: 'fen-3', comment: '[%emt 2:00:00]' },
   ]);
   assert.deepEqual(times, [null, null, null]);
+});
+
+
+test('timing details retain their source and only normalize supported controls', () => {
+  const details = moveElapsedTimeDetails(moves, [
+    { fen: 'fen-1', comment: '[%emt 0:00:04.25] [%clk 0:04:58]' },
+    { fen: 'fen-2', comment: '[%clk 0:04:57]' },
+  ], '300+5');
+  assert.deepEqual(details, [
+    { seconds: 4.3, source: 'emt' },
+    { seconds: 8, source: 'clk' },
+    null,
+    null,
+  ]);
+  assert.equal(normalizeTimeControl('300+5'), '300+5');
+  assert.equal(normalizeTimeControl('300+5:00'), null);
+});
+
+test('explicit elapsed time remains valid without a TimeControl header', () => {
+  const details = moveElapsedTimeDetails(moves, [
+    { fen: 'fen-1', comment: '[%emt 0:00:04.25]' },
+    { fen: 'fen-2', comment: '[%clk 0:04:57]' },
+  ]);
+  assert.deepEqual(details, [
+    { seconds: 4.3, source: 'emt' },
+    null,
+    null,
+    null,
+  ]);
 });
 
 test('formatting stays compact for move-list badges', () => {
