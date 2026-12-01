@@ -3,6 +3,7 @@ import { gameFingerprint, listStudies, getStudy, putStudy } from './study-storag
 import { createArchiveBackup, parseArchiveBackup, MAX_ARCHIVE_BACKUP_BYTES } from './archive-backup.js';
 import { summarizeCurrentReview, summarizePlayerHistory } from './player-history.js';
 import { exploreSavedOpenings } from './opening-explorer.js';
+import { createLichessOAuthAuthorizationUrl, exchangeLichessOAuthCode, fetchOpeningExplorer, revokeLichessOAuthToken, validateLichessToken } from './opening-explorer-api.js';
 import { moveElapsedTimes, formatElapsedTime } from './move-timing.js';
 import { syncArchive, newSyncCode, syncCodeKey, validCode, prepareSyncArchive } from './study-cloud.js';
 import { missedOpportunity, shortMateAfter, aspectEvidence, aspectGrade } from './review-evidence.js';
@@ -241,6 +242,9 @@ const BOOK_REPLY = {
 };
 const PREFS = ['review-depth', 'line-depth', 'multi-pv', 'show-arrow', 'show-coordinates', 'engine-mode', 'piece-set', 'sound-enabled', 'sound-volume', 'animation-speed', 'mate-enabled', 'community-data'];
 const TABS = ['import', 'report', 'lines', 'puzzles'];
+const lichessOpeningTokenKey = 'move-by-move/lichess-opening-explorer-token/v1';
+const lichessOAuthSessionKey = 'move-by-move/lichess-oauth-session/v1';
+let lichessOAuthFeedback = null;
 
 let reviewSide = 'all';
 let demo;
@@ -1069,6 +1073,292 @@ function openingPresentation(name) {
   };
 }
 
+function savedLichessOpeningToken() {
+  try {
+    return validateLichessToken(localStorage.getItem(lichessOpeningTokenKey)) || null;
+  } catch {
+    return null;
+  }
+}
+
+async function handleLichessOAuthCallback() {
+  const callback = new URL(location.href);
+  const code = callback.searchParams.get('code');
+  const state = callback.searchParams.get('state');
+  const error = callback.searchParams.get('error');
+  if (!code && !error) return;
+
+  const remaining = new URLSearchParams(callback.searchParams);
+  for (const key of ['code', 'state', 'error', 'error_description']) remaining.delete(key);
+  const cleanUrl = callback.pathname + (remaining.size ? '?' + remaining.toString() : '') + callback.hash;
+  history.replaceState(history.state, '', cleanUrl);
+
+  let saved;
+  try {
+    saved = JSON.parse(sessionStorage.getItem(lichessOAuthSessionKey) || 'null');
+    sessionStorage.removeItem(lichessOAuthSessionKey);
+  } catch {
+    saved = null;
+  }
+  const expectedRedirect = location.origin + location.pathname;
+  if (!saved || typeof saved.state !== 'string' || !state || saved.state !== state ||
+      saved.redirectUri !== expectedRedirect || !Number.isFinite(saved.createdAt) ||
+      Date.now() - saved.createdAt > 15 * 60 * 1000) {
+    lichessOAuthFeedback = 'A autorização do Lichess expirou ou não pôde ser validada. Tente conectar novamente.';
+    return;
+  }
+  if (error) {
+    lichessOAuthFeedback = error === 'access_denied'
+      ? 'A autorização do Lichess foi cancelada.'
+      : 'O Lichess não autorizou a conexão. Tente novamente.';
+    return;
+  }
+  if (!code || typeof saved.verifier !== 'string') {
+    lichessOAuthFeedback = 'A resposta de autorização do Lichess estava incompleta.';
+    return;
+  }
+  try {
+    const result = await exchangeLichessOAuthCode({
+      code,
+      codeVerifier: saved.verifier,
+      redirectUri: saved.redirectUri,
+    });
+    localStorage.setItem(lichessOpeningTokenKey, result.accessToken);
+    lichessOAuthFeedback = 'Conta do Lichess conectada com segurança neste navegador.';
+  } catch (error) {
+    lichessOAuthFeedback = error.message || 'Não foi possível concluir a conexão com o Lichess.';
+  }
+}
+
+function currentOpeningExplorerPosition() {
+  const node = cursor || root;
+  const moves = node ? pathTo(node).map(item => uci(item.move)) : [];
+  let side = 'w';
+  try { side = new Chess(node?.fen || root.fen).turn(); } catch { /* Keep the initial side. */ }
+  return { fen: root?.fen || '', moves, side, node };
+}
+
+function appendOpeningExplorerStats(container) {
+  const section = element('section', undefined, 'opening-external');
+  section.append(
+    element('h4', translate('Estatísticas externas')),
+    element('p',
+      translate('Compare partidas de mestres com jogos ranqueados do Lichess. A consulta usa a posição selecionada e só acontece quando você pede.'),
+      'opening-external-intro'
+    )
+  );
+
+  const auth = element('details', undefined, 'opening-explorer-auth');
+  const authSummary = element('summary', translate('Conta do Lichess'));
+  auth.append(authSummary);
+  auth.append(element('p',
+    translate('Conecte sua conta pelo Lichess. O FreeChessAnalysis não recebe sua senha e não solicita permissões para alterar sua conta.'),
+    'opening-explorer-auth-note'
+  ));
+
+  const authActions = element('div', undefined, 'opening-explorer-auth-actions');
+  const connectButton = element('button', translate('Conectar com Lichess'), 'mini');
+  connectButton.type = 'button';
+  connectButton.id = 'opening-explorer-connect';
+  const disconnectButton = element('button', translate('Desconectar'), 'mini secondary');
+  disconnectButton.type = 'button';
+  disconnectButton.id = 'opening-explorer-disconnect';
+  const hasToken = Boolean(savedLichessOpeningToken());
+  auth.open = !hasToken;
+  disconnectButton.hidden = !hasToken;
+  authActions.append(connectButton, disconnectButton);
+  auth.append(authActions);
+  const authStatus = element('p', hasToken
+    ? translate('Conta do Lichess conectada neste navegador.')
+    : translate(lichessOAuthFeedback || 'Conecte sua conta para consultar as estatísticas externas.'), 'opening-explorer-auth-status');
+  auth.append(authStatus);
+  section.append(auth);
+
+
+
+  const filterRow = element('div', undefined, 'opening-explorer-filters');
+  const ratingLabel = element('label', translate('Faixa de rating do Lichess'));
+  const ratingSelect = element('select');
+  ratingSelect.id = 'opening-explorer-ratings';
+  for (const option of [
+    { value: '', label: 'Todas as faixas' },
+    { value: '1600,1800,2000,2200,2500', label: '1600+' },
+    { value: '2000,2200,2500', label: '2000+' },
+    { value: '2200,2500', label: '2200+' },
+  ]) {
+    const item = element('option', translate(option.label));
+    item.value = option.value;
+    ratingSelect.append(item);
+  }
+  ratingLabel.append(ratingSelect);
+
+  const speedLabel = element('label', translate('Ritmo das partidas'));
+  const speedSelect = element('select');
+  speedSelect.id = 'opening-explorer-speeds';
+  for (const option of [
+    { value: '', label: 'Todos os ritmos' },
+    { value: 'blitz,rapid,classical', label: 'Blitz, Rapid e Clássico' },
+    { value: 'rapid,classical', label: 'Rapid e Clássico' },
+    { value: 'blitz', label: 'Blitz' },
+    { value: 'rapid', label: 'Rapid' },
+    { value: 'classical', label: 'Clássico' },
+  ]) {
+    const item = element('option', translate(option.label));
+    item.value = option.value;
+    speedSelect.append(item);
+  }
+  speedLabel.append(speedSelect);
+  filterRow.append(ratingLabel, speedLabel);
+  section.append(filterRow);
+
+  const actions = element('div', undefined, 'opening-explorer-actions');
+  const mastersButton = element('button', translate('Consultar partidas de mestres'), 'mini');
+  mastersButton.type = 'button';
+  mastersButton.id = 'opening-explorer-masters';
+  const lichessButton = element('button', translate('Consultar partidas ranqueadas do Lichess'), 'mini');
+  lichessButton.type = 'button';
+  lichessButton.id = 'opening-explorer-lichess';
+  const buttons = [mastersButton, lichessButton];
+  if (!savedLichessOpeningToken()) buttons.forEach(button => { button.disabled = true; });
+  actions.append(mastersButton, lichessButton);
+  section.append(actions);
+
+  const status = element('p', translate('Escolha uma base para consultar a posição atual.'), 'opening-explorer-status');
+  status.setAttribute('role', 'status');
+  const results = element('div', undefined, 'opening-explorer-results');
+  section.append(status, results);
+
+  connectButton.onclick = async () => {
+    connectButton.disabled = true;
+    authStatus.textContent = translate('Abrindo a autorização segura do Lichess…');
+    try {
+      const redirectUri = location.origin + location.pathname;
+      const authorizationUrl = await createLichessOAuthAuthorizationUrl({ redirectUri });
+      location.assign(authorizationUrl);
+    } catch (error) {
+      authStatus.textContent = translate(error.message || 'Não foi possível iniciar a autorização do Lichess.');
+      connectButton.disabled = false;
+    }
+  };
+  disconnectButton.onclick = async () => {
+    const token = savedLichessOpeningToken();
+    if (!token) return;
+    disconnectButton.disabled = true;
+    try {
+      await revokeLichessOAuthToken({ token });
+      lichessOAuthFeedback = 'Token do Lichess revogado e removido deste navegador.';
+      authStatus.textContent = translate(lichessOAuthFeedback);
+    } catch {
+      lichessOAuthFeedback = 'Token removido deste navegador, mas não foi possível confirmar a revogação no Lichess.';
+      authStatus.textContent = translate(lichessOAuthFeedback);
+    } finally {
+      try { localStorage.removeItem(lichessOpeningTokenKey); } catch { /* Storage is optional. */ }
+      buttons.forEach(button => { button.disabled = true; });
+      disconnectButton.hidden = true;
+      disconnectButton.disabled = false;
+    }
+  };
+
+  function renderStats(data, selectedPosition) {
+    results.replaceChildren();
+    const sourceLabel = data.source === 'masters' ? 'Base de mestres' : 'Partidas ranqueadas do Lichess';
+    const heading = element('div', undefined, 'opening-explorer-result-heading');
+    heading.append(element('strong', data.opening?.name || sourceLabel),
+      element('span', data.opening?.eco ? 'ECO ' + data.opening.eco : sourceLabel));
+    results.append(heading);
+    const total = data.total.toLocaleString(getLanguage());
+    results.append(element('p',
+      total + ' ' + translate('partidas na amostra') +
+      (data.cached ? ' · ' + translate('resultado em cache') : ''),
+      'opening-explorer-meta'
+    ));
+    if (!data.total) {
+      results.append(element('p', translate('Nenhuma partida encontrada para esta posição e estes filtros.'), 'muted'));
+      return;
+    }
+    const score = element('div', undefined, 'opening-explorer-overall-score');
+    score.append(
+      element('span', translate('Brancas') + ': ' + data.whiteScorePercent.toFixed(1) + '%'),
+      element('span', translate('Empates') + ': ' + data.draws.toLocaleString(getLanguage())),
+      element('span', translate('Pretas') + ': ' + data.blackScorePercent.toFixed(1) + '%')
+    );
+    results.append(score);
+    if (data.total < 50) {
+      results.append(element('p', translate('Amostra pequena: os resultados podem variar bastante.'), 'history-sample-note'));
+    }
+
+    const movesHeading = element('strong', translate('Continuações mais frequentes'), 'opening-explorer-moves-heading');
+    results.append(movesHeading);
+    if (!data.moves.length) {
+      results.append(element('p', translate('O Lichess não retornou continuações para esta posição.'), 'muted'));
+      return;
+    }
+    const moveGrid = element('div', undefined, 'opening-explorer-api-moves');
+    for (const move of data.moves) {
+      const scoreForMover = selectedPosition.side === 'w' ? move.whiteScorePercent : move.blackScorePercent;
+      const button = element('button', undefined, 'opening-explorer-api-move');
+      button.type = 'button';
+      const main = element('span', undefined, 'opening-explorer-api-move-main');
+      main.append(element('strong', move.san), element('small', move.games.toLocaleString(getLanguage()) + ' ' + translate('partidas')));
+      const stats = element('span', undefined, 'opening-explorer-api-move-stats');
+      stats.append(element('b', Number.isFinite(scoreForMover) ? scoreForMover.toFixed(1) + '%' : '—'));
+      stats.append(element('small', move.averageRating ? 'Elo ' + move.averageRating.toLocaleString(getLanguage()) : ''));
+      button.append(main, stats);
+      button.title = translate('Explorar esta jogada no tabuleiro');
+      button.onclick = () => {
+        if ((cursor || root) !== selectedPosition.node) {
+          status.textContent = translate('A posição mudou. Faça uma nova consulta antes de aplicar esta continuação.');
+          return;
+        }
+        commitMoves([move.uci]);
+      };
+      moveGrid.append(button);
+    }
+    results.append(moveGrid);
+  }
+
+  async function query(source, button) {
+    const token = savedLichessOpeningToken();
+    if (!token) {
+      authStatus.textContent = translate('Conecte sua conta para consultar as estatísticas externas.');
+      auth.open = true;
+      return;
+    }
+    const position = currentOpeningExplorerPosition();
+    if (!position.fen) {
+      status.textContent = translate('Não há uma posição carregada para explorar.');
+      return;
+    }
+    buttons.forEach(item => { item.disabled = true; });
+    status.textContent = translate('Consultando o Lichess…');
+    results.replaceChildren();
+    try {
+      const ratings = ratingSelect.value ? ratingSelect.value.split(',').map(Number) : [];
+      const speeds = speedSelect.value ? speedSelect.value.split(',') : [];
+      const data = await fetchOpeningExplorer({
+        source,
+        fen: position.fen,
+        moves: position.moves,
+        token,
+        ratings,
+        speeds,
+      });
+      renderStats(data, position);
+      status.textContent = data.cached
+        ? translate('Estatísticas carregadas do cache local.')
+        : translate('Estatísticas atualizadas do Lichess.');
+    } catch (error) {
+      status.textContent = translate(error.message || 'Não foi possível consultar o Lichess.');
+    } finally {
+      const hasToken = Boolean(savedLichessOpeningToken());
+      buttons.forEach(item => { item.disabled = !hasToken; });
+    }
+  }
+  mastersButton.onclick = () => query('masters', mastersButton);
+  lichessButton.onclick = () => query('lichess', lichessButton);
+  return section;
+}
+
 function renderOpeningSummary(path) {
   const container = element('section', undefined, 'opening-summary');
   const standardStart = root?.fen === new Chess().fen();
@@ -1092,6 +1382,7 @@ function renderOpeningSummary(path) {
 
   if (!opening) {
     container.append(element('p', 'O PGN não informa o nome ou o código ECO, e a sequência ainda não corresponde a uma linha identificada no catálogo local.', 'opening-summary-note'));
+    container.append(appendOpeningExplorerStats(container));
     return container;
   }
 
@@ -1113,6 +1404,7 @@ function renderOpeningSummary(path) {
     ? 'Nome e código fornecidos no cabeçalho do PGN.'
     : opening.matchedPlies + ' meios-lances confirmados no catálogo local lichess-org/chess-openings.';
   container.append(element('p', source, 'opening-summary-note'));
+  container.append(appendOpeningExplorerStats(container));
   return container;
 }
 
@@ -3754,6 +4046,7 @@ try {
   $('submit').disabled = true;
   $('free-board').disabled = true;
   Chess = await loadChess();
+  await handleLichessOAuthCallback();
   bindEvents();
   setGame();
   $('submit').disabled = false;

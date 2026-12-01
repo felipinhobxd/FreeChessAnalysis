@@ -849,3 +849,35 @@ body.focus-board{overflow:hidden}.board-column:fullscreen,body.focus-board .boar
   .history-stat strong{font-size:15px}
   .history-phase-row{grid-template-columns:72px minmax(0,1fr) 35px}
 }
+
+
+/* External opening statistics from the official Lichess Explorer */
+.opening-external{display:grid;gap:9px;margin-top:12px;padding-top:11px;border-top:1px solid var(--soft-line)}
+.opening-external>h4{margin:0;font-size:12px}
+.opening-external-intro,.opening-explorer-auth-note{margin:0;color:var(--muted);font-size:10px;line-height:1.5}
+.opening-explorer-auth{padding:9px;border:1px solid var(--line);border-radius:7px;background:var(--panel)}
+.opening-explorer-auth>summary{font-size:11px;font-weight:700;cursor:pointer}
+.opening-explorer-auth>a{display:inline-block;margin:6px 0;color:var(--accent);font-size:10px}
+.opening-explorer-auth label,.opening-explorer-filters label{display:grid;gap:4px;min-width:0;font-size:10px;color:var(--muted)}
+.opening-explorer-token,.opening-explorer-filters select{width:100%;min-width:0;padding:7px;border:1px solid var(--line);border-radius:6px;background:var(--raised);color:var(--ink);font:11px var(--sans)}
+.opening-explorer-auth-actions,.opening-explorer-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.opening-explorer-auth-actions .mini,.opening-explorer-actions .mini{font-size:10px;white-space:normal}
+.opening-explorer-auth-status,.opening-explorer-status{margin:0;color:var(--muted);font-size:10px;line-height:1.4}
+.opening-explorer-filters{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.opening-explorer-results{display:grid;gap:8px}
+.opening-explorer-result-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.opening-explorer-result-heading strong{font-size:12px}
+.opening-explorer-result-heading span{font-size:10px;color:var(--muted)}
+.opening-explorer-overall-score{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+.opening-explorer-overall-score span{font-size:10px;text-align:center;font-variant-numeric:tabular-nums}
+.opening-explorer-moves-heading{font-size:11px}
+.opening-explorer-api-moves{display:grid;gap:5px}
+.opening-explorer-api-move{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:8px 9px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);text-align:left}
+.opening-explorer-api-move:hover{border-color:var(--accent)}
+.opening-explorer-api-move-main,.opening-explorer-api-move-stats{display:grid;gap:2px;min-width:0}
+.opening-explorer-api-move-main strong{font:700 12px var(--mono)}
+.opening-explorer-api-move-main small,.opening-explorer-api-move-stats small{font-size:9px;color:var(--muted)}
+.opening-explorer-api-move-stats{text-align:right}
+.opening-explorer-api-move-stats b{font-size:11px;font-variant-numeric:tabular-nums}
+.opening-explorer-api-move-stats small{white-space:nowrap}
+@media(max-width:560px){.opening-explorer-filters{grid-template-columns:1fr}.opening-explorer-overall-score{gap:3px;padding:6px}.opening-explorer-overall-score span{font-size:9px}}
