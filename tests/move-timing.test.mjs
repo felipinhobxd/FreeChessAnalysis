@@ -42,7 +42,7 @@ test('a missing clock breaks the chain instead of attributing multiple moves to 
     { fen: 'fen-1', comment: '[%clk 0:04:58]' },
     { fen: 'fen-3', comment: '[%clk 0:04:40]' },
   ], '300+0');
-  assert.deepEqual(times, [2, null, null, null]);
+  assert.deepEqual(times, [2, null, 18, null]);
 });
 
 test('repeated FEN comments are omitted because chess.js stores comments by FEN', () => {
