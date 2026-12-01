@@ -76,7 +76,8 @@ export function inspectMove(Chess, node) {
 
 export function acceptedMove(coach, command) {
   if (!coach?.before || hasBoundedScore(coach.before)) return false;
-  if (command === coach.best) return true;
+  const bestLine = coach.choices.find(line => line.pv?.[0] === command);
+  if (command === coach.best) return Boolean(bestLine && !hasBoundedScore(bestLine));
   const alternative = coach.choices.find(line => line.pv[0] === command && line.depth === coach.before.depth && !hasBoundedScore(line));
   if (!alternative || alternative.type !== coach.before.type) return false;
   if (alternative.type === 'mate') {
