@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   TRAINING_DAY_MS,
   dueTrainingDrills,
+  trainingScheduleForDrill,
   isTrainingReviewDue,
   isValidTrainingSchedule,
   qualityForPuzzleReview,
@@ -64,6 +65,15 @@ test('malformed schedule records are rejected and not treated as due', () => {
   assert.equal(isValidTrainingSchedule({ ...valid, dueAt: Number.NaN }), false);
   assert.throws(() => scheduleTrainingReview(null, 6, NOW), RangeError);
   assert.throws(() => scheduleTrainingReview(null, 5, -1), RangeError);
+});
+
+test('legacy completed puzzles without a schedule are immediately eligible', () => {
+  const legacy = trainingScheduleForDrill({ status: 'solved' }, NOW);
+  assert.ok(legacy);
+  assert.equal(legacy.dueAt, NOW);
+  assert.equal(legacy.repetitions, 0);
+  assert.equal(trainingScheduleForDrill({ status: 'active' }, NOW), null);
+  assert.equal(trainingScheduleForDrill({ status: 'failed', schedule: null }, NOW).dueAt, NOW);
 });
 
 test('due puzzles are sorted by due time and only valid saved schedules are returned', () => {
