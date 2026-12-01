@@ -881,3 +881,28 @@ body.focus-board{overflow:hidden}.board-column:fullscreen,body.focus-board .boar
 .opening-explorer-api-move-stats b{font-size:11px;font-variant-numeric:tabular-nums}
 .opening-explorer-api-move-stats small{white-space:nowrap}
 @media(max-width:560px){.opening-explorer-filters{grid-template-columns:1fr}.opening-explorer-overall-score{gap:3px;padding:6px}.opening-explorer-overall-score span{font-size:9px}}
+
+/* Syzygy tablebase panel */
+.syzygy-panel{display:grid;gap:8px;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--panel)}
+.syzygy-panel[hidden]{display:none}
+.syzygy-panel h4{margin:0;font-size:12px}
+.syzygy-intro,.syzygy-meta,.syzygy-status{margin:0;color:var(--muted);font-size:10px;line-height:1.5}
+.syzygy-lookup{justify-self:start}
+.syzygy-result{display:grid;gap:8px}
+.syzygy-category{font-size:13px;line-height:1.35}
+.syzygy-win{color:var(--good,var(--accent))}
+.syzygy-loss{color:var(--danger,#c54d4d)}
+.syzygy-draw,.syzygy-cursed-win,.syzygy-blessed-loss{color:var(--muted)}
+.syzygy-special{margin:0;font-size:10px;color:var(--muted)}
+.syzygy-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 12px;margin:0;padding:9px;border:1px solid var(--line);border-radius:7px;background:var(--raised)}
+.syzygy-metrics dt{font-size:10px;color:var(--muted)}
+.syzygy-metrics dd{margin:0;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
+.syzygy-moves-heading{font-size:11px}
+.syzygy-moves{display:grid;gap:5px}
+.syzygy-move{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:8px 9px;border:1px solid var(--line);border-radius:6px;background:var(--raised);color:var(--ink);text-align:left}
+.syzygy-move:hover{border-color:var(--accent)}
+.syzygy-move-main,.syzygy-move-extra{display:grid;gap:2px;min-width:0}
+.syzygy-move-main strong{font:700 12px var(--mono)}
+.syzygy-move-main small,.syzygy-move-extra small{font-size:9px;color:var(--muted)}
+.syzygy-move-extra{text-align:right;font-size:10px;font-variant-numeric:tabular-nums}
+@media(max-width:560px){.syzygy-panel{padding:10px}.syzygy-metrics{gap:5px 8px;padding:7px}}
