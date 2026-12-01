@@ -615,7 +615,7 @@ test.describe('small-screen game review', () => {
     const start = page.locator('#review-start');
     await expect(start).toBeEnabled({ timeout: 30_000 });
     const ordered = await page.evaluate(() => {
-      const ids = ['chart-wrap', 'white-accuracy-label', 'white-acc', 'class-breakdown', 'white-game-rating', 'phase-insights', 'review-start'];
+      const ids = ['chart-wrap', 'white-accuracy-label', 'white-acc', 'class-breakdown', 'white-game-rating', 'review-start', 'key-moments', 'phase-insights'];
       return ids.every((id, index) => index === 0 ||
         Boolean(document.getElementById(ids[index - 1]).compareDocumentPosition(document.getElementById(id)) & Node.DOCUMENT_POSITION_FOLLOWING));
     });

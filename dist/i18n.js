@@ -1397,6 +1397,7 @@ const englishReviewPatterns = [
 ];
 
 Object.assign(MESSAGES, {
+  'Mais destaques': ['More highlights', 'Mais destaques', 'Más momentos clave', 'Autres moments clés', 'Weitere Schlüsselmomente', 'Altri momenti chiave', 'Meer hoogtepunten', 'Другие ключевые моменты', '更多关键时刻', 'その他の重要局面', '주요 장면 더 보기', 'Diğer önemli anlar', 'المزيد من اللحظات المهمة', 'और अहम क्षण'],
   'Resposta possível do motor': ['Possible engine reply', 'Resposta possível do motor', 'Respuesta posible del motor', 'Réponse possible du moteur', 'Mögliche Engine-Antwort', 'Possibile risposta del motore', 'Mogelijk engineantwoord', 'Возможный ответ движка', '引擎给出的可能应对', 'エンジンが示す応手', '엔진이 제시한 응수', 'Motorun olası yanıtı', 'رد المحرك المحتمل', 'इंजन का संभावित जवाब'],
 });
 

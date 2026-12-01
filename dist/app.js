@@ -965,13 +965,20 @@ function renderMoments(path) {
   const moments = reviewSide === 'all'
     ? path.slice(1).filter(node => node.coach && (node.terminal || ['blunder','mistake','brilliant','great','chance-lost'].includes(node.classification)))
     : reviewHighlights(path, reviewSide, winPercent);
-  $('moment-count').textContent = moments.length + (moments.length === 1 ? ' lance' : ' lances');
-  if (!moments.length) {
+  const top = reviewHighlights(path, reviewSide, winPercent, 3);
+  const shown = top.length ? top : moments.slice(0, 3);
+  const other = moments.filter(node => !shown.includes(node));
+  $('more-moments').hidden = !other.length;
+  if (!other.length) $('more-moments').open = false;
+  $('other-moments').replaceChildren();
+  $('moment-count').textContent = (shown.length + other.length) + (shown.length + other.length === 1 ? ' lance' : ' lances');
+  if (!shown.length) {
     target.replaceChildren(element('p', 'Nenhum momento destacado na análise disponível.', 'muted moments-empty'));
     return;
   }
   const fragment = document.createDocumentFragment();
-  for (const node of moments) {
+  const remainder = document.createDocumentFragment();
+  for (const node of [...shown, ...other]) {
     const row = element('button', undefined, 'moment-row class-' + node.classification);
     row.type = 'button';
     row.append(badge(node.classification));
@@ -991,9 +998,10 @@ function renderMoments(path) {
     row.append(details, icon('next'));
     row.title = 'Ir para ' + moveNumber(node) + node.move.san;
     row.onclick = () => selectReviewMove(node);
-    fragment.append(row);
+    (shown.includes(node) ? fragment : remainder).append(row);
   }
   target.replaceChildren(fragment);
+  $('other-moments').replaceChildren(remainder);
 }
 
 function renderRatingEstimates(path) {
@@ -1834,7 +1842,8 @@ function selectReviewMove(node) {
 
 function startGuidedReview() {
   const path = mainPath();
-  selectReviewMove(reviewSide === 'all' ? path.find(isTrainingMove) || path[1] : reviewHighlights(path, reviewSide, winPercent)[0]);
+  const [first] = reviewHighlights(path, reviewSide, winPercent, 3);
+  selectReviewMove(first ?? (reviewSide === 'all' ? path[1] : null));
   if (matchMedia('(max-width: 820px)').matches) {
     $('board-area').scrollIntoView({ block: 'start' });
   } else {

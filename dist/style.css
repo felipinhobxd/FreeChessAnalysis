@@ -261,6 +261,9 @@ body.focus-board{overflow:hidden}.board-column:fullscreen,body.focus-board .boar
 .chart-wrap{position:relative}
 .chart-legend{display:flex;align-items:center;flex-wrap:wrap;gap:5px 11px;margin:1px 0 8px}
 .chart-legend span{display:inline-flex;align-items:center;gap:5px;color:#c5ccbd;font-size:10px;white-space:nowrap}
+.more-moments { margin-top: 8px; }
+.more-moments > summary { cursor: pointer; padding-block: 6px; }
+.more-moments .key-moments { margin-top: 4px; }
 .chart-legend span::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--badge);box-shadow:0 0 0 1px #20261d}
 .chart-tooltip{position:absolute;z-index:5;max-width:min(270px,calc(100% - 16px));padding:6px 9px;border:1px solid #59634f;border-radius:6px;background:#171b16;color:#f4f5ec;font-size:11px;line-height:1.35;box-shadow:0 4px 14px #0007;pointer-events:none;white-space:normal}
 .moments-section{margin:14px 0 2px}
