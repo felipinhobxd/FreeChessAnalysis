@@ -78,12 +78,13 @@ test('formatting stays compact for move-list badges', () => {
 
 test('chess.js PGN comments align with the resulting position for every move', () => {
   const chess = new Chess();
-  chess.loadPgn(
-    '[Event "Clock sample"]\\n' +
-    '[TimeControl "300+5"]\\n\\n' +
-    '1. e4 {[%clk 0:04:58.0]} e5 {[%clk 0:04:57.0]}\\n' +
+  chess.loadPgn([
+    '[Event "Clock sample"]',
+    '[TimeControl "300+5"]',
+    '',
+    '1. e4 {[%clk 0:04:58.0]} e5 {[%clk 0:04:57.0]}',
     '2. Nf3 {[%clk 0:04:49.5]} Nc6 {[%clk 0:04:50.0]} *'
-  );
+  ].join(String.fromCharCode(10)));
   const moves = chess.history({ verbose: true });
   const elapsed = moveElapsedTimes(moves, chess.getComments(), chess.getHeaders().TimeControl);
   assert.deepEqual(elapsed, [7, 8, 13.5, 12]);
