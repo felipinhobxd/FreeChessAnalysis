@@ -19,7 +19,7 @@ import { selectCriticalReanalysis } from './critical-reanalysis.js';
 import { enqueueCommunityReview, flushCommunityQueue, clearCommunityQueue } from './community-data.js';
 import { calibrationModel } from './caps2-model.js';
 import { acceptedMove, inspectMove, isTrainingMove } from './coach.js';
-import { TRAINING_DAY_MS, dueTrainingDrills, isTrainingReviewDue, normalizeTrainingSchedule, qualityForPuzzleReview, scheduleTrainingReview } from './training-schedule.js';
+import { TRAINING_DAY_MS, dueTrainingDrills, isTrainingReviewDue, normalizeTrainingSchedule, qualityForPuzzleReview, scheduleTrainingReview, trainingScheduleForDrill } from './training-schedule.js';
 import { puzzleHintSquare } from './puzzle-hints.js';
 import { icon, unlockSound, boardSound, setBoardVolume, moveSound, mateCelebration, clearMateCelebration } from './board-ui.js';
 import { exportStudyPgn } from './study-export.js';
@@ -2354,9 +2354,10 @@ function startPuzzle(node) {
   let puzzle = puzzleProgress.get(node.id);
   if (!puzzle) {
     puzzle = createPuzzleState(node);
-  } else if (puzzle.status !== 'active' && isTrainingReviewDue(puzzle.schedule)) {
+  } else if (puzzle.status !== 'active' && isTrainingReviewDue(trainingScheduleForDrill(puzzle))) {
     puzzle = createPuzzleState(node, {
-      status: 'active', lives: 3, attempts: 0, hint: false, hintUsed: false, schedule: puzzle.schedule,
+      status: 'active', lives: 3, attempts: 0, hint: false, hintUsed: false,
+      schedule: trainingScheduleForDrill(puzzle),
     });
   }
   puzzleProgress.set(node.id, puzzle);
@@ -2529,7 +2530,7 @@ function renderPuzzles() {
     const button = element('button', undefined, 'game-option puzzle-option');
     button.append(element('span', 'Lance ' + moveNumber(node) + ' · ' + kind));
     const status = progress?.status;
-    const schedule = normalizeTrainingSchedule(progress?.schedule);
+    const schedule = trainingScheduleForDrill(progress);
     const dueNow = isTrainingReviewDue(schedule);
     const days = schedule ? Math.max(1, Math.ceil((schedule.dueAt - Date.now()) / TRAINING_DAY_MS)) : 0;
     const hint = dueNow
