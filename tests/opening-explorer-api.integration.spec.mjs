@@ -131,6 +131,8 @@ test('Lichess opening explorer uses OAuth PKCE and queries Masters/rated games, 
   await page.locator('#game-input').fill(pgn);
   await page.locator('#submit').click();
   await expect(page.locator('#report-status')).toContainText('Review complete · depth 14', { timeout: 20_000 });
+  await page.locator('#tab-lines').click();
+  await expect(page.locator('#move-list')).toContainText('Nc6');
   await page.locator('#move-list').getByRole('button', { name: 'Nc6' }).click();
   await page.locator('#tab-report').click();
 
@@ -156,6 +158,8 @@ test('Lichess opening explorer uses OAuth PKCE and queries Masters/rated games, 
   await page.locator('#game-input').fill(pgn);
   await page.locator('#submit').click();
   await expect(page.locator('#report-status')).toContainText('Review complete · depth 14', { timeout: 20_000 });
+  await page.locator('#tab-lines').click();
+  await expect(page.locator('#move-list')).toContainText('Nc6');
   await page.locator('#move-list').getByRole('button', { name: 'Nc6' }).click();
   await page.locator('#tab-report').click();
 
