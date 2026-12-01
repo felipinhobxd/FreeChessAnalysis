@@ -61,7 +61,15 @@ O modelo em `main` permanece com status `provisional` e inclui o piso 2,25. A au
 
 Não é necessário rodar Stockfish depth 14 nos 500 mil jogos. O dataset grande serve para definir a população e selecionar uma amostra de posições/jogos; a análise de motor deve ficar limitada à amostra estratificada.
 
-## 3. Brilliant
+## 3. Expected Points e classificação por lance são outra validação
+
+A classificação de jogadas usa `dist/expected-points-model.js`, que estima a probabilidade de derrota, empate e vitória a partir da avaliação da posição, diferença de rating e modalidade. O modelo foi ajustado ao **resultado final da partida do ponto de vista de quem joga**, não a rótulos oficiais Excellent/Good/Inaccuracy/Mistake/Blunder nem a valores oficiais Expected Points por posição.
+
+O relatório desse candidato registra 22.022 posições de 1.999 jogos de validação. Na comparação reportada, o Brier score foi 0,1507 para o candidato contra 0,2075 para a curva de fallback; o MAE foi 0,3263 contra 0,3840 e o log-loss 0,5223 contra 0,6417. Esses números avaliam previsão do resultado final em posições amostradas, não concordância de categorias por lance.
+
+O próprio módulo permanece marcado como `research-candidate` e registra que a partição de validação de 10k já havia sido usada em pesquisas anteriores. Assim, os resultados são exploratórios, não uma confirmação cega nova. O modelo pode servir como aproximação transparente para alimentar a classificação, mas não deve ser descrito como implementação oficial de Expected Points ou como comprovadamente equivalente ao Chess.com. Para medir os rótulos, ainda seriam necessários lances rotulados de forma independente e uma amostra não usada no desenvolvimento.
+
+## 4. Brilliant
 
 O detector atual combina prova local de sacrifício material voluntário e líquido com qualidade do lance e evidência MultiPV coerente. Isso é substancialmente mais seguro do que rotular qualquer lance cuja primeira PV capture uma peça.
 
@@ -76,7 +84,7 @@ Esses testes comprovam regras específicas do algoritmo; não representam amostr
 
 **Próxima validação necessária:** montar conjunto de casos positivos e negativos, de ratings e fases diferentes, com critérios publicados e duas revisões humanas independentes. A anotação deve registrar se houve sacrifício voluntário real, se o lance é sound, se havia alternativa igualmente boa e se a dificuldade percebida foi suficiente. Resolver discordâncias antes de calcular métricas. Não usar apenas partidas de elite nem exemplos escolhidos para agradar o detector.
 
-## 4. Oportunidades perdidas e táticas
+## 5. Oportunidades perdidas e táticas
 
 ### Benchmark sintético existente
 
@@ -111,7 +119,7 @@ O workflow [real-tactical-benchmark #46553178155](https://github.com/felipinhobx
 
 Não alterar os limiares até o benchmark balanceado mostrar em quais motivos o detector erra.
 
-## 5. Alterações feitas nesta etapa
+## 6. Alterações feitas nesta etapa
 
 - Foi criada esta auditoria e atualizada a documentação de estado.
 - O benchmark tático agora documenta explicitamente os números e limitações da rodada real de 90 puzzles.
@@ -119,6 +127,6 @@ Não alterar os limiares até o benchmark balanceado mostrar em quais motivos o 
 - Nenhum valor de `dist/caps2-model.js`, limiar de classificação ou regra de Brilliant/oportunidade perdida foi modificado.
 - Nenhuma análise adicional do Stockfish foi iniciada e o dataset bruto de 500k não foi alterado.
 
-## 6. Critérios para considerar a Parte 1 encerrada
+## 7. Critérios para considerar a Parte 1 encerrada
 
 A auditoria e a documentação das evidências foram concluídas. A validação estatística definitiva continua como trabalho de uma amostra nova, porque os conjuntos existentes já foram inspecionados. A Parte 2 do plano (segunda análise seletiva de lances críticos) é uma etapa separada e só deve começar depois de autorização explícita.
