@@ -285,6 +285,7 @@ let fullscreenFallback = false;
 const puzzleProgress = new Map();
 const positions = new Map();
 const syzygyUiState = new Map();
+let syzygyCooldownTimer = null;
 let boardMarks = [];
 let activeBoardMark = null;
 let activePieceDrag = null;
@@ -1872,6 +1873,9 @@ function syzygyCategoryLabel(category) {
 
 async function lookupSyzygyPosition(fen) {
   if (!fen || syzygyUiState.get(fen)?.status === 'loading') return;
+  if (!syzygyUiState.has(fen) && syzygyUiState.size >= 40) {
+    syzygyUiState.delete(syzygyUiState.keys().next().value);
+  }
   syzygyUiState.set(fen, { status: 'loading' });
   if ((cursor || root)?.fen === fen) renderSyzygyPanel();
   try {
@@ -1927,6 +1931,11 @@ function renderSyzygyPanel() {
 
   const state = syzygyUiState.get(position.fen);
   const remaining = syzygyCooldownRemaining();
+  if (syzygyCooldownTimer) clearTimeout(syzygyCooldownTimer);
+  syzygyCooldownTimer = remaining > 0 ? setTimeout(() => {
+    syzygyCooldownTimer = null;
+    if ((cursor || root)?.fen === position.fen && tab === 'report') renderSyzygyPanel();
+  }, remaining + 25) : null;
   if (!state || state.status === 'error' || state.status === 'not-found') {
     const button = element('button',
       translate(state ? 'Tentar novamente' : 'Consultar Syzygy'),
@@ -1953,8 +1962,10 @@ function renderSyzygyPanel() {
       : state.code === 'request-active'
         ? translate('Outra consulta Syzygy está em andamento nesta aba.')
         : translate('Não foi possível consultar as tablebases agora.');
-    panel.append(element('p', message, 'syzygy-status'));
-    if (state.retryAfterMs > 0) {
+    panel.append(element('p', state.code === 'rate-limited' && remaining === 0
+      ? translate('O tempo de espera terminou. Tente novamente.')
+      : message, 'syzygy-status'));
+    if (state.retryAfterMs > 0 && remaining > 0) {
       panel.append(element('p',
         translate('Tempo de espera restante:') + ' ' + Math.ceil(remaining / 1000) + ' s',
         'syzygy-meta'
