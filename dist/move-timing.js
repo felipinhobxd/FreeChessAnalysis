@@ -16,8 +16,7 @@ function parseTimeValue(value) {
 
 function annotationValue(comment, key) {
   if (typeof comment !== 'string') return null;
-  const match = comment.match(new RegExp('\\[%' + key + '\\s+([^\\]\\s}]+)\\]', 'i')) ||
-    comment.match(new RegExp('%' + key + '\\s+([^\\]\\s}]+)', 'i'));
+  const match = comment.match(new RegExp('%' + key + '\\s+([^\\s\\]]+)', 'i'));
   return match?.[1] || null;
 }
 
