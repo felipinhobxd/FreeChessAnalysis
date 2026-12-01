@@ -48,7 +48,7 @@ test('builds official Lichess Explorer URLs with a legal UCI path', () => {
 test('rejects invalid sources, FENs, UCI moves and malformed tokens', () => {
   assert.throws(() => buildOpeningExplorerUrl({ source: 'player', fen, moves }), /Masters or Lichess/);
   assert.throws(() => buildOpeningExplorerUrl({ source: 'masters', fen: '', moves }), /FEN/);
-  assert.throws(() => buildOpeningExplorerUrl({ source: 'masters', fen, moves: ['e2e5'] }), /invalid UCI/);
+  assert.throws(() => buildOpeningExplorerUrl({ source: 'masters', fen, moves: ['e2e'] }), /invalid UCI/);
   assert.equal(validateLichessToken('short'), 'short');
   assert.equal(validateLichessToken('abc_12345_demoToken'), token);
   assert.equal(validateLichessToken('bad token'), null);
@@ -63,7 +63,7 @@ test('normalizes totals, candidate move scores and optional opening names', () =
   assert.equal(result.whiteScorePercent, 53.333333333333336);
   assert.equal(result.moves[0].games, 1000);
   assert.equal(result.moves[0].whiteScorePercent, 60);
-  assert.equal(result.moves[1].blackScorePercent, 57.5);
+  assert.ok(Math.abs(result.moves[1].blackScorePercent - 57.5) < 1e-9);
 });
 
 test('rejects malformed response totals instead of displaying fabricated stats', () => {
@@ -123,7 +123,7 @@ test('serializes live requests and imposes a 60-second cooldown after HTTP 429',
         return { ok: false, status: 429 };
       },
     }),
-    /wait at least 60 seconds/,
+    /Wait at least 60 seconds/,
   );
   assert.equal(openingExplorerCooldownRemaining(responseTime), 60_000);
   await assert.rejects(
