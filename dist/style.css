@@ -906,3 +906,10 @@ body.focus-board{overflow:hidden}.board-column:fullscreen,body.focus-board .boar
 .syzygy-move-main small,.syzygy-move-extra small{font-size:9px;color:var(--muted)}
 .syzygy-move-extra{text-align:right;font-size:10px;font-variant-numeric:tabular-nums}
 @media(max-width:560px){.syzygy-panel{padding:10px}.syzygy-metrics{gap:5px 8px;padding:7px}}
+
+.syzygy-stockfish{display:grid;gap:6px;padding:9px;border:1px solid var(--line);border-radius:7px;background:var(--panel)}
+.syzygy-stockfish>strong{font-size:11px}
+.syzygy-stockfish-summary,.syzygy-stockfish-result{margin:0;font-size:10px;line-height:1.5;color:var(--muted)}
+.syzygy-stockfish-summary strong{color:var(--ink);font:700 12px var(--mono)}
+.syzygy-stockfish-result{color:var(--ink)}
+.syzygy-stockfish-open{justify-self:start}
