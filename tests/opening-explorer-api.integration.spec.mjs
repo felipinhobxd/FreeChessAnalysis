@@ -224,9 +224,14 @@ test('Lichess opening explorer uses OAuth PKCE and queries Masters/rated games, 
     localStorage.getItem('move-by-move/lichess-opening-explorer-token/v1')
   )).toBe('oauth_access_token_for_test');
   const authDetails = connectedExplorer.locator('.opening-explorer-auth');
-  await authDetails.evaluate(element => { element.open = true; });
-  await expect(authDetails.locator('#opening-explorer-disconnect')).toBeVisible();
-  await connectedExplorer.locator('#opening-explorer-disconnect').click();
+  await authDetails.evaluate(element => {
+    element.open = true;
+    const button = element.querySelector('#opening-explorer-disconnect');
+    if (!(button instanceof HTMLButtonElement) || button.hidden || !button.getClientRects().length) {
+      throw new Error('The Lichess disconnect action is not visible after opening account details.');
+    }
+    button.click();
+  });
   await expect.poll(() => page.evaluate(() =>
     localStorage.getItem('move-by-move/lichess-opening-explorer-token/v1')
   )).toBeNull();

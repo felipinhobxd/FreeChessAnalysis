@@ -35,7 +35,7 @@ Import a game or explore a position. Review the decisions, find missed chances, 
 |:--|:--|:--|
 | Stockfish 19 engine analysis | Move classifications and accuracy | Interactive analysis board |
 | Missed tactical opportunities | Game performance estimates | PGN and FEN import/export |
-| Evaluation graph and engine lines | Guided game review and puzzles | Local study archive and optional cloud sync |
+| Evaluation graph and engine lines | Guided review, personal puzzles and spaced repetition | Local study archive and optional cloud sync |
 
 ## ⚙ Choose your engine
 
@@ -94,6 +94,7 @@ See the [methodology and validation notes](https://freechessanalysis.vercel.app/
 - [Accuracy calibration workflow](tools/CAPS2-CALIBRATION.md)
 - [Missed-opportunity benchmark](tools/MISSED-OPPORTUNITIES-BENCHMARK.md)
 - [Part 6: advanced tactical motifs](tools/PART-6-ADVANCED-TACTICAL-MOTIFS.md)
+- [Part 7: spaced repetition from your own mistakes](tools/PART-7-SPACED-REPETITION.md)
 - [Performance models and validation](tools/PERFORMANCE.md)
 - [Research status and validation gaps](tools/RESEARCH-STATUS.md)
 - [Part 1: accuracy, Brilliant and tactical validation audit](tools/PART-1-VALIDATION-AUDIT.md)

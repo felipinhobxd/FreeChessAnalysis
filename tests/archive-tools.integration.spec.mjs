@@ -23,7 +23,7 @@ function sideStats() {
   };
 }
 
-function savedRecord(id, date) {
+function savedRecord(id, date, drills = {}) {
   const line = { type: 'cp', value: 20, white: 20, depth: 14, pv: ['e2e4'] };
   return {
     id, date, name: 'Alice × Bob', data: { pgn: PGN, ply: 0 },
@@ -32,7 +32,7 @@ function savedRecord(id, date) {
       positions: Array.from({ length: 7 }, () => ({ lines: [line], best: 'e2e4' })),
     },
     metrics: { version: 1, sides: { w: sideStats(), b: sideStats() } },
-    side: 'all', drills: {}, panel: 'report', puzzle: -1,
+    side: 'all', drills, panel: 'report', puzzle: -1,
   };
 }
 
@@ -42,8 +42,15 @@ test('archive UI shows history, local opening stats and round-trips a complete b
   await page.locator('#community-consent-decline').click();
   await page.locator('#language-enter').click();
   await expect(page.locator('#language-gate')).toBeHidden();
+  const now = Date.now();
+  const dueSchedule = {
+    version: 1, repetitions: 1, intervalDays: 1, easeFactor: 2.4,
+    dueAt: now - 1000, lastReviewedAt: now - 86_400_000, lastQuality: 5,
+  };
   const records = [
-    savedRecord('a'.repeat(64), 1000),
+    savedRecord('a'.repeat(64), 1000, {
+      1: { status: 'solved', lives: 3, attempts: 1, answer: 'e2e4', schedule: dueSchedule },
+    }),
     savedRecord('b'.repeat(64), 2000),
     savedRecord('c'.repeat(64), 3000),
   ];
@@ -54,6 +61,8 @@ test('archive UI shows history, local opening stats and round-trips a complete b
 
   await page.locator('#nav-library').click();
   await expect(page.locator('#archive')).toBeVisible();
+  await expect(page.locator('#archive-stats')).toContainText('1 revisão pendente');
+  await expect(page.locator('#archive-list button').filter({ hasText: '1 puzzle para revisar' })).toHaveCount(1);
   await page.locator('#archive-history').click();
   await expect(page.locator('#archive-history-panel')).toBeVisible();
   await expect(page.locator('#archive-history-content')).toContainText('Alice');

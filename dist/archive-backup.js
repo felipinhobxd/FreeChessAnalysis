@@ -1,4 +1,5 @@
 import { mergeStudies, validStudy } from './study-tools.js';
+import { isValidTrainingSchedule } from './training-schedule.js';
 
 export const ARCHIVE_BACKUP_FORMAT = 'move-by-move-archive';
 export const ARCHIVE_BACKUP_VERSION = 1;
@@ -35,7 +36,8 @@ export function validBackupStudy(record) {
       if (!/^\d{1,4}$/.test(index) || !drill || typeof drill !== 'object' ||
           !['active', 'solved', 'failed'].includes(drill.status) ||
           !Number.isFinite(drill.lives) || drill.lives < 0 || drill.lives > 3 ||
-          !Number.isFinite(drill.attempts) || drill.attempts < 0 || drill.attempts > 10000) return false;
+          !Number.isFinite(drill.attempts) || drill.attempts < 0 || drill.attempts > 10000 ||
+          (drill.schedule !== undefined && drill.schedule !== null && !isValidTrainingSchedule(drill.schedule))) return false;
     }
   }
   return true;

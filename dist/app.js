@@ -19,6 +19,7 @@ import { selectCriticalReanalysis } from './critical-reanalysis.js';
 import { enqueueCommunityReview, flushCommunityQueue, clearCommunityQueue } from './community-data.js';
 import { calibrationModel } from './caps2-model.js';
 import { acceptedMove, inspectMove, isTrainingMove } from './coach.js';
+import { TRAINING_DAY_MS, dueTrainingDrills, isTrainingReviewDue, normalizeTrainingSchedule, qualityForPuzzleReview, scheduleTrainingReview, trainingScheduleForDrill } from './training-schedule.js';
 import { puzzleHintSquare } from './puzzle-hints.js';
 import { icon, unlockSound, boardSound, setBoardVolume, moveSound, mateCelebration, clearMateCelebration } from './board-ui.js';
 import { exportStudyPgn } from './study-export.js';
@@ -2323,6 +2324,8 @@ function createPuzzleState(node, saved) {
     result: null, reviewPath, reviewIndex: decisionIndex, decisionIndex,
     attempts: Number.isInteger(saved?.attempts) ? Math.max(0, saved.attempts) : 0,
     hint: Boolean(saved?.hint),
+    hintUsed: Boolean(saved?.hintUsed || saved?.hint),
+    schedule: normalizeTrainingSchedule(saved?.schedule),
   };
   if (saved?.status === 'active' && Number.isInteger(saved.lives)) state.lives = Math.max(1, Math.min(3, saved.lives));
   if (['solved', 'failed'].includes(saved?.status) && /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(saved.answer)) {
@@ -2348,8 +2351,17 @@ function puzzleHint(puzzle) {
 
 function startPuzzle(node) {
   if (!isTrainingMove(node)) return;
-  if (!puzzleProgress.has(node.id)) puzzleProgress.set(node.id, createPuzzleState(node));
-  activePuzzle = puzzleProgress.get(node.id);
+  let puzzle = puzzleProgress.get(node.id);
+  if (!puzzle) {
+    puzzle = createPuzzleState(node);
+  } else if (puzzle.status !== 'active' && isTrainingReviewDue(trainingScheduleForDrill(puzzle))) {
+    puzzle = createPuzzleState(node, {
+      status: 'active', lives: 3, attempts: 0, hint: false, hintUsed: false,
+      schedule: trainingScheduleForDrill(puzzle),
+    });
+  }
+  puzzleProgress.set(node.id, puzzle);
+  activePuzzle = puzzle;
   scheduleStudy();
   selected = null;
   if (matchMedia('(max-width: 820px)').matches) {
@@ -2385,6 +2397,11 @@ function submitPuzzleMove(command) {
     }
   }
   if (puzzle.result) {
+    puzzle.schedule = scheduleTrainingReview(
+      puzzle.schedule,
+      qualityForPuzzleReview(puzzle),
+      Date.now()
+    );
     puzzle.reviewPath.push(puzzle.result);
     puzzle.reviewIndex = puzzle.reviewPath.length - 1;
   }
@@ -2395,6 +2412,7 @@ function submitPuzzleMove(command) {
 function renderPuzzles() {
   const training = mainPath().filter(isTrainingMove);
   const solved = training.filter(node => puzzleProgress.get(node.id)?.status === 'solved').length;
+  const due = training.filter(node => isTrainingReviewDue(trainingScheduleForDrill(puzzleProgress.get(node.id)))).length;
   const puzzle = activeChallenge();
   const list = $('puzzle-list');
   const content = $('puzzle-content');
@@ -2402,7 +2420,9 @@ function renderPuzzles() {
   hearts.replaceChildren();
   hearts.hidden = !puzzle;
   content.replaceChildren();
-  $('puzzle-summary').textContent = training.length ? solved + ' de ' + training.length + ' resolvidos' : 'Encontre alternativas melhores para os seus lances.';
+  $('puzzle-summary').textContent = training.length
+    ? solved + ' de ' + training.length + ' resolvidos' + (due ? ' · ' + due + ' ' + translate('para revisar') : '')
+    : 'Encontre alternativas melhores para os seus lances.';
   const card = element('div', undefined, 'puzzle-card');
   if (puzzle) {
     hearts.setAttribute('aria-label', puzzle.lives + ' de 3 vidas');
@@ -2457,7 +2477,7 @@ function renderPuzzles() {
         const hint = element('button', puzzle.hint ? 'Ocultar dica' : 'Ver dica', 'mini puzzle-hint-button');
         hint.type = 'button';
         hint.setAttribute('aria-expanded', String(puzzle.hint));
-        hint.onclick = () => { puzzle.hint = !puzzle.hint; selected = null; render(); scheduleStudy(); $('puzzle-content').querySelector('.puzzle-hint-button')?.focus(); };
+        hint.onclick = () => { puzzle.hint = !puzzle.hint; if (puzzle.hint) puzzle.hintUsed = true; selected = null; render(); scheduleStudy(); $('puzzle-content').querySelector('.puzzle-hint-button')?.focus(); };
         card.append(hint);
         if (puzzle.hint) {
           let message;
@@ -2477,13 +2497,17 @@ function renderPuzzles() {
       }
       card.append(element('p', guide.reason, 'coach-reason'));
       appendCoachLine(card, 'Melhor continuação', guide.recommended);
-      const next = training.find(node => node.id !== puzzle.node.id && (puzzleProgress.get(node.id)?.status ?? 'active') === 'active');
+      const next = training.find(node => {
+        if (node.id === puzzle.node.id) return false;
+        const progress = puzzleProgress.get(node.id);
+        return (progress?.status ?? 'active') === 'active' || isTrainingReviewDue(trainingScheduleForDrill(progress));
+      });
       if (next || puzzle.status === 'failed') {
         const actions = element('div', undefined, 'coach-actions');
         if (puzzle.status === 'failed') {
           const retry = element('button', 'Tentar de novo', 'mini');
           retry.onclick = () => {
-            puzzleProgress.set(puzzle.node.id, createPuzzleState(puzzle.node, { attempts: puzzle.attempts }));
+            puzzleProgress.set(puzzle.node.id, createPuzzleState(puzzle.node, { attempts: puzzle.attempts, hintUsed: puzzle.hintUsed, schedule: puzzle.schedule }));
             startPuzzle(puzzle.node);
             render();
           };
@@ -2506,8 +2530,16 @@ function renderPuzzles() {
     const button = element('button', undefined, 'game-option puzzle-option');
     button.append(element('span', 'Lance ' + moveNumber(node) + ' · ' + kind));
     const status = progress?.status;
-    const hint = status === 'solved' ? 'Resolvido' : status === 'failed' ? 'Encerrado' : (progress?.lives ?? 3) + ' vidas';
+    const schedule = trainingScheduleForDrill(progress);
+    const dueNow = isTrainingReviewDue(schedule);
+    const days = schedule ? Math.max(1, Math.ceil((schedule.dueAt - Date.now()) / TRAINING_DAY_MS)) : 0;
+    const hint = dueNow
+      ? translate('Revisar agora')
+      : schedule
+        ? translate('Revisar em') + ' ' + days + ' ' + translate(days === 1 ? 'dia' : 'dias')
+        : status === 'solved' ? 'Resolvido' : status === 'failed' ? 'Encerrado' : (progress?.lives ?? 3) + ' vidas';
     button.append(element('span', hint, 'puzzle-state'));
+    if (dueNow) button.classList.add('puzzle-due');
     if (puzzle?.node.id === node.id) button.setAttribute('aria-current', 'true');
     button.onclick = () => { startPuzzle(node); render(); };
     return button;
@@ -3515,6 +3547,8 @@ function currentStudy() {
     drills[index] = {
       lives: progress.lives, status: progress.status, hint: Boolean(progress.hint),
       attempts: progress.attempts || 0, answer: progress.result ? uci(progress.result.move) : null,
+      hintUsed: Boolean(progress.hintUsed),
+      ...(progress.schedule ? { schedule: progress.schedule } : {}),
     };
   }
   return {
@@ -3818,27 +3852,40 @@ async function renderArchive() {
     !archive.some(entry => entry.data?.pgn && entry.data.pgn === item.data.pgn || entry.data?.fen && entry.data.fen === item.data.fen)) : [];
   const games = [...archive, ...older];
   const count = (value, singular, plural) => value + ' ' + (value === 1 ? singular : plural);
-  const drills = archive.flatMap(entry => Object.values(entry.drills || {}));
+  const drills = games.flatMap(entry => Object.values(entry.drills || {}));
   const solved = drills.filter(item => item?.status === 'solved').length;
   const attempts = drills.reduce((total, item) => total + (Number.isInteger(item?.attempts) ? item.attempts : 0), 0);
+  const dueCount = games.reduce((total, entry) => total + dueTrainingDrills(entry).length, 0);
   $('archive-stats').textContent = games.length
     ? [count(games.length, 'partida salva', 'partidas salvas'), count(solved, 'puzzle resolvido', 'puzzles resolvidos'),
-      count(attempts, 'tentativa', 'tentativas')].join(' · ') : '';
+      count(attempts, 'tentativa', 'tentativas'),
+      ...(dueCount ? [count(dueCount, translate('revisão pendente'), translate('revisões pendentes'))] : [])].join(' · ') : '';
   target.replaceChildren();
   if (!games.length) {
     target.append(element('p', 'As revisões concluídas aparecem aqui automaticamente.', 'muted'));
     return;
   }
   for (const game of games) {
+    const dueItems = dueTrainingDrills(game);
     const button = element('button', undefined, 'game-option saved-game');
     button.type = 'button';
-    button.append(element('span', game.name),
-      element('small', game.analysis ? 'Abrir revisão salva' : 'Abrir partida', 'muted'));
+    const subtitle = dueItems.length
+      ? dueItems.length + ' ' + translate(dueItems.length === 1 ? 'puzzle para revisar' : 'puzzles para revisar')
+      : game.analysis ? 'Abrir revisão salva' : 'Abrir partida';
+    button.append(element('span', game.name), element('small', subtitle, 'muted'));
     button.onclick = () => {
       try {
         setGame(game.data, false);
         if (validStudy(game) && restoreStudy(game)) {
-          playSound('start');
+          const dueNode = dueItems
+            .map(item => mainPath()[item.index])
+            .find(node => node && isTrainingMove(node));
+          if (dueNode) {
+            startPuzzle(dueNode);
+            setTab('puzzles');
+          } else {
+            playSound('start');
+          }
         } else if (game.data.pgn) {
           setTab('report');
           openSavedReview(true);
