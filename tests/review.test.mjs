@@ -854,6 +854,7 @@ test('bounded Stockfish scores are not treated as exact review evidence', () => 
     side: 'w', before, after, actual: 'e2e4', bestMove: 'e2e4', accepted: true,
   }), null);
   assert.equal(multiPvMargin([before, cp(300, ['d2d4'])], 'w'), 0);
+  assert.equal(multiPvMargin([cp(340, ['e2e4']), { ...cp(300, ['d2d4']), bound: 'upperbound' }], 'w'), 0);
 
   const node = position('7k/8/8/8/8/8/4K3/4R3 w - - 0 1', 'Re8+', before, after);
   node.coach.before = before;
@@ -882,4 +883,16 @@ test('direct brilliant evidence rejects bounded root or resulting scores', () =>
   });
   assert.equal(result.qualifies, false);
   assert.equal(result.reason, 'bounded-engine-score');
+  const boundedAlternative = brilliantDecisionEvidence({
+    side: 'w',
+    before: cp(320, ['e2e4']),
+    after: cp(280),
+    actual: 'e2e4',
+    accepted: true,
+    loss: 0,
+    sacrificeEvidence: { qualifies: true },
+    alternatives: [cp(320, ['e2e4']), { ...cp(250, ['d2d4']), bound: 'upperbound' }],
+  });
+  assert.equal(boundedAlternative.qualifies, false);
+  assert.equal(boundedAlternative.reason, 'bounded-engine-score');
 });
