@@ -265,6 +265,21 @@
   <dialog id="archive"><form method="dialog"><div class="dialog-head"><h2>Arquivo local</h2><button class="icon-button" aria-label="Fechar"><i data-icon="close" aria-hidden="true"></i></button></div></form><div class="dialog-body">
       <p id="archive-stats" class="muted" role="status"></p>
       <div id="archive-list" class="saved-studies"></div>
+      <div class="archive-tools">
+        <button id="archive-export" class="mini" type="button">Baixar backup completo</button>
+        <button id="archive-import" class="mini" type="button">Importar backup</button>
+        <button id="archive-history" class="mini" type="button">Minha evolução</button>
+        <button id="archive-openings" class="mini" type="button">Explorador de aberturas</button>
+        <input id="archive-import-file" class="archive-import-file" type="file" accept=".json,application/json" hidden>
+      </div>
+      <section id="archive-history-panel" class="archive-analytics-panel" hidden>
+        <h3>Minha evolução</h3>
+        <div id="archive-history-content"></div>
+      </section>
+      <section id="archive-openings-panel" class="archive-analytics-panel" hidden>
+        <h3>Explorador de aberturas</h3>
+        <div id="archive-openings-content"></div>
+      </section>
       <details class="cloud-settings">
         <summary>Sincronizar entre dispositivos</summary>
         <p class="muted">A sincronização é opcional. Ela copia revisões, posições e progresso de treino para a nuvem. Guarde o código em segredo para abrir o seu arquivo em outro dispositivo. A nuvem mantém até 40 revisões por código; as demais continuam no arquivo local. Códigos inativos por 180 dias podem ser removidos quando o espaço global estiver cheio.</p>
