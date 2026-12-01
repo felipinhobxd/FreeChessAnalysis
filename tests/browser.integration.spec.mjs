@@ -443,6 +443,7 @@ test('left and right arrows navigate game moves even when a board square has foc
 });
 
 test('sharing a side line keeps the original review and puzzle progress in the library', async ({ page }) => {
+  test.setTimeout(120_000);
   await serveBundledLite(page);
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', {
@@ -495,11 +496,24 @@ test('sharing a side line keeps the original review and puzzle progress in the l
   expect(archive[0].data.pgn).toContain('1. e4 e5');
   expect(archive[0].data.ply).toBe(0);
   expect(archive[0].analysis.positions).toHaveLength(8);
+  expect(archive[0].analysis.scoreBoundsVersion).toBe(1);
   expect(Object.values(archive[0].drills)).toEqual([expect.objectContaining({ status: 'solved' })]);
 
+  // Simulate a review saved before UCI score bounds were preserved.
+  await page.evaluate(async () => {
+    const { listStudies, putStudy } = await import('/study-storage.js');
+    const [record] = await listStudies();
+    const analysis = { ...record.analysis };
+    delete analysis.scoreBoundsVersion;
+    await putStudy({ ...record, date: Date.now() + 1000, analysis });
+  });
+  await page.reload();
+  await expect(page.locator('#board .square')).toHaveCount(64);
   await page.locator('#nav-library').click();
   await page.locator('#archive-list button').click();
-  await expect(page.locator('#report-status')).toContainText('Saved review');
+  await expect(page.locator('#report-status')).toContainText('Review complete · depth', { timeout: 90_000 });
+  await page.locator('#tab-puzzles').click();
+  await expect(page.locator('#puzzle-summary')).toContainText('1 of 1 solved');
   await expect(page.locator('#move-list')).toContainText('Qxf7#');
 });
 

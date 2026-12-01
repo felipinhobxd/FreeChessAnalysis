@@ -1,3 +1,4 @@
+import { hasBoundedScore } from './engine-score.js';
 const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 const PIECE = { p: 'peão', n: 'cavalo', b: 'bispo', r: 'torre', q: 'dama' };
 
@@ -74,8 +75,10 @@ export function inspectMove(Chess, node) {
 }
 
 export function acceptedMove(coach, command) {
-  if (command === coach.best) return true;
-  const alternative = coach.choices.find(line => line.pv[0] === command && line.depth === coach.before.depth);
+  if (!coach?.before || hasBoundedScore(coach.before)) return false;
+  const bestLine = coach.choices.find(line => line.pv?.[0] === command);
+  if (command === coach.best) return Boolean(bestLine && !hasBoundedScore(bestLine));
+  const alternative = coach.choices.find(line => line.pv[0] === command && line.depth === coach.before.depth && !hasBoundedScore(line));
   if (!alternative || alternative.type !== coach.before.type) return false;
   if (alternative.type === 'mate') {
     return Math.sign(alternative.value) === Math.sign(coach.before.value) && Math.abs(alternative.value) === Math.abs(coach.before.value);

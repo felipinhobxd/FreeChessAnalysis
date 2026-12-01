@@ -379,13 +379,13 @@ export class Engine {
         const best = await this.exchange(commands, line => {
           const best = /^bestmove (\S+)/.exec(line);
           if (best) return best[1];
-          const result = /^info depth (\d+).*? multipv (\d+) score (cp|mate) (-?\d+)(?: lowerbound| upperbound)?.*? pv (.+)$/.exec(line);
+          const result = /^info depth (\d+).*? multipv (\d+) score (cp|mate) (-?\d+)(?: (lowerbound|upperbound))?.*? pv (.+)$/.exec(line);
           if (!result || signal?.aborted) return;
-          const [, level, id, type, value, pv] = result;
+          const [, level, id, type, value, bound, pv] = result;
           const depth = Number(level);
           if (!byDepth.has(depth)) byDepth.set(depth, new Map());
           const batch = byDepth.get(depth);
-          batch.set(Number(id), { depth, type, value: Number(value), pv: pv.trim().split(/\s+/) });
+          batch.set(Number(id), { depth, type, value: Number(value), ...(bound ? { bound } : {}), pv: pv.trim().split(/\s+/) });
           if (update && depth >= publishedDepth && batch.size === lines && batch.has(1)) {
             publishedDepth = depth;
             update(this.sorted(batch));

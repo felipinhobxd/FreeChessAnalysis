@@ -1,3 +1,4 @@
+import { hasBoundedScore, exactScoreLines } from './engine-score.js';
 import { classifyByLoss, LOSS_THRESHOLDS } from './move-classification.js';
 import { expectedPointsFromScore, expectedPointsLoss } from './expected-points-model.js';
 
@@ -18,7 +19,7 @@ export function winPercent(score, winK = DEFAULT_WIN_K) {
 export function multiPvMargin(lines, side, winK = DEFAULT_WIN_K) {
   const best = lines?.[0];
   const second = lines?.[1];
-  if (!best || !second || !Number.isFinite(best.depth) ||
+  if (!best || !second || hasBoundedScore(best) || hasBoundedScore(second) || !Number.isFinite(best.depth) ||
       best.depth !== second.depth) return 0;
   const sign = side === 'w' ? 1 : -1;
   return sign * (winPercent(best, winK) - winPercent(second, winK));
@@ -46,8 +47,8 @@ function sameDepthRootLines(before, alternatives) {
   if (!before || !Number.isFinite(before.depth) || !Array.isArray(before.pv) || !before.pv[0]) {
     return [];
   }
-  return [before, ...(Array.isArray(alternatives) ? alternatives : [])]
-    .filter(line => line && line.depth === before.depth &&
+  return [before, ...exactScoreLines(alternatives)]
+    .filter(line => line && !hasBoundedScore(line) && line.depth === before.depth &&
       Array.isArray(line.pv) && line.pv[0] &&
       (line.type === 'mate' || Number.isFinite(Number(line.white ?? line.value))));
 }
@@ -128,6 +129,9 @@ export function brilliantDecisionEvidence({
   searchHistory = null,
   searchComplexity = null,
 }) {
+  if (hasBoundedScore(before) || hasBoundedScore(after) || alternatives.some(hasBoundedScore)) {
+    return { qualifies: false, reason: 'bounded-engine-score' };
+  }
   if (!accepted) return { qualifies: false, reason: 'move-is-not-best-or-nearly-best' };
   if (sacrificeEvidence?.qualifies !== true) {
     return { qualifies: false, reason: sacrificeEvidence?.reason || 'no-verified-piece-sacrifice' };
@@ -218,7 +222,9 @@ export function classifyReviewMove({
   const afterWhite = winPercent(after);
   const beforeChance = side === 'w' ? beforeWhite : 100 - beforeWhite;
   const afterChance = side === 'w' ? afterWhite : 100 - afterWhite;
-  const loss = expectedPointsLoss(before, after, side, ratingDifference, timeClass) * 100;
+  const expectedLoss = expectedPointsLoss(before, after, side, ratingDifference, timeClass);
+  if (!Number.isFinite(expectedLoss)) return null;
+  const loss = expectedLoss * 100;
 
   // A missed tactical opportunity must not hide a more serious blunder.
   // Keep the dedicated label for misses whose overall Expected Points loss

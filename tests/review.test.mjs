@@ -7,6 +7,8 @@ import { decisionProfile, predictBand, sideDecisions } from '../dist/decision-pr
 import { performanceModel } from '../dist/performance-model.js';
 import { moveSound } from '../dist/board-ui.js';
 import { expectedPointsFromScore, expectedPointsLoss } from '../dist/expected-points-model.js';
+import { brilliantDecisionEvidence, classifyReviewMove, multiPvMargin } from '../dist/review-classification.js';
+import { acceptedMove } from '../dist/coach.js';
 
 const cp = (white, pv = [], depth = 16) => ({type:'cp', white, pv, depth});
 const mate = (white, pv = [], depth = 16) => ({type:'mate', white, value:white, pv, depth});
@@ -632,6 +634,16 @@ test('win-loss accuracy is side-symmetric and game aggregation never mixes playe
   assert.equal(white, whiteOnly);
   assert.ok(white > black);
   assert.equal(aggregateGameAccuracy([{}], 'w'), null);
+  assert.equal(aggregateGameAccuracy([{}, 
+    { move: { color: 'w' }, accuracy: 91 },
+    { move: { color: 'w' }, accuracy: null, scoreBounded: true },
+  ], 'w'), null);
+  const boundedPerformance = estimatePerformance(
+    [{}, { scoreBounded: true }],
+    'w',
+    { TimeControl: '600+0', Site: 'https://lichess.org' }
+  );
+  assert.equal(boundedPerformance.reason, 'bounded-score');
 });
 
 test('performance feature extraction skips the first two plies and keeps each side separate', () => {
@@ -829,4 +841,58 @@ test('centipawn floor is optional and separate from the final accuracy floor', (
   } finally {
     installAccuracyModel({ ...original });
   }
+});
+
+test('bounded Stockfish scores are not treated as exact review evidence', () => {
+  const before = { ...cp(340, ['e2e4', 'e7e5']), bound: 'lowerbound' };
+  const after = cp(120, ['g1f3']);
+  assert.equal(expectedPointsFromScore(null, 'w'), 0.5);
+  assert.equal(expectedPointsFromScore(before, 'w'), null);
+  assert.equal(expectedPointsLoss(before, after, 'w'), null);
+  assert.equal(moveAccuracyBetween(before, after, 'w'), null);
+  assert.equal(classifyReviewMove({
+    side: 'w', before, after, actual: 'e2e4', bestMove: 'e2e4', accepted: true,
+  }), null);
+  assert.equal(multiPvMargin([before, cp(300, ['d2d4'])], 'w'), 0);
+  assert.equal(multiPvMargin([cp(340, ['e2e4']), { ...cp(300, ['d2d4']), bound: 'upperbound' }], 'w'), 0);
+
+  const node = position('7k/8/8/8/8/8/6K1/4R3 w - - 0 1', 'Re8+', before, after);
+  node.coach.before = before;
+  assert.equal(missedOpportunity(Chess, node.parent, node), null);
+});
+
+test('a bounded MultiPV alternative cannot be accepted as an exact best move', () => {
+  const best = cp(320, ['e2e4'], 16);
+  const boundedAlternative = { ...cp(315, ['d2d4'], 16), bound: 'upperbound' };
+  const coach = { before: best, after: cp(280), best: 'e2e4', choices: [best, boundedAlternative] };
+  assert.equal(acceptedMove(coach, 'e2e4'), true);
+  assert.equal(acceptedMove(coach, 'd2d4'), false);
+});
+
+test('direct brilliant evidence rejects bounded root or resulting scores', () => {
+  const before = { ...cp(320, ['e2e4']), bound: 'lowerbound' };
+  const result = brilliantDecisionEvidence({
+    side: 'w',
+    before,
+    after: cp(280),
+    actual: 'e2e4',
+    accepted: true,
+    loss: 0,
+    sacrificeEvidence: { qualifies: true },
+    alternatives: [before, cp(250, ['d2d4'])],
+  });
+  assert.equal(result.qualifies, false);
+  assert.equal(result.reason, 'bounded-engine-score');
+  const boundedAlternative = brilliantDecisionEvidence({
+    side: 'w',
+    before: cp(320, ['e2e4']),
+    after: cp(280),
+    actual: 'e2e4',
+    accepted: true,
+    loss: 0,
+    sacrificeEvidence: { qualifies: true },
+    alternatives: [cp(320, ['e2e4']), { ...cp(250, ['d2d4']), bound: 'upperbound' }],
+  });
+  assert.equal(boundedAlternative.qualifies, false);
+  assert.equal(boundedAlternative.reason, 'bounded-engine-score');
 });

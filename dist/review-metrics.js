@@ -1,3 +1,4 @@
+import { hasBoundedScore } from './engine-score.js';
 import {decisionProfile,sideDecisions,predictBand} from './decision-profile.js';
 import {performanceModel as rapid} from './performance-model.js';
 import {performanceModel as blitz} from './blitz-model.js';
@@ -91,7 +92,7 @@ export function moveAccuracyFromWinLoss(loss, timeClass = null) {
 }
 
 export function moveAccuracyBetween(before, after, side, timeClass = null) {
-  if (!before || !after) return null;
+  if (!before || !after || hasBoundedScore(before) || hasBoundedScore(after)) return null;
   const model = getAccuracyModel(timeClass);
   const beforeChance = expectedScore(before, side, model.winK);
   const afterChance = expectedScore(after, side, model.winK);
@@ -122,8 +123,11 @@ function aggregateScores(scores, aggregation) {
 
 export function aggregateGameAccuracy(path, side, timeClass = null) {
   const model = getAccuracyModel(timeClass);
-  const sideMoves = path.slice(1)
-    .filter(node => node?.move?.color === side && Number.isFinite(node.accuracy));
+  const decisions = path.slice(1).filter(node => node?.move?.color === side);
+  // Never publish a whole-game percentage when some moves have only bounded
+  // or missing evaluations; silently averaging the remaining moves is biased.
+  if (decisions.some(node => node.scoreBounded || !Number.isFinite(node.accuracy))) return null;
+  const sideMoves = decisions;
   let scoredMoves = sideMoves;
   if (model.forcedPolicy === 'exclude') {
     const nonForced = sideMoves.filter(node => !node.forced);
@@ -157,6 +161,7 @@ export function estimatePerformance(path, side, headers = {}) {
   if (!['blitz', 'rapid'].includes(timeClass) && !(pool === 'chesscom' && timeClass === 'bullet')) {
     return { available: false, reason: timeClass };
   }
+  if (path.slice(1).some(node => node.scoreBounded)) return { available: false, reason: 'bounded-score' };
   if (path.slice(1).some(node => !node.coach)) return { available: false, reason: 'pending' };
   if (path.length < 25) return { available: false, reason: 'short' };
   const actual = recordedRating(headers[side === 'w' ? 'WhiteElo' : 'BlackElo']);

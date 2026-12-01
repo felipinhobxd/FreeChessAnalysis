@@ -382,3 +382,20 @@ test('Engine only sends MultiPV changes when the requested line count changes', 
     engine.dispose();
   }
 });
+
+test('UCI lower and upper score bounds remain attached to their MultiPV lines', async () => {
+  const engine = new Engine('lite');
+  engine.exchange = async (_commands, parse) => {
+    parse('info depth 12 multipv 1 score cp 42 lowerbound pv e2e4 e7e5');
+    parse('info depth 12 multipv 2 score cp 18 upperbound pv d2d4 d7d5');
+    return parse('bestmove e2e4');
+  };
+  try {
+    const result = await engine.search('fixture', [], 12, 2);
+    assert.equal(result.lines[0].bound, 'lowerbound');
+    assert.equal(result.lines[1].bound, 'upperbound');
+    assert.equal(result.lines.every(line => Number.isFinite(line.value)), true);
+  } finally {
+    engine.dispose();
+  }
+});
