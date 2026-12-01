@@ -7,7 +7,7 @@ import { decisionProfile, predictBand, sideDecisions } from '../dist/decision-pr
 import { performanceModel } from '../dist/performance-model.js';
 import { moveSound } from '../dist/board-ui.js';
 import { expectedPointsFromScore, expectedPointsLoss } from '../dist/expected-points-model.js';
-import { classifyReviewMove, multiPvMargin } from '../dist/review-classification.js';
+import { brilliantDecisionEvidence, classifyReviewMove, multiPvMargin } from '../dist/review-classification.js';
 import { acceptedMove } from '../dist/coach.js';
 
 const cp = (white, pv = [], depth = 16) => ({type:'cp', white, pv, depth});
@@ -856,4 +856,20 @@ test('a bounded MultiPV alternative cannot be accepted as an exact best move', (
   const coach = { before: best, after: cp(280), best: 'e2e4', choices: [best, boundedAlternative] };
   assert.equal(acceptedMove(coach, 'e2e4'), true);
   assert.equal(acceptedMove(coach, 'd2d4'), false);
+});
+
+test('direct brilliant evidence rejects bounded root or resulting scores', () => {
+  const before = { ...cp(320, ['e2e4']), bound: 'lowerbound' };
+  const result = brilliantDecisionEvidence({
+    side: 'w',
+    before,
+    after: cp(280),
+    actual: 'e2e4',
+    accepted: true,
+    loss: 0,
+    sacrificeEvidence: { qualifies: true },
+    alternatives: [before, cp(250, ['d2d4'])],
+  });
+  assert.equal(result.qualifies, false);
+  assert.equal(result.reason, 'bounded-engine-score');
 });
