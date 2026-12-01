@@ -1,5 +1,8 @@
 import { parseGameLink, reviewHighlights, mergeStudies, validStudy } from './study-tools.js';
 import { gameFingerprint, listStudies, getStudy, putStudy } from './study-storage.js';
+import { createArchiveBackup, parseArchiveBackup, MAX_ARCHIVE_BACKUP_BYTES } from './archive-backup.js';
+import { summarizeCurrentReview, summarizePlayerHistory } from './player-history.js';
+import { exploreSavedOpenings } from './opening-explorer.js';
 import { syncArchive, newSyncCode, syncCodeKey, validCode, prepareSyncArchive } from './study-cloud.js';
 import { missedOpportunity, shortMateAfter, aspectEvidence, aspectGrade } from './review-evidence.js';
 import { analyzePieceSacrifice } from './brilliant-analysis.js';
@@ -2772,6 +2775,7 @@ function currentStudy() {
   return {
     name: displayName('w') + ' × ' + displayName('b'),
     date: Date.now(), data, analysis: studyAnalysis,
+    metrics: summarizeCurrentReview(path),
     side: reviewSide, drills, panel: tab === 'puzzles' ? 'puzzles' : 'report',
     puzzle: path.findIndex(node => node.id === activePuzzle?.node.id),
   };
@@ -2854,6 +2858,176 @@ async function openSavedReview(explicitPly) {
   const record = id ? await getStudy(id).catch(() => null) : null;
   if (root !== currentRoot || review || studyAnalysis) return;
   if (!record || !restoreStudy(record, explicitPly)) runReview();
+}
+
+
+async function archiveEntriesForTools() {
+  await flushStudy();
+  const stored = await listStudies().catch(() => []);
+  const legacy = readLocal(archiveKey, []);
+  const compatibleLegacy = Array.isArray(legacy) ? legacy.filter(validStudy) : [];
+  return mergeStudies(stored, compatibleLegacy);
+}
+
+async function exportFullArchive() {
+  try {
+    const entries = await archiveEntriesForTools();
+    const serialized = createArchiveBackup(entries);
+    const blob = new Blob([serialized], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = element('a');
+    link.href = url;
+    link.download = 'move-by-move-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast(entries.length + ' revisões exportadas com análises e progresso dos puzzles.');
+  } catch (error) {
+    toast(error.message || 'Não foi possível criar o backup.');
+  }
+}
+
+async function importFullArchive(file) {
+  if (!file) return;
+  if (file.size > MAX_ARCHIVE_BACKUP_BYTES) {
+    toast('O backup ultrapassa o limite de 64 MB.');
+    return;
+  }
+  try {
+    const parsed = parseArchiveBackup(await file.text());
+    const existing = await archiveEntriesForTools();
+    const merged = mergeStudies(existing, parsed.studies);
+    for (const record of merged) await putStudy(record);
+    await renderArchive();
+    toast(parsed.studies.length + ' revisões verificadas. O arquivo local foi atualizado.');
+  } catch (error) {
+    toast(error.message || 'Não foi possível importar o backup. Nenhuma revisão foi importada.');
+  }
+}
+
+async function renderPlayerHistoryPanel() {
+  const target = $('archive-history-content');
+  target.replaceChildren(element('p', 'Calculando evolução a partir das revisões salvas…', 'muted'));
+  const entries = await archiveEntriesForTools();
+  const history = summarizePlayerHistory(entries);
+  target.replaceChildren();
+  target.append(element('p',
+    'As estatísticas usam somente partidas revisadas e salvas neste navegador. Jogadores são agrupados pelo nome do cabeçalho PGN, que não é uma identidade verificada.',
+    'archive-panel-note'
+  ));
+  if (!history.players.length) {
+    target.append(element('p', 'Ainda não há partidas com análises compatíveis. Conclua e salve algumas revisões para começar o histórico.', 'muted'));
+    return;
+  }
+  target.append(element('p',
+    history.eligibleGames + ' partidas incluídas · ' + history.skippedGames + ' sem dados suficientes ou compatíveis.',
+    'archive-panel-summary'
+  ));
+  for (const player of history.players) {
+    const card = element('article', undefined, 'history-player-card');
+    const heading = element('div', undefined, 'history-player-heading');
+    heading.append(element('strong', player.name), element('span',
+      player.games + (player.games === 1 ? ' partida' : ' partidas'),
+      'history-game-count'
+    ));
+    card.append(heading);
+    const rate = player.errorRate === null ? '—' : (player.errorRate * 100).toFixed(1).replace('.', ',') + '%';
+    const best = player.bestMoveRate === null ? '—' : (player.bestMoveRate * 100).toFixed(1).replace('.', ',') + '%';
+    const stats = element('div', undefined, 'history-player-stats');
+    const decisions = element('div', undefined, 'history-stat');
+    const errors = element('div', undefined, 'history-stat');
+    const bestMoves = element('div', undefined, 'history-stat');
+    decisions.append(element('small', 'Decisões avaliadas'), element('strong', String(player.decisions)));
+    errors.append(element('small', 'Imprecisões e erros'), element('strong', rate));
+    bestMoves.append(element('small', 'Melhores lances'), element('strong', best));
+    stats.append(decisions, errors, bestMoves);
+    card.append(stats);
+    if (player.games < 3 || player.decisions < 30) {
+      card.append(element('p', 'Amostra curta: são necessárias pelo menos 3 partidas e 30 decisões para destacar uma tendência.', 'history-sample-note'));
+    } else {
+      const phases = element('div', undefined, 'history-phases');
+      phases.append(element('strong', 'Fases com mais erros'));
+      for (const phase of ['opening', 'middlegame', 'endgame']) {
+        const item = player.phases[phase];
+        const pct = item.decisions ? item.errors / item.decisions * 100 : 0;
+        const line = element('div', undefined, 'history-phase-row');
+        line.append(element('span', phase === 'opening' ? 'Abertura' : phase === 'middlegame' ? 'Meio-jogo' : 'Final'));
+        const track = element('div', undefined, 'history-bar-track');
+        const fill = element('div', undefined, 'history-bar-fill');
+        fill.style.width = Math.max(0, Math.min(100, pct)) + '%';
+        track.append(fill);
+        line.append(track, element('small', item.decisions ? pct.toFixed(1).replace('.', ',') + '%' : '—'));
+        phases.append(line);
+      }
+      card.append(phases);
+    }
+    if (player.months.length) {
+      const trend = element('div', undefined, 'history-trend');
+      trend.append(element('strong', 'Evolução mensal da taxa de erro'));
+      const bars = element('div', undefined, 'history-month-bars');
+      for (const month of player.months) {
+        const pct = month.errorRate === null ? 0 : month.errorRate * 100;
+        const column = element('div', undefined, 'history-month-column');
+        const bar = element('div', undefined, 'history-month-bar');
+        bar.style.height = Math.max(3, Math.min(100, pct)) + '%';
+        bar.title = pct.toFixed(1) + '% · ' + month.games + ' partidas';
+        column.append(bar, element('small', month.month.slice(5)));
+        bars.append(column);
+      }
+      trend.append(bars);
+      card.append(trend);
+    }
+    target.append(card);
+  }
+}
+
+async function renderOpeningExplorerPanel() {
+  const target = $('archive-openings-content');
+  target.replaceChildren(element('p', 'Contando aberturas nas partidas salvas…', 'muted'));
+  const entries = await archiveEntriesForTools();
+  const result = exploreSavedOpenings(entries, Chess, identifyOpening);
+  target.replaceChildren();
+  target.append(element('p',
+    'Estatísticas calculadas somente a partir dos PGNs salvos neste navegador. Não representam a popularidade nem os resultados da população geral de jogadores.',
+    'archive-panel-note'
+  ));
+  target.append(element('p',
+    result.analyzedGames + ' partidas identificadas · ' + result.unidentifiedGames + ' sem abertura confirmada.',
+    'archive-panel-summary'
+  ));
+  if (!result.openings.length) {
+    target.append(element('p', 'Nenhuma abertura identificada ainda. Salve partidas com PGN para montar seu repertório estatístico.', 'muted'));
+    return;
+  }
+  for (const opening of result.openings.slice(0, 25)) {
+    const card = element('article', undefined, 'opening-explorer-card');
+    const heading = element('div', undefined, 'opening-explorer-heading');
+    heading.append(element('strong', opening.name), element('span', opening.eco ? 'ECO ' + opening.eco : ''));
+    card.append(heading);
+    card.append(element('p',
+      opening.games + (opening.games === 1 ? ' partida' : ' partidas') + ' · ' +
+      opening.scoredGames + ' resultados conhecidos',
+      'opening-explorer-meta'
+    ));
+    if (opening.scoredGames) {
+      card.append(element('p',
+        'Pontuação das brancas: ' + opening.whiteScorePercent.toFixed(1).replace('.', ',') +
+        '% · Pretas: ' + opening.blackScorePercent.toFixed(1).replace('.', ',') + '%',
+        'opening-explorer-score'
+      ));
+    }
+    if (opening.games < 3) card.append(element('small', 'Amostra pequena. Não tire conclusões sobre a qualidade da abertura.', 'history-sample-note'));
+    if (opening.replies.length) {
+      const replies = element('div', undefined, 'opening-replies');
+      replies.append(element('strong', 'Continuações mais frequentes na coleção'));
+      replies.append(element('p', opening.replies.map(reply =>
+        reply.san + ' (' + reply.count + ')'
+      ).join(' · ')));
+      card.append(replies);
+    }
+    target.append(card);
+  }
 }
 
 async function renderArchive() {
@@ -3171,7 +3345,26 @@ function bindEvents() {
   $('settings-btn').onclick = () => $('settings').showModal();
   $('nav-today').onclick = () => setTab('import');
   $('nav-puzzles').onclick = () => setTab('puzzles');
-  $('nav-library').onclick = () => { renderArchive(); $('archive').showModal(); };
+  $('nav-library').onclick = () => { renderArchive(); $('archive-history-panel').hidden = true; $('archive-openings-panel').hidden = true; $('archive').showModal(); };
+  $('archive-export').onclick = exportFullArchive;
+  $('archive-import').onclick = () => $('archive-import-file').click();
+  $('archive-import-file').onchange = async event => {
+    const file = event.target.files?.[0];
+    try { await importFullArchive(file); }
+    finally { event.target.value = ''; }
+  };
+  $('archive-history').onclick = async () => {
+    const panel = $('archive-history-panel');
+    panel.hidden = !panel.hidden;
+    $('archive-openings-panel').hidden = true;
+    if (!panel.hidden) await renderPlayerHistoryPanel();
+  };
+  $('archive-openings').onclick = async () => {
+    const panel = $('archive-openings-panel');
+    panel.hidden = !panel.hidden;
+    $('archive-history-panel').hidden = true;
+    if (!panel.hidden) await renderOpeningExplorerPanel();
+  };
   $('export').onclick = () => $('share').showModal();
   $('review-btn').onclick = () => {
     if (review) { stopReview(); renderReport(); }
