@@ -103,7 +103,7 @@ test('real Lichess positions are re-evaluated by Stockfish 19 Lite at depth 14',
     const beforeLines = whitePerspective(engine.beforeLines, engine.beforeTurn);
     const afterLines = whitePerspective(engine.afterLines, engine.afterTurn);
     const board = new Chess(puzzle.rootFen);
-    const move = board.move(moveFromUci(puzzle.played));
+    const move = board.move(moveFromUci(puzzle.syntheticMistake));
     const node = {
       move,
       parent: { fen: puzzle.rootFen },
