@@ -96,7 +96,9 @@ function evaluateStoredReview(record, ChessClass, {
     const patternExamples = { w: {}, b: {} };
     const timingBySide = { w: emptyTimingSide(), b: emptyTimingSide() };
     const timeControl = normalizeTimeControl(headers.TimeControl);
-    const elapsed = moveTimingFn(moves, chess.getComments(), headers.TimeControl || '');
+    let elapsed = [];
+    try { elapsed = moveTimingFn(moves, chess.getComments(), headers.TimeControl || '') || []; }
+    catch { elapsed = []; }
     const unclassifiedTimedMoves = { w: 0, b: 0 };
 
     for (let index = 0; index < moves.length; index++) {
@@ -266,8 +268,10 @@ export function summarizePlayerHistory(records, ChessClass, {
         player.phases[phase].errors += Number(stats.phases?.[phase]?.errors) || 0;
       }
 
-      const patternCounts = snapshot.patterns?.[color] ||
-        (stats.patterns && typeof stats.patterns === 'object' ? stats.patterns : {});
+      const patternCounts = { ...(stats.patterns && typeof stats.patterns === 'object' ? stats.patterns : {}) };
+      for (const [pattern, count] of Object.entries(snapshot.patterns?.[color] || {})) {
+        patternCounts[pattern] = Math.max(Number(patternCounts[pattern]) || 0, Number(count) || 0);
+      }
       for (const [pattern, rawCount] of Object.entries(patternCounts)) {
         const count = Number.isSafeInteger(rawCount) && rawCount > 0 ? Math.min(rawCount, 2000) : 0;
         if (!count) continue;
