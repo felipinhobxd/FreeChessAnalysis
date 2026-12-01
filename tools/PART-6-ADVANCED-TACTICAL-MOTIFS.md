@@ -1,15 +1,14 @@
 # Parte 6 · Padrões táticos avançados e combinações mais longas
 
-**Status:** melhorias táticas ampliadas e CI completa verde; ainda requer validação independente em posições reais, isolada em branch de pesquisa.  
-**Ramo:** `research/part6-advanced-tactical-patterns`  
-**Base:** `research/part4-missed-opportunities`.  
-**Produção:** nenhuma alteração em `main` ou no site publicado.
+**Status atual:** integrada à `main` pelo PR #26 (`a83186a`). O código está em `dist/review-evidence.js`; este documento registra o escopo e as limitações da promoção.  
+**Branch histórica:** `research/part6-advanced-tactical-patterns`  
+**Base histórica:** `research/part4-missed-opportunities`.
 
 ## Origem do escopo
 
 A auditoria da Parte 4 documentou lacunas em atração/remoção de defensores, peças presas e combinações longas. Esta etapa começa pelos casos em que já existe uma prova reproduzível na linha principal do Stockfish: remoção do único defensor e padrões táticos que surgem depois do primeiro lance da PV.
 
-## Mudanças implementadas
+## Mudanças implementadas e integradas
 
 ### 1. Remoção de defensor
 
@@ -106,3 +105,10 @@ Esta implementação não declara resolvidos todos os padrões listados na audit
 ## Integração
 
 A Parte 6 está empilhada sobre a Parte 4 para preservar a ordem de pesquisa. A antiga proposta de puzzles comunitários (PR #25) foi fechada sem merge e não faz parte desta branch. Não integrar fora de ordem nem publicar antes da validação.
+
+
+## Estado da validação real
+
+A CI aprovada e o benchmark de 24 fixtures verificam regressões conhecidas, mas essas fixtures são sintéticas/manualizadas. A amostra adicional de 90 posições de puzzles públicos do Lichess, reavaliada com Stockfish 19 Lite depth 14, é uma checagem real de posições positivas; não inclui negativos representativos suficientes para calcular precisão/recall. Portanto, não deve ser usada para afirmar que o detector tem determinada taxa de falsos positivos ou negativos em partidas comuns.
+
+A promoção de novas regras táticas deve continuar condicionada a um corpus independente com posições positivas e negativas, linhas e resultados verificados pelo motor, orçamento de busca documentado e revisão humana do motivo comunicado ao jogador.
