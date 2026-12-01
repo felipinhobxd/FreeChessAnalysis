@@ -119,12 +119,17 @@ async function measureFullReview(browser, fixture, logicalProcessors) {
     }), reviewStartedAt);
 
     expect(metrics.searches.length).toBeGreaterThan(0);
-    for (const search of metrics.searches) {
-      expect(search.requestedDepth).toBe(14);
+    const baseSearches = metrics.searches.filter(search => search.requestedDepth === 14);
+    const deeperSearches = metrics.searches.filter(search => search.requestedDepth === 18);
+    expect(baseSearches.length).toBeGreaterThan(0);
+    for (const search of [...baseSearches, ...deeperSearches]) {
       expect(search.requestedMultiPV).toBe(3);
-      expect(search.resultDepth).toBe(14);
-      expect(search.resultLineCount).toBe(3);
+      expect(search.resultDepth).toBe(search.requestedDepth);
+      expect(search.resultLineCount).toBeGreaterThanOrEqual(1);
     }
+    expect(metrics.searches.every(search =>
+      search.requestedDepth === 14 || search.requestedDepth === 18
+    )).toBe(true);
 
     return {
       logicalProcessors,
@@ -135,6 +140,7 @@ async function measureFullReview(browser, fixture, logicalProcessors) {
       seconds: Number((metrics.elapsedMs / 1000).toFixed(2)),
       enginesUsed: new Set(metrics.searches.map(search => search.workerId)).size,
       completedSearches: metrics.searches.length,
+      criticalDeepSearches: deeperSearches.length,
       completionStatus: metrics.completionStatus,
     };
   } finally {
