@@ -34,9 +34,9 @@ export function isTrainingReviewDue(schedule, now = Date.now()) {
   return Boolean(normalized && Number.isFinite(now) && now >= normalized.dueAt);
 }
 
-export function qualityForPuzzleReview({ status, attempts, hint } = {}) {
+export function qualityForPuzzleReview({ status, attempts, hint, hintUsed } = {}) {
   if (status !== 'solved') return 1;
-  if (hint || arguments[0]?.hintUsed) return 3;
+  if (hint || hintUsed) return 3;
   const count = Number.isSafeInteger(attempts) && attempts > 0 ? attempts : 1;
   if (count <= 1) return 5;
   if (count === 2) return 4;
