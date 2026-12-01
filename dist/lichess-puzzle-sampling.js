@@ -1,14 +1,14 @@
 const THEME_PRIORITY = Object.freeze([
   ['mate', themes => /(?:^|[,\s])mateIn[1-5](?:[,\s]|$)/.test(themes)],
-  ['fork', themes => /(?:^|[,\\s])fork(?:[,\\s]|$)/.test(themes)],
-  ['pin', themes => /(?:^|[,\\s])pin(?:[,\\s]|$)/.test(themes)],
-  ['skewer', themes => /(?:^|[,\\s])skewer(?:[,\\s]|$)/.test(themes)],
-  ['discovered-attack', themes => /(?:^|[,\\s])discoveredAttack(?:[,\\s]|$)/.test(themes)],
-  ['deflection', themes => /(?:^|[,\\s])deflection(?:[,\\s]|$)/.test(themes)],
-  ['attraction', themes => /(?:^|[,\\s])attraction(?:[,\\s]|$)/.test(themes)],
-  ['trapped-piece', themes => /(?:^|[,\\s])trappedPiece(?:[,\\s]|$)/.test(themes)],
-  ['hanging-piece', themes => /(?:^|[,\\s])hangingPiece(?:[,\\s]|$)/.test(themes)],
-  ['remove-defender', themes => /(?:^|[,\\s])removeTheDefender(?:[,\\s]|$)/.test(themes)],
+  ['fork', themes => /(?:^|[,\s])fork(?:[,\s]|$)/.test(themes)],
+  ['pin', themes => /(?:^|[,\s])pin(?:[,\s]|$)/.test(themes)],
+  ['skewer', themes => /(?:^|[,\s])skewer(?:[,\s]|$)/.test(themes)],
+  ['discovered-attack', themes => /(?:^|[,\s])discoveredAttack(?:[,\s]|$)/.test(themes)],
+  ['deflection', themes => /(?:^|[,\s])deflection(?:[,\s]|$)/.test(themes)],
+  ['attraction', themes => /(?:^|[,\s])attraction(?:[,\s]|$)/.test(themes)],
+  ['trapped-piece', themes => /(?:^|[,\s])trappedPiece(?:[,\s]|$)/.test(themes)],
+  ['hanging-piece', themes => /(?:^|[,\s])hangingPiece(?:[,\s]|$)/.test(themes)],
+  ['remove-defender', themes => /(?:^|[,\s])removeTheDefender(?:[,\s]|$)/.test(themes)],
 ]);
 
 export function parseCsvLine(line) {
