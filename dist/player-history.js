@@ -1,4 +1,3 @@
-import { Chess } from 'chess.js';
 import { expectedPointsLoss } from './expected-points-model.js';
 import { hasBoundedScore } from './engine-score.js';
 import { classifyByLoss } from './move-classification.js';
@@ -58,13 +57,14 @@ function snapshotFromReviewedPath(path) {
   return { version: 1, sides };
 }
 
-function evaluateStoredReview(record) {
+function evaluateStoredReview(record, ChessClass) {
   const pgn = record?.data?.pgn;
   const positions = record?.analysis?.positions;
   if (typeof pgn !== 'string' || !Array.isArray(positions)) return null;
   if (record.analysis.version !== 2 || record.analysis.scoreBoundsVersion !== 1) return null;
   try {
-    const chess = new Chess();
+    if (typeof ChessClass !== 'function') return null;
+    const chess = new ChessClass();
     chess.loadPgn(pgn);
     const headers = chess.getHeaders();
     const moves = chess.history({ verbose: true });
@@ -76,7 +76,7 @@ function evaluateStoredReview(record) {
       const before = exactLine(positions[index]);
       const after = exactLine(positions[index + 1]);
       if (!before || !after) { side.unscored++; continue; }
-      const beforeBoard = new Chess(move.before);
+      const beforeBoard = new ChessClass(move.before);
       if (beforeBoard.moves().length === 1) { side.forced++; continue; }
       const loss = expectedPointsLoss(before, after, move.color);
       if (!Number.isFinite(loss)) { side.unscored++; continue; }
@@ -104,7 +104,7 @@ export function summarizeCurrentReview(path) {
   return snapshotFromReviewedPath(path);
 }
 
-export function summarizePlayerHistory(records) {
+export function summarizePlayerHistory(records, ChessClass) {
   const players = new Map();
   let eligibleGames = 0;
   let skippedGames = 0;
@@ -112,8 +112,8 @@ export function summarizePlayerHistory(records) {
   for (const record of records || []) {
     if (!record?.analysis?.positions || !record.data?.pgn) { skippedGames++; continue; }
     const snapshot = record.metrics?.version === 1 && record.metrics.sides
-      ? { headers: (() => { try { const chess = new Chess(); chess.loadPgn(record.data.pgn); return chess.getHeaders(); } catch { return {}; } })(), sides: record.metrics.sides }
-      : evaluateStoredReview(record);
+      ? { headers: (() => { try { const chess = new ChessClass(); chess.loadPgn(record.data.pgn); return chess.getHeaders(); } catch { return {}; } })(), sides: record.metrics.sides }
+      : evaluateStoredReview(record, ChessClass);
     if (!snapshot) { skippedGames++; continue; }
     eligibleGames++;
     const headers = snapshot.headers || {};
