@@ -1,8 +1,8 @@
 # Parte 3 · Identificação de lances brilhantes
 
-**Status:** implementação experimental em ramo isolado; não integrada à versão de produção.  
-**Ramo:** `research/part3-brilliant-detection`  
-**Base:** ramo de pesquisa da Parte 2.  
+**Status atual:** detector conservador integrado à `main` pelo PR #24 (`9717673`). Este documento registra a pesquisa original e suas limitações, não uma implementação pendente.  
+**Branch histórica:** `research/part3-brilliant-detection`  
+**Base histórica:** ramo de pesquisa da Parte 2.  
 **Motor:** Stockfish 19 Lite, sem alteração de versão, profundidade ou perfil.
 
 ## 1. Auditoria do detector anterior
@@ -114,3 +114,10 @@ O detector implementado é conservador e local. Ele não pretende reconhecer tod
 - A `main` e a versão de produção permanecem intactas.
 - A validação completa de CI e um benchmark de falsos positivos em partidas reais ainda são necessários antes de integrar.
 
+
+
+## Estado na versão de produção
+
+O classificador ativo está em `dist/review-classification.js` e a prova de sacrifício material em `dist/brilliant-analysis.js`. A implementação exige um sacrifício voluntário legal, custo material líquido que não seja devolvido por trocas curtas, lance melhor ou quase melhor, posição resultante aceitável e evidência MultiPV coerente. Avaliações limitadas, alternativas ausentes ou linhas de profundidade incompatível fazem o detector se abster.
+
+**Limite ainda aberto:** a implementação não mede dificuldade humana de encontrar o lance. O código registra explicitamente `humanFindingDifficulty: 'not-measured'`; um proxy da estabilidade da busca não equivale a rótulo humano. Ainda falta um conjunto independente de lances brilhantes/não brilhantes anotados por pessoas para medir precisão e recall fora das fixtures.
