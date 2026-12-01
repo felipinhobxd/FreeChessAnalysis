@@ -558,7 +558,8 @@ export function goodPieceSacrifice(Chess, node) {
 
 export function missedOpportunity(Chess, before, node) {
   const coach = node?.coach;
-  if (!coach?.before || !coach.after || hasBoundedScore(coach.before) || hasBoundedScore(coach.after) || !node.move || node.forced) return null;
+  if (!coach?.before || !coach.after || hasBoundedScore(coach.before) || hasBoundedScore(coach.after) ||
+      coach.choices?.some(hasBoundedScore) || !node.move || node.forced) return null;
   const exactChoices = exactScoreLines(coach.choices);
   const side = node.move.color;
   const sign = side === 'w' ? 1 : -1;
