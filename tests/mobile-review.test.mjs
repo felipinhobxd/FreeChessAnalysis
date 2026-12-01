@@ -68,7 +68,8 @@ test('the full review keeps the requested depth and MultiPV 3 on every worker', 
   assert.match(app, /mobileReviewWorkerCount\(\)/);
   assert.match(app, /worker\.search\([\s\S]{0,220}depth,\s*3,/);
   assert.match(app, /node\.reviewData = \{ depth, cache, multiPV:\s*3, result, searchHistory \}/);
-  assert.match(app, /studyAnalysis = \{ version: cacheVersion, scoreBoundsVersion, depth,/);
+  assert.match(app, /studyAnalysis = \{\s*version: cacheVersion,\s*scoreBoundsVersion,\s*depth,/);
+  assert.match(app, /deepReanalysis: \{ depth: deepDepth, moves: deepRecords \}/);
   assert.match(app, /Revisão concluída · profundidade/);
   assert.doesNotMatch(app, /mobileReviewScanDepth|shouldRefineMobileReview|activeScanDepth/);
 });
