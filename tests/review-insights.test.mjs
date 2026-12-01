@@ -79,3 +79,58 @@ test('ignores forced and theory moves when counting learning decisions', () => {
   assert.equal(insights[0].errors, 0);
   assert.equal(insights[0].focus, null);
 });
+
+test('recognizes repeated missed-mate opportunities recorded by kind', () => {
+  const moves = [
+    makeNode('w', 'chance-lost', { chanceLost: { kind: 'faster-mate' } }),
+    makeNode('w', 'mistake', { chanceLost: { kind: 'mate' } }),
+    ...Array.from({ length: 4 }, () => makeNode('w')),
+  ];
+  const insight = summarizeReview([{}, ...moves])[0];
+  assert.equal(insight.focus?.kind, 'motif');
+  assert.equal(insight.focus?.key, 'mate');
+  assert.equal(insight.focus?.label, 'Mate perdido');
+  assert.equal(insight.focus?.count, 2);
+});
+
+test('recognizes repeated material gains and converts advantage evidence to training focus', () => {
+  const material = [
+    makeNode('w', 'chance-lost', { chanceLost: { kind: 'piece', piece: 'q' } }),
+    makeNode('w', 'mistake', { chanceLost: { kind: 'piece', piece: 'r' } }),
+    ...Array.from({ length: 4 }, () => makeNode('w')),
+  ];
+  const materialFocus = summarizeReview([{}, ...material])[0].focus;
+  assert.equal(materialFocus?.key, 'piece');
+  assert.equal(materialFocus?.label, 'Ganho de material');
+
+  const advantage = [
+    makeNode('b', 'chance-lost', { chanceLost: { kind: 'advantage' } }),
+    makeNode('b', 'mistake', { chanceLost: { kind: 'advantage' } }),
+    ...Array.from({ length: 4 }, () => makeNode('b')),
+  ];
+  const advantageFocus = summarizeReview([{}, ...advantage])[1].focus;
+  assert.equal(advantageFocus?.key, 'advantage');
+  assert.equal(advantageFocus?.label, 'Vantagem não convertida');
+});
+
+test('uses a general forced-tactic focus only when no specific motif is present', () => {
+  const moves = [
+    makeNode('w', 'chance-lost', { chanceLost: { kind: 'attack' } }),
+    makeNode('w', 'mistake', { chanceLost: { kind: 'attack' } }),
+    ...Array.from({ length: 4 }, () => makeNode('w')),
+  ];
+  const insight = summarizeReview([{}, ...moves])[0];
+  assert.equal(insight.focus?.key, 'attack');
+  assert.equal(insight.focus?.label, 'Tática forçada');
+});
+
+test('specific tactical motifs are counted separately from generic attack evidence', () => {
+  const moves = [
+    makeNode('w', 'chance-lost', { chanceLost: { kind: 'attack', motif: 'fork' } }),
+    makeNode('w', 'mistake', { chanceLost: { kind: 'attack', motif: 'fork' } }),
+    ...Array.from({ length: 4 }, () => makeNode('w')),
+  ];
+  const insight = summarizeReview([{}, ...moves])[0];
+  assert.equal(insight.focus?.key, 'fork');
+  assert.equal(insight.focus?.label, 'Garfo');
+});

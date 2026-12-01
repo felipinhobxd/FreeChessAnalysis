@@ -33,13 +33,17 @@ const MOTIFS = Object.freeze({
     label: 'Peça presa',
     advice: 'Observe as rotas de fuga das peças e identifique quando uma delas não tem casas seguras.',
   },
+  attack: {
+    label: 'Tática forçada',
+    advice: 'Em cada posição crítica, procure xeques, capturas e ameaças forçadas antes de escolher um plano tranquilo.',
+  },
   mate: {
     label: 'Mate perdido',
     advice: 'Quando houver uma posição favorável, procure xeques forçados e possíveis sequências de mate antes de jogar.',
   },
   piece: {
-    label: 'Peça pendurada',
-    advice: 'Antes de jogar, confira quais peças suas ficarão sem defesa ou poderão ser capturadas.',
+    label: 'Ganho de material',
+    advice: 'Quando surgir uma sequência para ganhar material, calcule também as melhores respostas e possíveis recapturas.',
   },
   advantage: {
     label: 'Vantagem não convertida',
@@ -68,6 +72,16 @@ const ERROR_FOCUS = Object.freeze({
   blunder: { label: 'Erros graves', advice: 'Adote uma pausa de segurança: confira primeiro o que o adversário ameaça e se alguma peça sua ficará pendurada.' },
   'chance-lost': { label: 'Oportunidades perdidas', advice: 'Em cada posição crítica, procure xeques, capturas e ameaças forçadas antes de escolher um plano tranquilo.' },
 });
+
+function opportunityPattern(chanceLost) {
+  if (!chanceLost) return null;
+  if (MOTIFS[chanceLost.motif]) return chanceLost.motif;
+  if (chanceLost.kind === 'mate' || chanceLost.kind === 'faster-mate') return 'mate';
+  if (chanceLost.kind === 'piece' || chanceLost.kind === 'advantage' || chanceLost.kind === 'attack') {
+    return chanceLost.kind;
+  }
+  return null;
+}
 
 function countBy(items, keyOf) {
   const counts = new Map();
@@ -102,7 +116,7 @@ export function summarizeReview(path, {
       node.classification !== 'theory'
     );
     const errors = decisions.filter(({ node }) => ERRORS.has(node.classification));
-    const motifs = countBy(errors, ({ node }) => MOTIFS[node.chanceLost?.motif] ? node.chanceLost.motif : null);
+    const motifs = countBy(errors, ({ node }) => opportunityPattern(node.chanceLost));
     const repeatedMotif = motifs[0]?.[1] >= 2 ? motifs[0][0] : null;
 
     const phaseCounts = new Map();
