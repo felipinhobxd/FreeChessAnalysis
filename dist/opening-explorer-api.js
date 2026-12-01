@@ -14,6 +14,114 @@ export function validateLichessToken(value) {
   return TOKEN_PATTERN.test(token) ? token : null;
 }
 
+export const LICHESS_OAUTH_BASE = 'https://lichess.org';
+export const LICHESS_OAUTH_CLIENT_ID = 'freechessanalysis.vercel.app';
+export const LICHESS_OAUTH_SESSION_KEY = 'move-by-move/lichess-oauth-session/v1';
+
+function toBase64Url(bytes) {
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/g, '');
+}
+
+function randomBase64Url(byteLength = 32) {
+  const bytes = new Uint8Array(byteLength);
+  globalThis.crypto.getRandomValues(bytes);
+  return toBase64Url(bytes);
+}
+
+export async function createLichessOAuthAuthorizationUrl({
+  redirectUri,
+  cryptoProvider = globalThis.crypto,
+  sessionStorage = globalThis.sessionStorage,
+} = {}) {
+  if (typeof redirectUri !== 'string' || !/^https?:\\/\\//.test(redirectUri)) {
+    throw new TypeError('A valid absolute redirect URI is required.');
+  }
+  if (!cryptoProvider?.subtle?.digest || !cryptoProvider?.getRandomValues) {
+    throw new Error('Secure browser cryptography is required for Lichess login.');
+  }
+  if (!sessionStorage?.setItem) {
+    throw new Error('Session storage is required for Lichess login.');
+  }
+  const verifier = randomBase64Url(48);
+  const state = randomBase64Url(32);
+  const digest = await cryptoProvider.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(verifier),
+  );
+  const challenge = toBase64Url(new Uint8Array(digest));
+  const url = new URL('/oauth', LICHESS_OAUTH_BASE);
+  url.searchParams.set('response_type', 'code');
+  url.searchParams.set('client_id', LICHESS_OAUTH_CLIENT_ID);
+  url.searchParams.set('redirect_uri', redirectUri);
+  url.searchParams.set('code_challenge_method', 'S256');
+  url.searchParams.set('code_challenge', challenge);
+  url.searchParams.set('state', state);
+  sessionStorage.setItem(LICHESS_OAUTH_SESSION_KEY, JSON.stringify({
+    verifier, state, redirectUri,
+    createdAt: Date.now(),
+  }));
+  return url.toString();
+}
+
+export async function exchangeLichessOAuthCode({
+  code,
+  codeVerifier,
+  redirectUri,
+  fetcher = globalThis.fetch,
+} = {}) {
+  if (typeof code !== 'string' || !code || typeof codeVerifier !== 'string' || !codeVerifier ||
+      typeof redirectUri !== 'string' || !redirectUri) {
+    throw new TypeError('The Lichess authorization code and PKCE verifier are required.');
+  }
+  if (typeof fetcher !== 'function') throw new Error('Fetch is not available in this browser.');
+  const body = new URLSearchParams({
+    grant_type: 'authorization_code',
+    code,
+    code_verifier: codeVerifier,
+    redirect_uri: redirectUri,
+    client_id: LICHESS_OAUTH_CLIENT_ID,
+  });
+  const response = await fetcher(new URL('/api/token', LICHESS_OAUTH_BASE).toString(), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+    body: body.toString(),
+  });
+  let payload = null;
+  try { payload = await response.json(); } catch { /* Use the HTTP status below. */ }
+  if (!response.ok) {
+    const detail = String(payload?.error_description || payload?.error || '').slice(0, 160);
+    throw new Error('Lichess authorization failed (HTTP ' + response.status + ')' + (detail ? ': ' + detail : '.'));
+  }
+  const accessToken = validateLichessToken(payload?.access_token);
+  if (String(payload?.token_type || '').toLowerCase() !== 'bearer' || !accessToken) {
+    throw new Error('Lichess returned an invalid access token.');
+  }
+  return {
+    accessToken,
+    expiresIn: Number.isSafeInteger(payload.expires_in) && payload.expires_in > 0 ? payload.expires_in : null,
+  };
+}
+
+export async function revokeLichessOAuthToken({
+  token,
+  fetcher = globalThis.fetch,
+} = {}) {
+  const accessToken = validateLichessToken(token);
+  if (!accessToken) throw new TypeError('A valid Lichess access token is required.');
+  if (typeof fetcher !== 'function') throw new Error('Fetch is not available in this browser.');
+  const response = await fetcher(new URL('/api/token', LICHESS_OAUTH_BASE).toString(), {
+    method: 'DELETE',
+    headers: { Authorization: 'Bearer ' + accessToken },
+  });
+  if (!response.ok && response.status !== 204) {
+    throw new Error('Lichess token revocation failed (HTTP ' + response.status + ').');
+  }
+  return true;
+}
+
+
 export function buildOpeningExplorerUrl({
   source,
   fen,
