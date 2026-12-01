@@ -1,6 +1,6 @@
 # Estado da pesquisa, produção e próximas validações
 
-Atualizado após a auditoria da Parte 1 e com a implementação da Parte 2 em revisão nesta branch.
+Atualizado após a integração da Parte 2 na `main` (PR #37, squash `fcda7b1`).
 
 Este documento separa três coisas que não devem ser misturadas: código que já está em produção, candidatos de pesquisa e evidência que ainda falta. “Passou nos testes” significa que as regressões conhecidas passaram; não significa que um modelo esteja calibrado para toda a população de partidas.
 
@@ -98,7 +98,7 @@ A próxima validação quantitativa exige novos jogadores que não apareçam nos
 
 ## Parte 2 · Segunda análise seletiva
 
-**Implementada nesta branch; aguarda CI e revisão antes do merge.** A revisão principal mantém Stockfish 19, depth configurado e MultiPV 3. Depois dela, o planejador pode selecionar pares de posições críticas para uma busca adicional no mesmo motor, com quatro níveis extras de profundidade.
+**Integrada na `main` pelo PR #37 em 1º de dezembro de 2026** (`fcda7b10c9bce1e32b8e2573bf3f9928447b12c3`). Build, testes unitários, benchmark de oportunidades perdidas, Chromium e migrações PostgreSQL passaram no CI. A revisão principal mantém Stockfish 19, depth configurado e MultiPV 3. Depois dela, o planejador pode selecionar pares de posições críticas para uma busca adicional no mesmo motor, com quatro níveis extras de profundidade.
 
 A seleção considera erro grave, oportunidade perdida, erro, brilhante/ótimo, score limitado, mate, oscilação do melhor lance, emergência tardia da melhor linha e algumas perdas táticas grandes. O orçamento é de até nove lances/dezoito posições em desktop e quatro lances/oito posições em mobile. Pares antes/depois são mantidos juntos.
 
