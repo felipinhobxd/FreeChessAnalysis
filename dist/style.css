@@ -1027,3 +1027,9 @@ body.focus-board{overflow:hidden}.board-column:fullscreen,body.focus-board .boar
 .member-archive-controls label { display: grid; gap: 5px; min-width: 0; }
 .member-archive-controls input { max-width: 100%; }
 .member-archive-controls small { flex-basis: 100%; }
+
+/* Keep the primary workspace navigation legible on small screens. */
+@media (max-width: 560px) {
+  .masthead nav .nav-button { font-size: 10px; width: auto; min-width: 38px; padding: 4px; gap: 2px; }
+  .masthead nav .ui-icon { width: 15px; height: 15px; }
+}

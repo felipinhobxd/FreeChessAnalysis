@@ -12,13 +12,14 @@
   </header>
 <main id="account" class="account-dialog member-shell">
 <header class="member-hero"><div class="member-avatar"><span id="member-initial" aria-hidden="true">♞</span><img id="member-avatar" alt="" hidden></div><div><h1 id="member-name">Minha conta</h1><p id="member-handle" hidden></p></div></header>
-<div class="member-grid"><section><div class="dialog-body">
+<nav class="member-jumps" id="member-jumps" aria-label="Minha conta" hidden><a href="#member-progress-title">Minha evolução</a><a href="#member-games-title">Histórico de partidas</a><a href="#member-awards-title">Prêmios</a><a href="#member-settings">Editar perfil</a></nav>
+<div class="member-grid"><section id="member-settings"><div class="dialog-body">
       <form id="account-sign-in">
         <label for="account-email">Seu e-mail</label>
         <input id="account-email" type="email" autocomplete="email" required maxlength="254">
         <button class="primary" type="submit">Enviar link de acesso</button>
       </form>
-      <form id="account-profile" hidden>
+      <details id="member-edit" hidden><summary>Editar perfil</summary><form id="account-profile" hidden>
         <p id="account-address"></p>
         <label for="account-name">Nome de exibição</label>
         <input id="account-name" autocomplete="nickname" required maxlength="40">
@@ -26,9 +27,10 @@
         <button class="primary" type="submit">Salvar perfil</button>
         <button class="mini" id="account-sign-out" type="button">Sair</button>
       </form>
+      </details>
       <p id="account-status" role="status"></p>
       <button id="account-retry" class="mini" type="button" hidden>Tentar novamente</button>
     </div>
   </section>
-<section class="member-history" id="member-history" hidden><h2>Minha evolução</h2><div id="member-progress"></div><h2>Histórico de partidas</h2><div id="member-games"></div><nav id="member-pages" aria-label="Histórico de partidas"></nav><h2>Prêmios</h2><ul id="member-awards"></ul></section></div>
+<section class="member-history" id="member-history" hidden><h2 id="member-progress-title" tabindex="-1">Minha evolução</h2><div id="member-progress"></div><h2 id="member-games-title" tabindex="-1">Histórico de partidas</h2><div id="member-games"></div><nav id="member-pages" aria-label="Histórico de partidas"></nav><h2 id="member-awards-title" tabindex="-1">Prêmios</h2><ul id="member-awards"></ul></section></div>
 </main></body></html>

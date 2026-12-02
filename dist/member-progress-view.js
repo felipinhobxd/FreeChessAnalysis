@@ -33,12 +33,13 @@ export function renderMemberProgress(games, usernames, locale) {
     card.append(element('dt', label), element('dd', value));
     metrics.append(card);
   }
-  dashboard.replaceChildren(metrics);
-  if (info.delta === null) dashboard.append(element('small', sample));
-  else dashboard.append(element('small', rate(info.previous.rate) + ' → ' + rate(info.latest.rate)));
+  const trend = element('section', undefined, 'progress-trend');
+  dashboard.replaceChildren(metrics, trend);
+  if (info.delta === null) trend.append(element('small', sample));
+  else trend.append(element('small', rate(info.previous.rate) + ' → ' + rate(info.latest.rate)));
 
-  dashboard.append(element('h3', monthly));
-  if (!info.months.length) dashboard.append(element('p', noDated));
+  trend.prepend(element('h3', monthly));
+  if (!info.months.length) trend.append(element('p', noDated));
   else {
     const chart = element('div', undefined, 'progress-chart');
     const values = element('div', undefined, 'progress-chart-values');
@@ -70,7 +71,7 @@ export function renderMemberProgress(games, usernames, locale) {
     const legend = element('div', undefined, 'progress-chart-scale');
     legend.append(...[1, 0.5, 0].map(value => element('small', percent.format(value))));
     chart.append(legend, values);
-    dashboard.append(chart, detail);
+    trend.append(chart, detail);
     buttons.at(-1).click();
   }
 
@@ -95,5 +96,24 @@ export function renderMemberProgress(games, usernames, locale) {
     }
     advice.append(link);
   } else advice.append(element('p', noFocus));
-  dashboard.append(advice, element('small', methodology));
+  const phases = element('section', undefined, 'progress-phases');
+  const heading = ({ 'pt-BR': 'Por fase · até 20 partidas', fr: 'Par phase · 20 parties maximum',
+    es: 'Por fase · hasta 20 partidas' })[locale] ?? 'By phase · up to 20 games';
+  phases.append(element('h3', heading));
+  const rows = element('dl');
+  for (const [index, phase] of info.phaseStats.entries()) {
+    const row = element('div');
+    const value = element('dd');
+    value.append(element('strong', rate(phase.rate)),
+      element('small', phase.decisions ? compact.format(phase.errors) + ' / ' + compact.format(phase.decisions) + ' ' + decisions : noData));
+    if (phase.change !== null) value.append(element('small', rate(phase.prior.rate) + ' → ' + rate(phase.recent.rate)));
+    row.append(element('dt', [opening, middle, end][index]), value);
+    rows.append(row);
+  }
+  phases.append(rows);
+  const details = element('details', undefined, 'progress-method');
+  details.append(element('summary', ({ 'pt-BR': 'Como calculamos', fr: 'Méthode de calcul',
+    es: 'Cómo se calcula' })[locale] ?? 'How we calculate this'), element('p', methodology));
+  dashboard.prepend(advice);
+  dashboard.append(phases, details);
 }
