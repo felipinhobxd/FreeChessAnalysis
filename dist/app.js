@@ -3982,7 +3982,7 @@ async function renderArchive() {
   $('archive-stats').textContent = games.length
     ? [count(games.length, 'partida salva', 'partidas salvas'), count(solved, 'puzzle resolvido', 'puzzles resolvidos'),
       count(attempts, 'tentativa', 'tentativas'),
-      ...(dueCount ? [count(dueCount, translate('revisão pendente'), translate('revisões pendentes'))] : [])].join(' · ') : '';
+      ...(dueCount ? [count(dueCount, 'revisão pendente', 'revisões pendentes')] : [])].join(' · ') : '';
   target.replaceChildren();
   if (!games.length) {
     target.append(element('p', 'As revisões concluídas aparecem aqui automaticamente.', 'muted'));
@@ -3993,7 +3993,7 @@ async function renderArchive() {
     const button = element('button', undefined, 'game-option saved-game');
     button.type = 'button';
     const subtitle = dueItems.length
-      ? dueItems.length + ' ' + translate(dueItems.length === 1 ? 'puzzle para revisar' : 'puzzles para revisar')
+      ? dueItems.length + ' ' + (dueItems.length === 1 ? 'puzzle para revisar' : 'puzzles para revisar')
       : game.analysis ? 'Abrir revisão salva' : 'Abrir partida';
     button.append(element('span', game.name), element('small', subtitle, 'muted'));
     button.onclick = () => {
@@ -4052,8 +4052,8 @@ async function syncStudies() {
     status.textContent = 'Arquivo sincronizado · ' + remote.length + (remote.length === 1 ? ' partida na nuvem.' : ' partidas na nuvem.') +
       (localOnly ? ' ' + localOnly + (localOnly === 1 ? ' revisão ficou' : ' revisões ficaram') + ' somente neste navegador.' : '');
     renderArchive();
-  } catch (error) {
-    status.textContent = error.message || 'Não foi possível sincronizar suas revisões.';
+  } catch {
+    status.textContent = 'Não foi possível sincronizar suas revisões.';
   } finally {
     cloudBusy = false;
     $('cloud-sync').disabled = false;
