@@ -1,7 +1,10 @@
+import { initLanguage, getLanguage } from './i18n.js';
+import { listStudies } from './study-storage.js';
+
+initLanguage();
 const endpoint = 'https://iqlfryqkbmadmirkxlvv.supabase.co/auth/v1';
 const publicKey = 'sb_publishable_aibr2XZrnl8UOewm8sc3Jg_7BUDQTxG';
 const sessionKey = 'move-by-move/account-session/v1';
-const dialog = document.getElementById('account');
 const signIn = document.getElementById('account-sign-in');
 const profile = document.getElementById('account-profile');
 const status = document.getElementById('account-status');
@@ -50,7 +53,7 @@ window.addEventListener('storage', event => {
   if (!token) {
     sessionStorage.removeItem(sessionKey);
     displayUser(null);
-  } else if (dialog.open) void loadUser();
+  } else void loadUser();
 });
 
 async function auth(path, { method = 'GET', body, authenticated = true, retry = true } = {}) {
@@ -83,7 +86,23 @@ function displayUser(user) {
   profile.hidden = !user;
   document.getElementById('account-address').textContent = user?.email ?? '';
   name.value = user?.user_metadata?.display_name ?? '';
-  document.dispatchEvent(new CustomEvent('account-profile-view', { detail: Boolean(user) }));
+  const nickname = name.value;
+  const handle = nickname.normalize('NFKD').replace(/\p{Mark}/gu, '').toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+  document.getElementById('member-name').textContent = nickname || 'Minha conta';
+  const alias = document.getElementById('member-handle');
+  alias.hidden = !handle;
+  alias.textContent = handle ? '@' + handle : '';
+  if (user && handle) history.replaceState(history.state, '', '/member/' + handle);
+  const avatar = document.getElementById('member-avatar');
+  const photo = user?.user_metadata?.avatar;
+  avatar.hidden = typeof photo !== 'string' || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,16000}$/.test(photo);
+  document.getElementById('member-initial').hidden = !avatar.hidden;
+  if (avatar.hidden) avatar.removeAttribute('src');
+  else avatar.src = photo;
+  document.getElementById('member-history').hidden = !user;
+  if (user) void renderGames();
+  else document.getElementById('member-games').replaceChildren();
 }
 
 function clearSession() {
@@ -123,10 +142,6 @@ function submit(form, handler) {
   });
 }
 
-document.getElementById('account-open').onclick = () => {
-  if (!dialog.open) dialog.showModal();
-  void loadUser();
-};
 submit(signIn, async () => {
   const redirect = new URL('/analysis', location.origin);
   await auth('/otp?redirect_to=' + encodeURIComponent(redirect.href), {
@@ -142,7 +157,11 @@ submit(profile, async () => {
     status.textContent = 'Digite um nome para o perfil.';
     return;
   }
-  displayUser(await auth('/user', { method: 'PUT', body: { data: { display_name: displayName } } }));
+  const file = document.getElementById('account-photo').files[0];
+  const data = { display_name: displayName };
+  if (file) data.avatar = await avatarData(file);
+  displayUser(await auth('/user', { method: 'PUT', body: { data } }));
+  document.getElementById('account-photo').value = '';
   status.textContent = 'Perfil salvo.';
 });
 document.getElementById('account-sign-out').onclick = async () => {
@@ -162,7 +181,74 @@ if (callback.get('type') === 'magiclink' || callback.get('type') === 'signup') {
   const accessToken = callback.get('access_token');
   if (accessToken) {
     saveSession({ access_token: accessToken, refresh_token: callback.get('refresh_token') });
-    if (!dialog.open) dialog.showModal();
-    void loadUser();
+
+  }
+}
+void loadUser();
+
+async function avatarData(file) {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5_000_000) throw new Error('photo');
+  const bitmap = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 96;
+    const edge = Math.min(bitmap.width, bitmap.height);
+    canvas.getContext('2d').drawImage(bitmap, (bitmap.width - edge) / 2, (bitmap.height - edge) / 2, edge, edge, 0, 0, 96, 96);
+    const data = canvas.toDataURL('image/jpeg', 0.68);
+    if (data.length > 16000) throw new Error('photo');
+    return data;
+  } finally { bitmap.close(); }
+}
+
+async function renderGames() {
+  const profileToken = token;
+  const games = (await listStudies().catch(() => [])).filter(game => game.data?.pgn)
+    .sort((left, right) => right.date - left.date);
+  if (!token || profileToken !== token) return;
+  const reviewed = games.filter(game => Array.isArray(game.analysis?.positions));
+  const stats = document.getElementById('member-progress');
+  const totals = { decisions: 0, errors: 0, openingDecisions: 0, openingErrors: 0 };
+  for (const game of reviewed) {
+    const side = game.metrics?.sides?.[game.data.side];
+    if (!side) continue;
+    totals.decisions += Number(side.decisions) || 0;
+    totals.errors += Number(side.errors) || 0;
+    totals.openingDecisions += Number(side.phases?.opening?.decisions) || 0;
+    totals.openingErrors += Number(side.phases?.opening?.errors) || 0;
+  }
+  const format = new Intl.NumberFormat(getLanguage(), { style: 'percent', maximumFractionDigits: 1 });
+  stats.replaceChildren();
+  for (const [label, value] of [
+    ['Imprecisões e erros', totals.decisions ? format.format(totals.errors / totals.decisions) : '—'],
+    ['Abertura', totals.openingDecisions ? format.format(totals.openingErrors / totals.openingDecisions) : '—'],
+  ]) {
+    const item = document.createElement('p');
+    item.textContent = label + ' · ' + value;
+    stats.append(item);
+  }
+  const awards = document.getElementById('member-awards');
+  awards.replaceChildren();
+  for (const [goal, label] of [[1, 'Primeira revisão'], [10, '10 partidas revisadas'], [25, '25 partidas revisadas']]) {
+    const item = document.createElement('li');
+    item.textContent = label;
+    item.dataset.earned = String(reviewed.length >= goal);
+    awards.append(item);
+  }
+  const list = document.getElementById('member-games');
+  list.replaceChildren();
+  if (!games.length) list.textContent = 'As revisões concluídas aparecem aqui automaticamente.';
+  const percent = new Intl.NumberFormat(getLanguage(), { style: 'percent', maximumFractionDigits: 1 });
+  for (const game of games) {
+    const row = document.createElement('div');
+    row.className = 'member-game';
+    const title = document.createElement('span');
+    title.textContent = game.name;
+    const link = document.createElement('a');
+    link.href = '/analysis?study=' + encodeURIComponent(game.id);
+    const accuracy = game.accuracy;
+    link.textContent = !game.analysis ? 'Revisar' : [accuracy?.w, accuracy?.b]
+      .map(value => Number.isFinite(value) ? percent.format(value / 100) : '—').join(' / ');
+    row.append(title, link);
+    list.append(row);
   }
 }
