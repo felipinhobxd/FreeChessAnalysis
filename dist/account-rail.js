@@ -1,10 +1,10 @@
 const profileKey = 'move-by-move/account-rail/v1';
-const sessionKey = 'move-by-move/account-session/v2';
+import { persistentKey, readSession } from './account-session.js';
 export const validAvatar = value => typeof value === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,16000}$/.test(value);
 
 export function readRailProfile() {
   try {
-    if (localStorage.getItem(sessionKey)) return JSON.parse(localStorage.getItem(profileKey));
+    if (readSession()) return JSON.parse(localStorage.getItem(profileKey));
   } catch { /* Optional device storage. */ }
   return null;
 }
@@ -37,6 +37,6 @@ export function updateRail(user) {
   paint();
 }
 globalThis.addEventListener?.('storage', event => {
-  if ([profileKey, sessionKey].includes(event.key)) paint();
+  if ([profileKey, persistentKey].includes(event.key)) paint();
 });
 if (typeof document !== 'undefined') paint();
