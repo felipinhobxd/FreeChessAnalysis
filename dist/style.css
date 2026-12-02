@@ -942,3 +942,7 @@ body.focus-board{overflow:hidden}.board-column:fullscreen,body.focus-board .boar
 .syzygy-stockfish-summary strong{color:var(--ink);font:700 12px var(--mono)}
 .syzygy-stockfish-result{color:var(--ink)}
 .syzygy-stockfish-open{justify-self:start}
+
+#choose-player-side:not([hidden]) { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: 6px; margin-block-end: 6px; }
+#choose-player-side button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.player .player-clock { display: inline-block; flex: none; font-variant-numeric: tabular-nums; }

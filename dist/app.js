@@ -5,7 +5,7 @@ import { summarizeCurrentReview, summarizePlayerHistory } from './player-history
 import { exploreSavedOpenings } from './opening-explorer.js';
 import { createLichessOAuthAuthorizationUrl, exchangeLichessOAuthCode, fetchOpeningExplorer, revokeLichessOAuthToken, validateLichessToken } from './opening-explorer-api.js';
 import { compareSyzygyMove, fetchSyzygyTablebase, syzygyCooldownRemaining, syzygyEligibility } from './syzygy-tablebase.js';
-import { moveElapsedTimeDetails, formatElapsedTime } from './move-timing.js';
+import { moveElapsedTimeDetails, formatElapsedTime, initialGameClock } from './move-timing.js';
 import { syncArchive, newSyncCode, syncCodeKey, validCode, prepareSyncArchive } from './study-cloud.js';
 import { missedOpportunity, shortMateAfter, aspectEvidence, aspectGrade } from './review-evidence.js';
 import { analyzePieceSacrifice, analyzePromotionSacrifice } from './brilliant-analysis.js';
@@ -241,6 +241,7 @@ const lichessOAuthSessionKey = 'move-by-move/lichess-oauth-session/v1';
 let lichessOAuthFeedback = null;
 
 let reviewSide = 'all';
+let playerSide = null;
 let demo;
 let studyId;
 let studyAnalysis;
@@ -371,7 +372,7 @@ function addChild(parent, board, move) {
   return node;
 }
 
-function setGame({ pgn, fen, ply, side } = {}, shouldReview = false) {
+function setGame({ pgn, fen, ply, side, account } = {}, shouldReview = false) {
   const loader = new Chess();
   let moves = [];
   let first;
@@ -394,6 +395,8 @@ function setGame({ pgn, fen, ply, side } = {}, shouldReview = false) {
     throw new Error('Posição inválida. O lado que acabou de jogar está em xeque.');
   }
   let nextRoot = createPosition(position);
+  const initialClock = pgn !== undefined ? initialGameClock(first, loader.getHeaders().TimeControl) : null;
+  nextRoot.clocks = { w: initialClock, b: initialClock };
   const newPositions = [nextRoot];
   const moveTiming = pgn !== undefined
     ? moveElapsedTimeDetails(moves, loader.getComments(), loader.getHeaders().TimeControl)
@@ -403,6 +406,7 @@ function setGame({ pgn, fen, ply, side } = {}, shouldReview = false) {
     const parent = newPositions.at(-1);
     const child = createPosition(position, parent, move);
     const timing = moveTiming[moveIndex];
+    child.clocks = { ...parent.clocks, [move.color]: timing?.clockAfter ?? null };
     if (timing?.seconds != null) child.elapsedSeconds = timing.seconds;
     if (timing?.clockBefore != null) child.clockBefore = timing.clockBefore;
     parent.children.push(child);
@@ -433,9 +437,14 @@ function setGame({ pgn, fen, ply, side } = {}, shouldReview = false) {
   cursor = newPositions[Math.min(Math.max(Number(ply) || 0, 0), newPositions.length - 1)];
   if (shouldReview && cursor !== root) reviewMode = 'guided';
   gameHeaders = loader.getHeaders();
-  const username = readChessProfile()?.username?.toLowerCase();
-  reviewSide = ['w','b'].includes(side) ? side : username && gameHeaders.White?.toLowerCase() === username ? 'w'
-    : username && gameHeaders.Black?.toLowerCase() === username ? 'b' : 'all';
+  const normalizeName = name => String(name ?? '').trim().toLowerCase();
+  const username = normalizeName(account || readChessProfile()?.username);
+  const matches = username && username !== '?' ? ['w', 'b'].filter(color =>
+    normalizeName(gameHeaders[color === 'w' ? 'White' : 'Black']) === username) : [];
+  playerSide = ['w', 'b'].includes(side) ? side : matches.length === 1 ? matches[0] : null;
+  reviewSide = playerSide ?? 'all';
+  flipped = playerSide === 'b';
+  $('choose-player-side').hidden = !moves.length;
   selected = null;
   $('panel-sub').textContent = gameHeaders.Event && gameHeaders.Event !== '?' ? gameHeaders.Event : moves.length ? displayName('w') + ' × ' + displayName('b') : fen ? 'Posição importada' : 'Posição inicial';
   $('chart-end').textContent = 'Fim';
@@ -561,6 +570,10 @@ function displayName(color) {
 }
 
 function renderPlayers() {
+  $('choose-player-side').querySelectorAll('button').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.value === playerSide));
+  });
+  $('player-side-label').textContent = playerSide ? 'Seu lado' : 'Qual lado é o seu?';
   const puzzle = activeChallenge();
   const position = shownPosition();
   const orientBlack = puzzle ? puzzle.node.move.color === 'b' : flipped;
@@ -574,6 +587,14 @@ function renderPlayers() {
       element('span', displayName(color), 'player-name'),
     );
     if (score && score !== '?') $(id).append(element('span', score, 'player-elo'));
+    const clock = position.clocks?.[color];
+    if (Number.isFinite(clock)) {
+      const whole = Math.floor(clock);
+      const time = Math.floor(whole / 60) + ':' + String(whole % 60).padStart(2, '0');
+      const badge = element('span', time, 'player-elo player-clock');
+      badge.title = translate('Tempo restante');
+      $(id).append(badge);
+    }
     if (pieces.turn() === color) {
       const text = pieces.isCheckmate() ? 'Xeque-mate' : position.terminal ? 'Empate' : pieces.isCheck() ? 'Em xeque' : 'Vez de jogar';
       $(id).append(element('span', text, 'side-turn'));
@@ -2168,7 +2189,7 @@ function renderReport() {
   $('review-start').disabled = Boolean(review) || (reviewSide === 'all'
     ? !path.some(node => node.classification) : !reviewHighlights(path, reviewSide, winPercent).length);
   renderCoach(cursor, path);
-  const count = path.filter(isTrainingMove).length;
+  const count = path.filter(isPlayerTrainingMove).length;
   $('practice-from-report').hidden = !count;
   $('practice-from-report').textContent = count === 1 ? 'Treinar no puzzle' : 'Treinar em ' + count + ' puzzles';
   const rows = Object.entries(CLASSIFICATIONS).map(([key, [, label]]) => {
@@ -2317,12 +2338,12 @@ function renderCoach(node, path) {
   const index = path.indexOf(reviewed);
   const highlights = reviewSide === 'all' ? null : reviewHighlights(path, reviewSide, winPercent);
   const next = index >= 0 ? highlights ? highlights.find(item => path.indexOf(item) > index)
-    : path.slice(index + 1).find(isTrainingMove) || path[index + 1] : null;
+    : path.slice(index + 1).find(isPlayerTrainingMove) || path[index + 1] : null;
   if (next) action('next', 'Próximo destaque', () => {
     goTo(next);
     detail.querySelector('h4')?.focus({ preventScroll: true });
   });
-  if (isTrainingMove(reviewed)) action('puzzle', 'Tentar como puzzle', () => {
+  if (isPlayerTrainingMove(reviewed)) action('puzzle', 'Tentar como puzzle', () => {
     startPuzzle(reviewed);
     setTab('puzzles');
   });
@@ -2375,8 +2396,12 @@ function puzzleHint(puzzle) {
     : 'Não foi possível identificar com segurança a peça desta dica.';
 }
 
+function isPlayerTrainingMove(node) {
+  return playerSide !== null && node?.move?.color === playerSide && isTrainingMove(node);
+}
+
 function startPuzzle(node) {
-  if (!isTrainingMove(node)) return;
+  if (!isPlayerTrainingMove(node)) return;
   let puzzle = puzzleProgress.get(node.id);
   if (!puzzle) {
     puzzle = createPuzzleState(node);
@@ -2436,7 +2461,7 @@ function submitPuzzleMove(command) {
 }
 
 function renderPuzzles() {
-  const training = mainPath().filter(isTrainingMove);
+  const training = mainPath().filter(isPlayerTrainingMove);
   const solved = training.filter(node => puzzleProgress.get(node.id)?.status === 'solved').length;
   const due = training.filter(node => isTrainingReviewDue(trainingScheduleForDrill(puzzleProgress.get(node.id)))).length;
   const puzzle = activeChallenge();
@@ -2448,7 +2473,8 @@ function renderPuzzles() {
   content.replaceChildren();
   $('puzzle-summary').textContent = training.length
     ? solved + ' de ' + training.length + ' resolvidos' + (due ? ' · ' + due + ' ' + translate('para revisar') : '')
-    : 'Encontre alternativas melhores para os seus lances.';
+    : playerSide ? 'Encontre alternativas melhores para os seus lances.'
+      : 'Escolha seu lado para treinar os seus lances.';
   const card = element('div', undefined, 'puzzle-card');
   if (puzzle) {
     hearts.setAttribute('aria-label', puzzle.lives + ' de 3 vidas');
@@ -3463,6 +3489,7 @@ async function importGameLink(text, signal) {
   const link = parseGameLink(text);
   if (!link) throw new Error('Cole um link público de partida do Chess.com ou do Lichess.');
   let pgn;
+  let account;
   if (link.platform === 'lichess') {
     const response = await fetch('https://lichess.org/game/export/' + link.id, {
       signal, headers: { Accept: 'application/x-chess-pgn' },
@@ -3473,7 +3500,10 @@ async function importGameLink(text, signal) {
     const profile = readChessProfile();
     const player = $('link-account').value.trim() || (profile?.platform === 'chesscom' ? profile.username : '');
     const query = new URLSearchParams({ type: link.type, id: link.id });
-    if (player) query.set('account', player);
+    if (player) {
+      account = player;
+      query.set('account', player);
+    }
     const response = await fetch('/api/import-pgn?' + query, { signal });
     if (response.status === 429) throw new Error('O serviço limitou as consultas. Tente daqui a pouco.');
     const result = await response.json().catch(() => null);
@@ -3484,7 +3514,7 @@ async function importGameLink(text, signal) {
   if (!/\[Result\s+"(?:1-0|0-1|1\/2-1\/2)"\]/.test(pgn)) {
     throw new Error('Só dá para revisar pelo link depois que a partida termina.');
   }
-  return { pgn, side: link.side };
+  return { pgn, side: link.side, account };
 }
 
 async function submitImport(event) {
@@ -3520,7 +3550,7 @@ async function submitImport(event) {
     $('remote-games').replaceChildren(...games.map(game => {
       const button = element('button', game.white + ' × ' + game.black + ' · ' + new Date(game.timestamp).toLocaleDateString('pt-BR'), 'game-option');
       button.onclick = () => {
-        try { setGame({ pgn: game.pgn }, true); playSound('start'); } catch { reportError('Esta partida não pôde ser importada.'); }
+        try { setGame({ pgn: game.pgn, account: text }, true); playSound('start'); } catch { reportError('Esta partida não pôde ser importada.'); }
       };
       return button;
     }));
@@ -3586,7 +3616,7 @@ function currentStudy() {
   const path = mainPath();
   const data = path.length === 1
     ? { fen: root.fen }
-    : { pgn: mainPgn(path), ply: path.indexOf(chartSelectionFor(cursor, path)) };
+    : { pgn: mainPgn(path), ply: path.indexOf(chartSelectionFor(cursor, path)), ...(playerSide ? { side: playerSide } : {}) };
   const drills = {};
   for (const [index, node] of path.entries()) {
     const progress = puzzleProgress.get(node.id);
@@ -3699,7 +3729,7 @@ function restoreStudy(record, preservePly = false) {
       ? ' lance aprofundado até '
       : ' lances aprofundados até ') + saved.deepReanalysis.depth : '');
   $('review-btn').textContent = 'Reanalisar';
-  if (!preservePly && record.panel === 'puzzles' && path[record.puzzle]?.move && isTrainingMove(path[record.puzzle])) {
+  if (!preservePly && record.panel === 'puzzles' && path[record.puzzle]?.move && isPlayerTrainingMove(path[record.puzzle])) {
     startPuzzle(path[record.puzzle]);
     setTab('puzzles');
   } else {
@@ -3926,7 +3956,7 @@ async function renderArchive() {
         if (validStudy(game) && restoreStudy(game)) {
           const dueNode = dueItems
             .map(item => mainPath()[item.index])
-            .find(node => node && isTrainingMove(node));
+            .find(node => node && isPlayerTrainingMove(node));
           if (dueNode) {
             startPuzzle(dueNode);
             setTab('puzzles');
@@ -4240,6 +4270,16 @@ function bindEvents() {
     if (review) { stopReview(); renderReport(); }
     else runReview();
   };
+  $('choose-player-side').onclick = event => {
+    const side = event.target.closest('button')?.value;
+    if (!['w', 'b'].includes(side) || side === playerSide) return;
+    playerSide = side;
+    reviewSide = side;
+    flipped = side === 'b';
+    activePuzzle = null;
+    render();
+    scheduleStudy();
+  };
   $('review-start').onclick = startGuidedReview;
   $('review-side').onchange = () => { reviewSide = $('review-side').value; renderReport(); scheduleStudy(); };
   $('review-overview-link').onclick = () => {
@@ -4251,7 +4291,7 @@ function bindEvents() {
     $('review-heading').focus({ preventScroll: true });
   };
   $('practice-from-report').onclick = () => {
-    const candidates = mainPath().filter(isTrainingMove);
+    const candidates = mainPath().filter(isPlayerTrainingMove);
     const next = candidates.find(node => (puzzleProgress.get(node.id)?.status ?? 'active') === 'active');
     if (next) startPuzzle(next);
     setTab('puzzles');

@@ -74,7 +74,10 @@ test('a PGN fragment does not infer its initial clock and uses later trusted anc
     { fen: 'fen-1', comment: '[%clk 0:01:54]' },
     { fen: 'fen-3', comment: '[%clk 0:01:47]' },
   ], '300+2');
-  assert.deepEqual(times, [null, { seconds: 9, source: 'clk', clockBefore: 114 }]);
+  assert.deepEqual(times, [
+    { seconds: null, source: null, clockBefore: null, clockAfter: 114 },
+    { seconds: 9, source: 'clk', clockBefore: 114, clockAfter: 107 },
+  ]);
 });
 
 test('formatting stays compact for move-list badges', () => {
@@ -97,4 +100,13 @@ test('chess.js PGN comments align with the resulting position for every move', (
   const moves = chess.history({ verbose: true });
   const elapsed = moveElapsedTimes(moves, chess.getComments(), chess.getHeaders().TimeControl);
   assert.deepEqual(elapsed, [7, 8, 13.5, 12]);
+});
+
+test('remaining clock is recorded even when no increment is known', () => {
+  const [timing, missing] = moveElapsedTimeDetails(moves, [
+    { fen: 'fen-1', comment: '[%clk 0:00:00]' },
+  ]);
+  assert.equal(timing.clockAfter, 0);
+  assert.equal(timing.seconds, null);
+  assert.equal(missing, null);
 });
