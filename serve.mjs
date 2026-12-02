@@ -21,12 +21,12 @@ createServer(async (request, response) => {
       response.writeHead(308, { Location: '/analysis' }).end();
       return;
     }
-    const route = ['/', '/analysis'].includes(path) ? '/index.html' : path === '/notices' ? '/notices.html' : /^\/member(?:\/[a-z0-9_-]+)?$/.test(path) ? '/member.html' : path;
+    const route = ['/', '/analysis', '/batch-worker'].includes(path) ? '/index.html' : path === '/batch' ? '/batch.html' : path === '/notices' ? '/notices.html' : /^\/member(?:\/[a-z0-9_-]+)?$/.test(path) ? '/member.html' : path;
     const file = resolve(root, '.' + route);
     if (!file.startsWith(root + sep) || !statSync(file).isFile()) throw new Error('missing');
     response.setHeader('Content-Type', types[extname(file)] || 'application/octet-stream');
     response.setHeader('Cache-Control', 'no-cache');
-    for (const { key, value } of deployment.headers[0].headers) response.setHeader(key, value);
+    for (const { key, value } of deployment.headers[path === '/batch-worker' ? 1 : 0].headers) response.setHeader(key, value);
     if (request.method === 'HEAD') { response.end(); return; }
     createReadStream(file).pipe(response);
   } catch {
