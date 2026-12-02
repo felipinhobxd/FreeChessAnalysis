@@ -1,6 +1,6 @@
-import { updateRail } from './account-rail.js';
+import { profileHandle, readRailProfile, updateRail, validAvatar } from './account-rail.js';
 import { loadMemberArchive, memberGameKey } from './member-archive.js';
-import { savedPrecision } from './member-history.js';
+import { renderMemberProgress } from './member-progress-view.js';
 import { initLanguage, getLanguage } from './i18n.js';
 import { listStudies } from './study-storage.js';
 
@@ -20,6 +20,7 @@ let session = readSession();
 let token = session?.access_token ?? sessionStorage.getItem(sessionKey);
 let refreshRequest;
 let archiveRequest;
+let identityRequest = 0;
 
 function saveSession(value) {
   session = value;
@@ -85,33 +86,39 @@ async function auth(path, { method = 'GET', body, authenticated = true, retry = 
   return response.status === 204 ? null : response.json();
 }
 
-function displayUser(user) {
+function paintIdentity(nickname, photo) {
+  const handle = profileHandle(nickname);
+  document.getElementById('member-name').textContent = nickname || 'Minha conta';
+  const alias = document.getElementById('member-handle');
+  alias.hidden = !handle;
+  alias.textContent = handle ? '@' + handle : '';
+  const url = handle ? '/member/' + handle : '/member';
+  if (location.pathname !== url) history.replaceState(history.state, '', url + location.search + location.hash);
+  const avatar = document.getElementById('member-avatar');
+  avatar.hidden = !validAvatar(photo);
+  document.getElementById('member-initial').hidden = !avatar.hidden;
+  if (avatar.hidden) avatar.removeAttribute('src');
+  else if (avatar.getAttribute('src') !== photo) avatar.src = photo;
+}
+
+function displayUser(user, studies) {
   updateRail(user);
   signIn.hidden = Boolean(user);
   profile.hidden = !user;
   document.getElementById('account-address').textContent = user?.email ?? '';
   name.value = user?.user_metadata?.display_name ?? '';
-  const nickname = name.value;
-  const handle = nickname.normalize('NFKD').replace(/\p{Mark}/gu, '').toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
-  document.getElementById('member-name').textContent = nickname || 'Minha conta';
-  const alias = document.getElementById('member-handle');
-  alias.hidden = !handle;
-  alias.textContent = handle ? '@' + handle : '';
-  if (user && handle) history.replaceState(history.state, '', '/member/' + handle);
-  const avatar = document.getElementById('member-avatar');
-  const photo = user?.user_metadata?.avatar;
-  avatar.hidden = typeof photo !== 'string' || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,16000}$/.test(photo);
-  document.getElementById('member-initial').hidden = !avatar.hidden;
-  if (avatar.hidden) avatar.removeAttribute('src');
-  else avatar.src = photo;
+  paintIdentity(name.value, user?.user_metadata?.avatar);
   document.getElementById('member-history').hidden = !user;
   archiveRequest?.abort();
-  if (user) void renderGames(nickname);
-  else document.getElementById('member-games').replaceChildren();
+  if (user) void renderGames(name.value, studies);
+  else {
+    document.getElementById('member-games').replaceChildren();
+    document.getElementById('member-progress').replaceChildren();
+  }
 }
 
 function clearSession() {
+  identityRequest++;
   token = null;
   session = null;
   try { localStorage.removeItem(persistentKey); } catch { /* Storage unavailable. */ }
@@ -121,10 +128,15 @@ function clearSession() {
 
 async function loadUser() {
   if (!token) return;
+  const request = ++identityRequest;
+  const studies = listStudies().catch(() => []);
   try {
-    displayUser(await auth('/user'));
+    const user = await auth('/user');
+    if (token && request === identityRequest) displayUser(user, studies);
   } catch (error) {
+    if (request !== identityRequest) return;
     if (['401', '403'].includes(error.message)) clearSession();
+    signIn.hidden = false;
     status.textContent = 'Não foi possível abrir sua sessão. Tente novamente.';
   }
 }
@@ -190,6 +202,11 @@ if (callback.get('type') === 'magiclink' || callback.get('type') === 'signup') {
 
   }
 }
+if (token) {
+  const cached = readRailProfile();
+  if (cached?.name) paintIdentity(cached.name, cached.avatar);
+  signIn.hidden = true;
+}
 void loadUser();
 
 async function avatarData(file) {
@@ -206,11 +223,11 @@ async function avatarData(file) {
   } finally { bitmap.close(); }
 }
 
-async function renderGames(nickname) {
+async function renderGames(nickname, studies = listStudies().catch(() => [])) {
   const request = new AbortController();
   archiveRequest = request;
   const profileToken = token;
-  const stored = (await listStudies().catch(() => [])).filter(game => typeof game.data?.pgn === 'string');
+  const stored = (await studies).filter(game => typeof game.data?.pgn === 'string');
   let legacy = [];
   try {
     const archive = JSON.parse(localStorage.getItem('livro-de-lances/arquivo/v1'));
@@ -229,26 +246,6 @@ async function renderGames(nickname) {
   games.sort((left, right) => (right.date || 0) - (left.date || 0));
   if (request.signal.aborted || !token || profileToken !== token) return;
   const reviewed = games.filter(game => Array.isArray(game.analysis?.positions));
-  const stats = document.getElementById('member-progress');
-  const totals = { decisions: 0, errors: 0, openingDecisions: 0, openingErrors: 0 };
-  for (const game of reviewed) {
-    const side = game.metrics?.sides?.[game.data.side];
-    if (!side) continue;
-    totals.decisions += Number(side.decisions) || 0;
-    totals.errors += Number(side.errors) || 0;
-    totals.openingDecisions += Number(side.phases?.opening?.decisions) || 0;
-    totals.openingErrors += Number(side.phases?.opening?.errors) || 0;
-  }
-  const format = new Intl.NumberFormat(getLanguage(), { style: 'percent', maximumFractionDigits: 1 });
-  stats.replaceChildren();
-  for (const [label, value] of [
-    ['Imprecisões e erros', totals.decisions ? format.format(totals.errors / totals.decisions) : '—'],
-    ['Abertura', totals.openingDecisions ? format.format(totals.openingErrors / totals.openingDecisions) : '—'],
-  ]) {
-    const item = document.createElement('p');
-    item.textContent = label + ' · ' + value;
-    stats.append(item);
-  }
   const awards = document.getElementById('member-awards');
   awards.replaceChildren();
   for (const [goal, label] of [[1, 'Primeira revisão'], [10, '10 partidas revisadas'], [25, '25 partidas revisadas']]) {
@@ -264,11 +261,17 @@ async function renderGames(nickname) {
   const date = new Intl.DateTimeFormat(getLanguage(), { dateStyle: 'medium' });
   let page = 1;
   let revision = 0;
+  const precision = new WeakMap();
   async function showPage() {
     const current = ++revision;
     const totalPages = Math.max(1, Math.ceil(games.length / perPage));
     const visible = games.slice((page - 1) * perPage, page * perPage);
-    const scores = await Promise.all(visible.map(savedPrecision));
+    const scores = await Promise.all(visible.map(game => {
+      if (!game.analysis && !game.accuracy) return null;
+      if (!precision.has(game)) precision.set(game,
+        import('./member-history.js').then(module => module.savedPrecision(game)).catch(() => null));
+      return precision.get(game);
+    }));
     if (current !== revision || request.signal.aborted || profileToken !== token) return;
     list.replaceChildren();
     pages.replaceChildren();
@@ -330,6 +333,15 @@ async function renderGames(nickname) {
   list.before(controls);
 
   const saved = [...games];
+  const distinctReviews = new Map();
+  for (const game of reviewed) {
+    const key = memberGameKey(game);
+    if (!distinctReviews.has(key) || (!distinctReviews.get(key).metrics && game.metrics)) distinctReviews.set(key, game);
+  }
+  const renderProgress = account => renderMemberProgress([...distinctReviews.values()], [account || nickname], getLanguage());
+  let progressAccount = username.value;
+  renderProgress(progressAccount);
+
   async function importHistory() {
     const account = username.value.trim();
     if (!validUsername(account) || button.disabled) return;
@@ -338,7 +350,7 @@ async function renderGames(nickname) {
     games.splice(0, games.length, ...saved);
     const keys = new Set(saved.map(memberGameKey));
     page = 1;
-    await showPage();
+    void showPage();
     try {
       await loadMemberArchive(account, async month => {
         for (const game of month) {
@@ -352,6 +364,10 @@ async function renderGames(nickname) {
       }, request.signal);
       if (request.signal.aborted) return;
       try { localStorage.setItem(archiveKey, account); } catch { /* The account remains usable in this tab. */ }
+      if (account.toLowerCase() !== progressAccount.toLowerCase()) {
+        progressAccount = account;
+        renderProgress(account);
+      }
       notice.textContent = games.length + ' partidas no histórico';
     } catch (error) {
       if (!request.signal.aborted) notice.textContent = error.message === '404'
@@ -362,6 +378,6 @@ async function renderGames(nickname) {
     }
   }
   controls.onsubmit = event => { event.preventDefault(); void importHistory(); };
-  await showPage();
   if (username.value && !request.signal.aborted) void importHistory();
+  else await showPage();
 }

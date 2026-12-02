@@ -2,13 +2,24 @@ const profileKey = 'move-by-move/account-rail/v1';
 const sessionKey = 'move-by-move/account-session/v2';
 export const validAvatar = value => typeof value === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,16000}$/.test(value);
 
+export function readRailProfile() {
+  try {
+    if (localStorage.getItem(sessionKey)) return JSON.parse(localStorage.getItem(profileKey));
+  } catch { /* Optional device storage. */ }
+  return null;
+}
+
+export function profileHandle(name) {
+  return String(name ?? '').normalize('NFKD').replace(/\p{Mark}/gu, '').toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
 function paint() {
   const button = document.getElementById('account-open');
   if (!button) return;
-  let profile;
-  try {
-    if (localStorage.getItem(sessionKey)) profile = JSON.parse(localStorage.getItem(profileKey));
-  } catch { /* Optional device storage. */ }
+  const profile = readRailProfile();
+  const handle = profileHandle(profile?.name);
+  button.href = handle ? '/member/' + handle : '/member';
   button.querySelector('.account-rail-name').textContent = profile?.name || 'Minha conta';
   const photo = button.querySelector('.account-rail-photo');
   photo.hidden = !validAvatar(profile?.avatar);
@@ -25,7 +36,7 @@ export function updateRail(user) {
   } catch { /* Optional device storage. */ }
   paint();
 }
-addEventListener('storage', event => {
+globalThis.addEventListener?.('storage', event => {
   if ([profileKey, sessionKey].includes(event.key)) paint();
 });
-paint();
+if (typeof document !== 'undefined') paint();
