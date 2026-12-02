@@ -945,4 +945,51 @@ body.focus-board{overflow:hidden}.board-column:fullscreen,body.focus-board .boar
 
 #choose-player-side:not([hidden]) { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: 6px; margin-block-end: 6px; }
 #choose-player-side button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-.player .player-clock { display: inline-block; flex: none; font-variant-numeric: tabular-nums; }
+.board-column #choose-player-side button {
+  width: auto;
+  min-width: max-content;
+  min-height: 34px;
+  padding-inline: 12px;
+  border: 1px solid var(--line);
+}
+.board-top .player, .board-bottom .player { flex: 1 1 auto; }
+.player .player-clock {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex: none;
+  order: 1;
+  margin-inline-start: auto;
+  min-width: clamp(88px, 24vw, 132px);
+  min-height: 40px;
+  padding: 4px 10px;
+  border: 1px solid #50564c;
+  border-radius: 5px;
+  background: #20241f;
+  color: #f4f6ef;
+  font-size: clamp(20px, 5vw, 28px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.player .player-clock::before {
+  content: "";
+  flex: none;
+  width: .58em;
+  height: .58em;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  background: linear-gradient(currentColor, currentColor) center / 40% 2px no-repeat;
+}
+.player.white .player-clock, .player:has(.player-icon.white) .player-clock {
+  background-color: #f4f6ef;
+  border-color: #dce0d4;
+  color: #20241f;
+}
+@media (max-width: 480px) {
+  .board-bottom:has(.player-clock) { flex-wrap: wrap; }
+  .board-bottom .player:has(.player-clock) { flex-basis: 100%; flex-wrap: nowrap; }
+  .board-top .player:has(.player-clock) .side-turn { display: none; }
+}
+
