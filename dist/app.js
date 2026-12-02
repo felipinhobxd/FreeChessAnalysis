@@ -2988,6 +2988,8 @@ function stopReview(resumeLive = true) {
   if (resumeLive && tab === 'lines') queueLive();
 }
 
+const deepReviewCache = new WeakMap();
+
 async function runReview() {
   const path = mainPath();
   if (path.length < 2 || review) return;
@@ -3217,11 +3219,18 @@ async function runReview() {
 
           const index = criticalPlan.positions[queueIndex];
           const position = path[index];
+          const history = commands.slice(searchBaseIndexes[index], index);
+          const signature = JSON.stringify([cache, deepDepth, 3, path[searchBaseIndexes[index]].fen, history]);
           const searchHistory = [];
           try {
+            const saved = deepReviewCache.get(position);
+            if (saved?.signature === signature) {
+              deepPositionResults.set(index, saved.result);
+              continue;
+            }
             const raw = await worker.search(
               path[searchBaseIndexes[index]].fen,
-              commands.slice(searchBaseIndexes[index], index),
+              history,
               deepDepth,
               3,
               {
@@ -3250,11 +3259,12 @@ async function runReview() {
               const best = exactLines.some(line => line.pv[0] === raw.best)
                 ? raw.best
                 : exactLines[0].pv[0];
-              deepPositionResults.set(index, {
-                best,
-                lines: exactLines,
-                searchHistory,
-              });
+              const result = { best, lines: exactLines, searchHistory };
+              deepPositionResults.set(index, result);
+              const expectedLines = Math.min(3, new Chess(position.fen).moves().length);
+              if (review === task && exactLines.length === expectedLines) {
+                deepReviewCache.set(position, { signature, result });
+              }
             }
           } catch (error) {
             if (task.controller.signal.aborted) throw error;

@@ -228,7 +228,19 @@ export function classifyReviewMove({
 
   // Decide severe losses before applying book, tactical or positive labels.
   if (loss > LOSS_THRESHOLDS.mistake) return 'blunder';
-  if (chanceLost) return 'chance-lost';
+  if (chanceLost) {
+    // Expected points can compress the swing when a missed tactic also
+    // turns a playable position into a clearly losing one.
+    const beforeCp = moverScore(before, side);
+    const afterCp = moverScore(after, side);
+    if (before?.type === 'cp' && after?.type === 'cp' &&
+        before.depth >= 14 && before.depth === after.depth &&
+        beforeCp !== null && afterCp !== null &&
+        beforeCp >= -100 && afterCp <= -200 && beforeCp - afterCp >= 250) {
+      return 'blunder';
+    }
+    return 'chance-lost';
+  }
   if (opening) return 'theory';
 
   const brilliant = brilliantDecisionEvidence({
