@@ -8,7 +8,7 @@ import { compareSyzygyMove, fetchSyzygyTablebase, syzygyCooldownRemaining, syzyg
 import { moveElapsedTimeDetails, formatElapsedTime } from './move-timing.js';
 import { syncArchive, newSyncCode, syncCodeKey, validCode, prepareSyncArchive } from './study-cloud.js';
 import { missedOpportunity, shortMateAfter, aspectEvidence, aspectGrade } from './review-evidence.js';
-import { analyzePieceSacrifice } from './brilliant-analysis.js';
+import { analyzePieceSacrifice, analyzePromotionSacrifice } from './brilliant-analysis.js';
 import { syncSprites, resetSprites, liftSprite, moveLiftedSprite, releaseLiftedSprite } from './board-motion.js';
 import { Engine, analysisLimits } from './engine.js';
 import { hasBoundedScore, normalizeScoreBound } from './engine-score.js';
@@ -2946,10 +2946,21 @@ function reviewClass(node, before, after, previousBest, runnersUp, index) {
   const accepted = acceptedMove(node.coach, actual);
   const opening = root.fen === new Chess().fen() && loss < 5 &&
     isOpeningTheoryNode(node, isOpeningPosition);
-  const sacrificeEvidence = accepted && !node.forced &&
-    ['n', 'b', 'r', 'q'].includes(node.move.piece)
-      ? analyzePieceSacrifice(Chess, node)
-      : null;
+  let sacrificeEvidence = null;
+  if (accepted && !node.forced) {
+    if (node.move.piece === 'p') {
+      const playedLine = runnersUp.find(line => line.depth === before.depth &&
+        !hasBoundedScore(line) && line.pv?.[0] === actual);
+      sacrificeEvidence = analyzePromotionSacrifice(Chess, node, playedLine);
+      // A fresh search after the move can expose a different legal defence.
+      if (!sacrificeEvidence.qualifies && after.depth === before.depth &&
+          !hasBoundedScore(after) && after.pv?.length >= 4) {
+        sacrificeEvidence = analyzePromotionSacrifice(Chess, node, { pv: [actual, ...after.pv] });
+      }
+    } else if (['n', 'b', 'r', 'q'].includes(node.move.piece)) {
+      sacrificeEvidence = analyzePieceSacrifice(Chess, node);
+    }
+  }
   return classifyReviewMove({
     side: node.move.color,
     before,

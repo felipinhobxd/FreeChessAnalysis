@@ -208,3 +208,44 @@ export function analyzePieceSacrifice(Chess, node) {
     recoveryNodes: recoveryBudget.nodes
   };
 }
+
+/**
+ * Evidence of giving up a different piece to promote a pawn. Requires the
+ * exact engine line for the played move and replays the capture and promotion.
+ */
+export function analyzePromotionSacrifice(Chess, node, playedLine) {
+  const move = node?.move;
+  const rejected = { qualifies: false, reason: 'no-verified-promotion-for-piece' };
+  if (move?.piece !== 'p' || move.captured || move.promotion || node.forced ||
+      playedLine?.pv?.[0] !== uci(move) || playedLine.pv.length < 5) return rejected;
+  // Only a pawn entering its sixth rank can promote twice later.
+  if (move.to[1] !== (move.color === 'w' ? '6' : '3')) return rejected;
+
+  try {
+    const board = new Chess(move.after);
+    const play = index => {
+      const step = playedLine.pv[index];
+      return board.move({ from: step.slice(0, 2), to: step.slice(2, 4), promotion: step[4] });
+    };
+    const capture = play(1);
+    if (!NON_PAWN.has(capture.captured)) return rejected;
+    const advance = play(2);
+    if (advance.from !== move.to || advance.piece !== 'p') return rejected;
+    play(3);
+    const promotion = play(4);
+    if (promotion.from !== advance.to || promotion.piece !== 'p' || !promotion.promotion) return rejected;
+
+    const budget = { nodes: 0, maxNodes: 128, memo: new Map() };
+    if (couldBeSaved(Chess, move.before, capture.to, move.color, uci(move), budget) !== true) return rejected;
+    return {
+      qualifies: true,
+      reason: 'promotion-for-a-voluntary-piece-offer',
+      piece: capture.captured,
+      square: capture.to,
+      acceptingReply: uci(capture),
+      promotion: uci(promotion),
+    };
+  } catch {
+    return rejected;
+  }
+}
