@@ -1019,3 +1019,11 @@ body.focus-board{overflow:hidden}.board-column:fullscreen,body.focus-board .boar
 }
 
 .account-rail-photo:not([hidden]){width:24px;height:24px;border-radius:6px;object-fit:cover;flex:none}.account-rail-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.masthead .rail-bottom { min-width: 0; max-width: 100%; grid-template-columns: minmax(0, 1fr); }
+#account-open { min-width: 0; max-width: 100%; }
+#account-open > .account-rail-name { min-width: 0; font-size: inherit; line-height: 1.3; }
+.member-archive-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-block: 12px; }
+.member-archive-controls label { display: grid; gap: 5px; min-width: 0; }
+.member-archive-controls input { max-width: 100%; }
+.member-archive-controls small { flex-basis: 100%; }
