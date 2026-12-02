@@ -570,6 +570,10 @@ function displayName(color) {
 }
 
 function renderPlayers() {
+  $('choose-player-side').querySelectorAll('button').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.value === playerSide));
+  });
+  $('player-side-label').textContent = playerSide ? 'Seu lado' : 'Qual lado é o seu?';
   const puzzle = activeChallenge();
   const position = shownPosition();
   const orientBlack = puzzle ? puzzle.node.move.color === 'b' : flipped;
@@ -2167,10 +2171,6 @@ function renderReport() {
   renderMoments(path);
   $('review-btn').disabled = path.length === 1 && !review;
   $('review-side').value = reviewSide;
-  $('choose-player-side').querySelectorAll('button').forEach(button => {
-    button.setAttribute('aria-pressed', String(button.value === playerSide));
-  });
-  $('player-side-label').textContent = playerSide ? 'Seu lado' : 'Qual lado é o seu?';
   $('review-filter').hidden = path.length < 2;
   $('review-start').disabled = Boolean(review) || (reviewSide === 'all'
     ? !path.some(node => node.classification) : !reviewHighlights(path, reviewSide, winPercent).length);
