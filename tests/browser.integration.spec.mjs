@@ -460,6 +460,11 @@ test('sharing a side line keeps the original review and puzzle progress in the l
   await expect(page.locator('#white-acc')).toHaveText(/^\d+\.\d%$/);
 
   await page.locator('#tab-puzzles').click();
+  const blackSide = page.locator('#choose-player-side button[value="b"]');
+  await expect(blackSide).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#puzzles').getByRole('button', { name: /Blunder/ })).toHaveCount(0);
+  await blackSide.click();
+  await expect(blackSide).toHaveAttribute('aria-pressed', 'true');
   await page.locator('#puzzles').getByRole('button', { name: /Blunder/ }).click();
   await page.locator('.puzzle-hint-button').click();
   await expect(square(page, 'g7')).toHaveClass(/puzzle-hint-piece/);
