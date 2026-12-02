@@ -3660,6 +3660,7 @@ function currentStudy() {
     name: displayName('w') + ' × ' + displayName('b'),
     date: Date.now(), data, analysis: studyAnalysis,
     metrics: summarizeCurrentReview(path),
+    accuracy: studyAnalysis ? { w: aggregateGameAccuracy(path, 'w', gameTimeClass(gameHeaders)), b: aggregateGameAccuracy(path, 'b', gameTimeClass(gameHeaders)) } : undefined,
     side: reviewSide, drills, panel: tab === 'puzzles' ? 'puzzles' : 'report',
     puzzle: path.findIndex(node => node.id === activePuzzle?.node.id),
   };
@@ -3821,19 +3822,13 @@ async function importFullArchive(file) {
   }
 }
 
-document.addEventListener('account-profile-view', event => {
-  const section = $('account-evolution');
-  section.hidden = !event.detail;
-  if (event.detail && Chess) void renderPlayerHistoryPanel($('account-evolution-content'), true);
-});
 
 async function renderPlayerHistoryPanel(target = $('archive-history-content'), ownProfile = false) {
   target.replaceChildren(element('p', 'Calculando evolução a partir das revisões salvas…', 'muted'));
   const entries = await archiveEntriesForTools();
   const username = readChessProfile()?.username?.trim().toLowerCase();
   const history = summarizePlayerHistory(entries, Chess, ownProfile ? { username, ownSide: true } : {});
-  if (ownProfile && $('account-evolution').hidden) return;
-  target.replaceChildren();
+    target.replaceChildren();
   target.append(element('p',
     'As estatísticas usam somente partidas revisadas e salvas neste navegador. Jogadores são agrupados pelo nome do cabeçalho PGN, que não é uma identidade verificada.',
     'archive-panel-note'
@@ -4503,7 +4498,13 @@ try {
   setGame();
   $('submit').disabled = false;
   $('free-board').disabled = false;
-  restoreFromLink();
+  const study = new URLSearchParams(location.search).get('study');
+  const record = study ? await getStudy(study).catch(() => null) : null;
+  if (record?.data?.pgn) {
+    setGame(record.data, false);
+    setTab('report');
+    if (!restoreStudy(record)) void runReview();
+  } else restoreFromLink();
   addEventListener('hashchange', restoreFromLink);
 } catch (error) {
   reportError(error.message);

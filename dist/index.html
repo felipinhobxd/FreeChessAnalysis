@@ -10,7 +10,7 @@
   <title>Move by Move — Chess Analysis</title>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.js"></script>
-  <script type="module" src="./account.js"></script>
+  <script type="module" src="/account-redirect.js"></script>
 </head>
 <body>
 <div class="language-gate" id="language-gate" role="dialog" aria-modal="true" aria-labelledby="language-title">
@@ -101,7 +101,7 @@
       <button class="nav-button" id="nav-puzzles" type="button"><i data-icon="puzzle" aria-hidden="true"></i> Puzzles</button>
       <button class="nav-button" id="nav-library" type="button"><i data-icon="archive" aria-hidden="true"></i> Arquivo</button>
     </nav>
-    <div class="rail-bottom"><button class="nav-button" id="account-open" type="button"><span aria-hidden="true">♙</span> Minha conta</button><button class="nav-button" id="language-open" type="button" title="Profile &amp; language">Profile &amp; language</button><button class="nav-button" id="settings-btn" title="Configurações"><i data-icon="settings" aria-hidden="true"></i> Ajustes</button>
+    <div class="rail-bottom"><a class="nav-button" id="account-open" href="/member"><span aria-hidden="true">♙</span> Minha conta</a><button class="nav-button" id="language-open" type="button" title="Profile &amp; language">Profile &amp; language</button><button class="nav-button" id="settings-btn" title="Configurações"><i data-icon="settings" aria-hidden="true"></i> Ajustes</button>
     <a class="nav-button credits" href="/notices" title="Créditos e licenças"><i data-icon="info" aria-hidden="true"></i> Créditos</a></div>
   </header>
   <main class="shell">
@@ -256,28 +256,7 @@
     </div>
     
   </main>
-  <dialog id="account" class="account-dialog" aria-labelledby="account-title">
-    <form method="dialog"><div class="dialog-head"><h2 id="account-title">Minha conta</h2><button class="mini" aria-label="Fechar">Fechar</button></div></form>
-    <div class="dialog-body">
-      <form id="account-sign-in">
-        <label for="account-email">Seu e-mail</label>
-        <input id="account-email" type="email" autocomplete="email" required maxlength="254">
-        <button class="primary" type="submit">Enviar link de acesso</button>
-      </form>
-      <form id="account-profile" hidden>
-        <p id="account-address"></p>
-        <label for="account-name">Nome de exibição</label>
-        <input id="account-name" autocomplete="nickname" required maxlength="40">
-        <button class="primary" type="submit">Salvar perfil</button>
-        <button class="mini" id="account-sign-out" type="button">Sair</button>
-      </form>
-      <section id="account-evolution" hidden aria-labelledby="account-evolution-title">
-        <h3 id="account-evolution-title">Minha evolução</h3>
-        <div id="account-evolution-content"></div>
-      </section>
-      <p id="account-status" role="status"></p>
-    </div>
-  </dialog>
+  
   <dialog id="settings"><form method="dialog"><div class="dialog-head"><h2>Configurações</h2><button class="icon-button" aria-label="Fechar"><i data-icon="close" aria-hidden="true"></i></button></div></form><div class="dialog-body">
     <label class="option">Modo do Stockfish <select id="engine-mode"><option value="lite" selected>Lite (recomendado)</option><option value="full">Completo · mais forte (~95 MB)</option><option value="economy">Lite · baixo consumo</option></select></label>
     <p class="muted engine-hint">O Lite é compacto e recomendado. O Completo usa a rede maior e exige mais recursos. O modo econômico mantém o Lite e limita hash e profundidade para reduzir o uso da CPU.</p>

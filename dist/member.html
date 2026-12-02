@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Move by Move</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/member.css"><script type="module" src="/account.js"></script></head>
+<body class="member-page"><header class="member-nav"><a href="/analysis">Move by Move</a><a href="/analysis">Análise</a></header>
+<main id="account" class="account-dialog member-shell">
+<header class="member-hero"><div class="member-avatar"><span id="member-initial" aria-hidden="true">♞</span><img id="member-avatar" alt="" hidden></div><div><h1 id="member-name">Minha conta</h1><p id="member-handle" hidden></p></div></header>
+<div class="member-grid"><section><div class="dialog-body">
+      <form id="account-sign-in">
+        <label for="account-email">Seu e-mail</label>
+        <input id="account-email" type="email" autocomplete="email" required maxlength="254">
+        <button class="primary" type="submit">Enviar link de acesso</button>
+      </form>
+      <form id="account-profile" hidden>
+        <p id="account-address"></p>
+        <label for="account-name">Nome de exibição</label>
+        <input id="account-name" autocomplete="nickname" required maxlength="40">
+        <label for="account-photo">Foto do perfil</label><input id="account-photo" type="file" accept="image/jpeg,image/png,image/webp">
+        <button class="primary" type="submit">Salvar perfil</button>
+        <button class="mini" id="account-sign-out" type="button">Sair</button>
+      </form>
+      <p id="account-status" role="status"></p>
+    </div>
+  </section>
+<section class="member-history" id="member-history" hidden><h2>Minha evolução</h2><div id="member-progress"></div><h2>Histórico de partidas</h2><div id="member-games"></div><h2>Prêmios</h2><ul id="member-awards"></ul></section></div>
+</main></body></html>
