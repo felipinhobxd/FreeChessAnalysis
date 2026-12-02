@@ -3821,11 +3821,18 @@ async function importFullArchive(file) {
   }
 }
 
-async function renderPlayerHistoryPanel() {
-  const target = $('archive-history-content');
+document.addEventListener('account-profile-view', event => {
+  const section = $('account-evolution');
+  section.hidden = !event.detail;
+  if (event.detail && Chess) void renderPlayerHistoryPanel($('account-evolution-content'), true);
+});
+
+async function renderPlayerHistoryPanel(target = $('archive-history-content'), ownProfile = false) {
   target.replaceChildren(element('p', 'Calculando evolução a partir das revisões salvas…', 'muted'));
   const entries = await archiveEntriesForTools();
-  const history = summarizePlayerHistory(entries, Chess);
+  const username = readChessProfile()?.username?.trim().toLowerCase();
+  const history = summarizePlayerHistory(entries, Chess, ownProfile ? { username, ownSide: true } : {});
+  if (ownProfile && $('account-evolution').hidden) return;
   target.replaceChildren();
   target.append(element('p',
     'As estatísticas usam somente partidas revisadas e salvas neste navegador. Jogadores são agrupados pelo nome do cabeçalho PGN, que não é uma identidade verificada.',
@@ -3835,7 +3842,7 @@ async function renderPlayerHistoryPanel() {
     target.append(element('p', 'Ainda não há partidas com análises compatíveis. Conclua e salve algumas revisões para começar o histórico.', 'muted'));
     return;
   }
-  target.append(element('p',
+  if (!ownProfile) target.append(element('p',
     history.eligibleGames + ' partidas incluídas · ' + history.skippedGames + ' sem dados suficientes ou compatíveis.',
     'archive-panel-summary'
   ));
@@ -3891,6 +3898,17 @@ async function renderPlayerHistoryPanel() {
         bars.append(column);
       }
       trend.append(bars);
+      const [previous, latest] = player.months.slice(-2);
+      if (previous && latest && [previous, latest].every(month => month.games >= 3 && month.decisions >= 30)) {
+        const pp = new Intl.NumberFormat(getLanguage(), { style: 'unit', unit: 'percent', signDisplay: 'always', maximumFractionDigits: 1 });
+        if (previous.openingDecisions >= 15 && latest.openingDecisions >= 15) {
+          const delta = latest.openingErrors / latest.openingDecisions -
+            previous.openingErrors / previous.openingDecisions;
+          trend.append(element('p', 'Abertura' + ' · ' + pp.format(delta * 100)));
+        }
+        trend.append(element('p', previous.month + ' → ' + latest.month + ' · ' +
+          pp.format((latest.errorRate - previous.errorRate) * 100)));
+      }
       card.append(trend);
     }
     target.append(card);
@@ -3964,7 +3982,7 @@ async function renderArchive() {
   $('archive-stats').textContent = games.length
     ? [count(games.length, 'partida salva', 'partidas salvas'), count(solved, 'puzzle resolvido', 'puzzles resolvidos'),
       count(attempts, 'tentativa', 'tentativas'),
-      ...(dueCount ? [count(dueCount, translate('revisão pendente'), translate('revisões pendentes'))] : [])].join(' · ') : '';
+      ...(dueCount ? [count(dueCount, 'revisão pendente', 'revisões pendentes')] : [])].join(' · ') : '';
   target.replaceChildren();
   if (!games.length) {
     target.append(element('p', 'As revisões concluídas aparecem aqui automaticamente.', 'muted'));
@@ -3975,7 +3993,7 @@ async function renderArchive() {
     const button = element('button', undefined, 'game-option saved-game');
     button.type = 'button';
     const subtitle = dueItems.length
-      ? dueItems.length + ' ' + translate(dueItems.length === 1 ? 'puzzle para revisar' : 'puzzles para revisar')
+      ? dueItems.length + ' ' + (dueItems.length === 1 ? 'puzzle para revisar' : 'puzzles para revisar')
       : game.analysis ? 'Abrir revisão salva' : 'Abrir partida';
     button.append(element('span', game.name), element('small', subtitle, 'muted'));
     button.onclick = () => {
@@ -4034,8 +4052,8 @@ async function syncStudies() {
     status.textContent = 'Arquivo sincronizado · ' + remote.length + (remote.length === 1 ? ' partida na nuvem.' : ' partidas na nuvem.') +
       (localOnly ? ' ' + localOnly + (localOnly === 1 ? ' revisão ficou' : ' revisões ficaram') + ' somente neste navegador.' : '');
     renderArchive();
-  } catch (error) {
-    status.textContent = error.message || 'Não foi possível sincronizar suas revisões.';
+  } catch {
+    status.textContent = 'Não foi possível sincronizar suas revisões.';
   } finally {
     cloudBusy = false;
     $('cloud-sync').disabled = false;
