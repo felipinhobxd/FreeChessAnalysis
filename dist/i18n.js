@@ -1397,6 +1397,7 @@ const englishReviewPatterns = [
 ];
 
 Object.assign(MESSAGES, {
+  'Precisão local': ['Local accuracy','Precisão local','Precisión local','Précision locale','Lokale Genauigkeit','Precisione locale','Lokale nauwkeurigheid','Локальная точность','本地准确率','ローカル精度','로컬 정확도','Yerel doğruluk','الدقة المحلية','स्थानीय सटीकता'],
   'Tempo gasto': ['Time spent','Tempo gasto','Tiempo empleado','Temps écoulé','Verbrauchte Zeit','Tempo impiegato','Bestede tijd','Затраченное время','用时','考慮時間','소요 시간','Harcanan süre','الوقت المستغرق','लगा समय'],
   'Relógio antes do lance': ['Clock before move','Relógio antes do lance','Reloj antes de la jugada','Temps avant le coup','Restzeit vor dem Zug','Tempo prima della mossa','Klok vóór de zet','Время до хода','走棋前剩余时间','着手前の残り時間','착수 전 남은 시간','Hamle öncesi süre','الوقت قبل النقلة','चाल से पहले बचा समय'],
   'Mais destaques': ['More highlights', 'Mais destaques', 'Más momentos clave', 'Autres moments clés', 'Weitere Schlüsselmomente', 'Altri momenti chiave', 'Meer hoogtepunten', 'Другие ключевые моменты', '更多关键时刻', 'その他の重要局面', '주요 장면 더 보기', 'Diğer önemli anlar', 'المزيد من اللحظات المهمة', 'और अहम क्षण'],

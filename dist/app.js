@@ -973,7 +973,8 @@ function renderMoments(path) {
   $('more-moments').hidden = !other.length;
   if (!other.length) $('more-moments').open = false;
   $('other-moments').replaceChildren();
-  $('moment-count').textContent = (shown.length + other.length) + (shown.length + other.length === 1 ? ' lance' : ' lances');
+  const total = shown.length + other.length;
+  $('moment-count').textContent = total + (total === 1 ? ' lance' : ' lances');
   if (!shown.length) {
     target.replaceChildren(element('p', 'Nenhum momento destacado na análise disponível.', 'muted moments-empty'));
     return;
@@ -989,7 +990,7 @@ function renderMoments(path) {
       element('strong', moveNumber(node) + node.move.san),
       element('small', displayName(node.move.color) + ' · ' + CLASSIFICATIONS[node.classification][1])
     );
-    if (node.chanceLost?.reason) {
+    if (node.classification !== 'blunder' && node.chanceLost?.reason) {
       const proposal = moveSan(Chess, node.parent.fen, node.coach?.best);
       details.append(element('small', [proposal, node.chanceLost.reason].filter(Boolean).join(' · '), 'moment-reason'));
     } else if (node.coach?.best) {

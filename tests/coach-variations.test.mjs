@@ -17,6 +17,8 @@ test('the Fernando game keeps the recorded reply separate from the analysed repl
   assert.equal(guide.reply, '8. d4 Nxc3 9. Qd3');
   assert.match(guide.recommended, /^8\. Qe2 Nd6 9\. Qxe5\+/);
   assert.match(guide.reason, /Qe2.*atração/);
+  const severe = inspectMove(Chess, { ...decision, classification: 'blunder' });
+  assert.match(severe.reason, /capturar um peão com Nxc3/);
   assert.equal(inspectMove(Chess, { ...decision }, gamePath).actual, '');
   assert.equal(inspectMove(Chess, { ...decision, coach: { ...decision.coach, after: { ...after, pv: ['a8a1'] } } }, gamePath).reply, '');
 });

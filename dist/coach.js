@@ -38,23 +38,28 @@ export function inspectMove(Chess, node, gamePath = []) {
   const opponentMate = after.type === 'mate' && after.white * player < 0;
   const missedMate = before.type === 'mate' && before.white * player > 0 && (after.type !== 'mate' || after.white * player < 0);
   const reply = chosenLine.moves[1];
+  const captured = PIECE[reply?.captured];
+  const capture = captured
+    ? 'O adversário podia capturar ' + ('qr'.includes(reply.captured) ? 'uma ' : 'um ') + captured + ' com ' + reply.san + '. '
+    : '';
   const overlap = Math.min(chosenLine.material.length, bestLine.material.length);
   const even = overlap - overlap % 2;
   const extraMaterial = even ? player * (bestLine.material[even - 1] - chosenLine.material[even - 1]) : 0;
   const alreadyLosingToMate = before.type === 'mate' && before.white * player < 0;
 
   let reason;
-  if (node.chanceLost?.kind === 'faster-mate') {
-    const { distance, playedDistance, san } = node.chanceLost;
+  const missed = node.classification === 'blunder' ? null : node.chanceLost;
+  if (missed?.kind === 'faster-mate') {
+    const { distance, playedDistance, san } = missed;
     reason = 'Havia mate em ' + distance + ' com ' + san + '. Depois do lance, o motor aponta mate em ' + (playedDistance - 1) + '.';
-  } else if (node.chanceLost?.kind === 'mate') {
+  } else if (missed?.kind === 'mate') {
     reason = 'Você deixou escapar um mate forçado. A melhor sequência começava com ' + (node.chanceLost.san || proposal) + '.';
-  } else if (node.chanceLost?.kind === 'piece') {
+  } else if (missed?.kind === 'piece') {
     const pieceName = PIECE[node.chanceLost.piece] || 'peça';
     reason = 'Você deixou passar ' + proposal + ', que capturava uma peça sem defesa suficiente (' + pieceName + '). A posição ainda era favorável, mas a oportunidade de ganhar material foi perdida.';
-  } else if (node.chanceLost?.kind === 'attack') {
+  } else if (missed?.kind === 'attack') {
     reason = (proposal ? 'A melhor opção encontrada foi ' + proposal + '. ' : '') + node.chanceLost.reason;
-  } else if (node.chanceLost?.kind === 'advantage') {
+  } else if (missed?.kind === 'advantage') {
     reason = node.chanceLost.reason;
   } else if (!proposal) {
     reason = 'O Stockfish avaliou o lance sem fornecer uma alternativa verificável.';
@@ -69,11 +74,10 @@ export function inspectMove(Chess, node, gamePath = []) {
   } else if (missedMate) {
     reason = proposal + ' iniciava um mate forçado em ' + Math.abs(before.value) + '. Ao jogar ' + node.move.san + ', você perdeu essa sequência.';
   } else if (isTrainingMove(node) && extraMaterial >= 2) {
-    const threat = reply?.captured ? 'A resposta ' + reply.san + ' captura ' + (PIECE[reply.captured] === 'dama' || PIECE[reply.captured] === 'torre' ? 'uma ' : 'um ') + PIECE[reply.captured] + '. ' : '';
-    reason = threat + 'Na continuação analisada, ' + proposal + ' preserva cerca de ' + extraMaterial + ' ponto' + (extraMaterial === 1 ? '' : 's') + ' a mais de material.';
+    reason = capture + 'Na continuação analisada, ' + proposal + ' preserva cerca de ' + extraMaterial + ' ponto' + (extraMaterial === 1 ? '' : 's') + ' a mais de material.';
   } else if (isTrainingMove(node)) {
-    const firstReply = reply ? ' O adversário pode responder com ' + reply.san + '.' : '';
-    reason = 'A avaliação piora para o lado que jogou ' + node.move.san + '.' + firstReply + ' Compare essa sequência com a continuação após ' + proposal + '.';
+    const consequence = capture || (reply ? 'O adversário pode responder com ' + reply.san + '. ' : '');
+    reason = consequence + 'A avaliação piora depois de ' + node.move.san + '. A alternativa encontrada foi ' + proposal + '.';
   } else {
     reason = 'A posição após ' + node.move.san + ' ficou próxima da melhor linha encontrada, que começa com ' + proposal + '.';
   }
