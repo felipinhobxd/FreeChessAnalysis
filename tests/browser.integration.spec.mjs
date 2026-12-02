@@ -615,7 +615,7 @@ test.describe('small-screen game review', () => {
     const start = page.locator('#review-start');
     await expect(start).toBeEnabled({ timeout: 30_000 });
     const ordered = await page.evaluate(() => {
-      const ids = ['chart-wrap', 'white-accuracy-label', 'white-acc', 'class-breakdown', 'white-game-rating', 'phase-insights', 'review-start'];
+      const ids = ['chart-wrap', 'white-accuracy-label', 'white-acc', 'class-breakdown', 'white-game-rating', 'review-start', 'key-moments', 'phase-insights'];
       return ids.every((id, index) => index === 0 ||
         Boolean(document.getElementById(ids[index - 1]).compareDocumentPosition(document.getElementById(id)) & Node.DOCUMENT_POSITION_FOLLOWING));
     });
@@ -637,4 +637,18 @@ test.describe('small-screen game review', () => {
     await expect(activeMove).not.toHaveText(before);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   });
+});
+
+test('Android defaults to Lite even when a native Full engine is available', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.MoveByMoveAndroid = {
+      supportsNativeStockfish: () => true,
+      supportsNativeLiteStockfish: () => true,
+    };
+  });
+  await page.goto('/analysis');
+  await expect(page.locator('input[name="welcome-engine-mode"][value="lite"]')).toBeChecked();
+  await page.locator('#community-consent-decline').click();
+  await page.locator('#language-enter').click();
+  await expect(page.locator('#engine-mode')).toHaveValue('lite');
 });

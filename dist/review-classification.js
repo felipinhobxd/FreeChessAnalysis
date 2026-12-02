@@ -226,10 +226,9 @@ export function classifyReviewMove({
   if (!Number.isFinite(expectedLoss)) return null;
   const loss = expectedLoss * 100;
 
-  // A missed tactical opportunity must not hide a more serious blunder.
-  // Keep the dedicated label for misses whose overall Expected Points loss
-  // remains within the ordinary mistake threshold.
-  if (chanceLost && loss <= LOSS_THRESHOLDS.mistake) return 'chance-lost';
+  // Decide severe losses before applying book, tactical or positive labels.
+  if (loss > LOSS_THRESHOLDS.mistake) return 'blunder';
+  if (chanceLost) return 'chance-lost';
   if (opening) return 'theory';
 
   const brilliant = brilliantDecisionEvidence({
@@ -242,7 +241,7 @@ export function classifyReviewMove({
   // Great is reserved for an accepted, near-unique move in a live position.
   // Equal/near-equal MultiPV choices must not inflate the Great count.
   const margin = multiPvMargin([before, ...alternatives], side);
-  const isCriticalMove = accepted && margin >= 14 &&
+  const isCriticalMove = accepted && loss <= LOSS_THRESHOLDS.good && margin >= 14 &&
     beforeChance > 10 && beforeChance < 90 &&
     afterChance >= Math.max(30, beforeChance - 2);
   if (isCriticalMove) return 'great';

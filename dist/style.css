@@ -261,6 +261,9 @@ body.focus-board{overflow:hidden}.board-column:fullscreen,body.focus-board .boar
 .chart-wrap{position:relative}
 .chart-legend{display:flex;align-items:center;flex-wrap:wrap;gap:5px 11px;margin:1px 0 8px}
 .chart-legend span{display:inline-flex;align-items:center;gap:5px;color:#c5ccbd;font-size:10px;white-space:nowrap}
+.more-moments { margin-top: 8px; }
+.more-moments > summary { cursor: pointer; padding-block: 6px; }
+.more-moments .key-moments { margin-top: 4px; }
 .chart-legend span::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--badge);box-shadow:0 0 0 1px #20261d}
 .chart-tooltip{position:absolute;z-index:5;max-width:min(270px,calc(100% - 16px));padding:6px 9px;border:1px solid #59634f;border-radius:6px;background:#171b16;color:#f4f5ec;font-size:11px;line-height:1.35;box-shadow:0 4px 14px #0007;pointer-events:none;white-space:normal}
 .moments-section{margin:14px 0 2px}
@@ -381,7 +384,7 @@ body.focus-board{overflow:hidden}.board-column:fullscreen,body.focus-board .boar
 .sprite img{position:absolute;inset:4%;width:92%;height:92%;object-fit:contain;filter:drop-shadow(0 1px 1px #14181140)}
 .board-frame:has(#piece-layer .sprite) .square:not(.use-fallback) .piece{opacity:0}
 .square .board-badge,.square .coord{z-index:4}
-.class-blunder{--badge:#98333e;--glyph:#fff4ee}.class-chance-lost{--badge:#ffaaa1;--glyph:#592326}
+.class-blunder{--badge:#ff898d;--glyph:#4d1522}.class-chance-lost{--badge:#d4b3f2;--glyph:#41265e}
 .chart-key{font-size:11px;color:var(--muted)}.chart-key summary,.aspect-row summary{cursor:pointer}
 #chart{height:100px}.chart-key .chart-legend{display:flex;flex-wrap:wrap;gap:5px 12px}
 .aspect-row{border-bottom:1px solid var(--soft-line)}.aspect-row summary,.aspect-columns{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:6px;padding:8px 0;align-items:center}
@@ -556,9 +559,7 @@ body.focus-board{overflow:hidden}.board-column:fullscreen,body.focus-board .boar
 .review-classification { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
 #class-breakdown .badge { width: clamp(28px, 8vw, 34px); height: clamp(28px, 8vw, 34px); }
 #class-table .review-ratings tr:first-child > * { border-top: 1px solid var(--review-line); }
-#class-breakdown .class-chance-lost { --badge: #f2a5a0; --glyph: #4b2024; }
-.chart-marker[data-category="chance-lost"] .badge,
-.chart-key-item.class-chance-lost .badge { background: #f2a5a0; color: #4b2024; }
+
 .rating-details { margin-top: 6px; padding-top: 7px; border-top: 1px solid var(--soft-line); color: var(--muted); font-size: 11px; }
 .rating-details summary { cursor: pointer; }
 .rating-details > a { display: inline-block; margin-top: 7px; color: var(--accent); }

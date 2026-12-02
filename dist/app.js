@@ -5,7 +5,7 @@ import { summarizeCurrentReview, summarizePlayerHistory } from './player-history
 import { exploreSavedOpenings } from './opening-explorer.js';
 import { createLichessOAuthAuthorizationUrl, exchangeLichessOAuthCode, fetchOpeningExplorer, revokeLichessOAuthToken, validateLichessToken } from './opening-explorer-api.js';
 import { compareSyzygyMove, fetchSyzygyTablebase, syzygyCooldownRemaining, syzygyEligibility } from './syzygy-tablebase.js';
-import { moveElapsedTimes, formatElapsedTime } from './move-timing.js';
+import { moveElapsedTimeDetails, formatElapsedTime } from './move-timing.js';
 import { syncArchive, newSyncCode, syncCodeKey, validCode, prepareSyncArchive } from './study-cloud.js';
 import { missedOpportunity, shortMateAfter, aspectEvidence, aspectGrade } from './review-evidence.js';
 import { analyzePieceSacrifice } from './brilliant-analysis.js';
@@ -114,18 +114,10 @@ function saveCommunityConsent(allowed) {
   refreshCommunityConsentUI();
   if (!allowed) clearCommunityQueue();
 }
-function hasNativeStockfish() {
-  try {
-    return typeof globalThis.MoveByMoveAndroid?.supportsNativeStockfish === 'function' &&
-      globalThis.MoveByMoveAndroid.supportsNativeStockfish() === true;
-  } catch {
-    return false;
-  }
-}
 function readEngineChoice() {
   const mode = readStoredPreferences()['engine-mode'];
   if (['lite', 'full', 'economy'].includes(mode)) return mode;
-  return hasNativeStockfish() ? 'full' : 'lite';
+  return 'lite';
 }
 function hasSavedEngineChoice() {
   const mode = readStoredPreferences()['engine-mode'];
@@ -403,14 +395,16 @@ function setGame({ pgn, fen, ply, side } = {}, shouldReview = false) {
   }
   let nextRoot = createPosition(position);
   const newPositions = [nextRoot];
-  const elapsedTimes = pgn !== undefined
-    ? moveElapsedTimes(moves, loader.getComments(), loader.getHeaders().TimeControl)
+  const moveTiming = pgn !== undefined
+    ? moveElapsedTimeDetails(moves, loader.getComments(), loader.getHeaders().TimeControl)
     : [];
   for (const [moveIndex, incoming] of moves.entries()) {
     const move = position.move(moveFromUci(uci(incoming)));
     const parent = newPositions.at(-1);
     const child = createPosition(position, parent, move);
-    if (Number.isFinite(elapsedTimes[moveIndex])) child.elapsedSeconds = elapsedTimes[moveIndex];
+    const timing = moveTiming[moveIndex];
+    if (timing?.seconds != null) child.elapsedSeconds = timing.seconds;
+    if (timing?.clockBefore != null) child.clockBefore = timing.clockBefore;
     parent.children.push(child);
     newPositions.push(child);
   }
@@ -973,13 +967,21 @@ function renderMoments(path) {
   const moments = reviewSide === 'all'
     ? path.slice(1).filter(node => node.coach && (node.terminal || ['blunder','mistake','brilliant','great','chance-lost'].includes(node.classification)))
     : reviewHighlights(path, reviewSide, winPercent);
-  $('moment-count').textContent = moments.length + (moments.length === 1 ? ' lance' : ' lances');
-  if (!moments.length) {
+  const top = reviewHighlights(path, reviewSide, winPercent, 3);
+  const shown = top.length ? top : moments.slice(0, 3);
+  const other = moments.filter(node => !shown.includes(node));
+  $('more-moments').hidden = !other.length;
+  if (!other.length) $('more-moments').open = false;
+  $('other-moments').replaceChildren();
+  const total = shown.length + other.length;
+  $('moment-count').textContent = total + (total === 1 ? ' lance' : ' lances');
+  if (!shown.length) {
     target.replaceChildren(element('p', 'Nenhum momento destacado na análise disponível.', 'muted moments-empty'));
     return;
   }
   const fragment = document.createDocumentFragment();
-  for (const node of moments) {
+  const remainder = document.createDocumentFragment();
+  for (const node of [...shown, ...other]) {
     const row = element('button', undefined, 'moment-row class-' + node.classification);
     row.type = 'button';
     row.append(badge(node.classification));
@@ -988,8 +990,9 @@ function renderMoments(path) {
       element('strong', moveNumber(node) + node.move.san),
       element('small', displayName(node.move.color) + ' · ' + CLASSIFICATIONS[node.classification][1])
     );
-    if (node.chanceLost?.reason) {
-      details.append(element('small', node.chanceLost.reason, 'moment-reason'));
+    if (node.classification !== 'blunder' && node.chanceLost?.reason) {
+      const proposal = moveSan(Chess, node.parent.fen, node.coach?.best);
+      details.append(element('small', [proposal, node.chanceLost.reason].filter(Boolean).join(' · '), 'moment-reason'));
     } else if (node.coach?.best) {
       const guide = node.momentCoach === node.coach ? node.momentGuide : inspectMove(Chess, node);
       node.momentCoach = node.coach; node.momentGuide = guide;
@@ -998,9 +1001,10 @@ function renderMoments(path) {
     row.append(details, icon('next'));
     row.title = 'Ir para ' + moveNumber(node) + node.move.san;
     row.onclick = () => selectReviewMove(node);
-    fragment.append(row);
+    (shown.includes(node) ? fragment : remainder).append(row);
   }
   target.replaceChildren(fragment);
+  $('other-moments').replaceChildren(remainder);
 }
 
 function renderRatingEstimates(path) {
@@ -1841,7 +1845,8 @@ function selectReviewMove(node) {
 
 function startGuidedReview() {
   const path = mainPath();
-  selectReviewMove(reviewSide === 'all' ? path.find(isTrainingMove) || path[1] : reviewHighlights(path, reviewSide, winPercent)[0]);
+  const [first] = reviewHighlights(path, reviewSide, winPercent, 3);
+  selectReviewMove(first ?? (reviewSide === 'all' ? path[1] : null));
   if (matchMedia('(max-width: 820px)').matches) {
     $('board-area').scrollIntoView({ block: 'start' });
   } else {
@@ -2236,13 +2241,19 @@ function renderCoach(node, path) {
     element('span', evaluationLabel(reviewed.evaluation), 'move-detail-eval'));
   detail.append(head);
 
-  const guide = reviewed.coach?.best ? inspectMove(Chess, reviewed) : null;
+  const guide = reviewed.coach?.best ? inspectMove(Chess, reviewed, path) : null;
   const reason = guide?.reason || (reviewed.scoreBounded
     ? translate('O Stockfish retornou um limite de avaliação, não um valor exato. Este lance ficou sem classificação para evitar uma conclusão incorreta.')
     : reviewed.move
       ? 'A explicação aparece quando esta posição for revisada.'
       : 'Selecione um lance no histórico ou no gráfico.');
   detail.append(element('p', reason, 'coach-reason'));
+  const elapsed = formatElapsedTime(reviewed.elapsedSeconds);
+  const startingClock = formatElapsedTime(reviewed.clockBefore);
+  const clockLabels = [];
+  if (elapsed) clockLabels.push(translate('Tempo gasto') + ' ' + elapsed);
+  if (startingClock) clockLabels.push(translate('Relógio antes do lance') + ' ' + startingClock);
+  if (clockLabels.length) detail.append(element('p', clockLabels.join(' · '), 'muted'));
   if (demo) {
     const frame = demo.frames[demo.index];
     detail.append(element('p', frame === reviewed.parent ? 'Posição antes do lance' : 'No tabuleiro: ' + moveNumber(frame) + ' ' + frame.move.san, 'coach-preview'));
@@ -2277,7 +2288,8 @@ function renderCoach(node, path) {
     flow.append(element('span', 'Antes ' + evaluationLabel(guide.before)),
       element('span', 'Depois ' + evaluationLabel(guide.after)));
     explanation.append(flow);
-    appendCoachLine(explanation, 'Na partida', guide.chosen);
+    appendCoachLine(explanation, 'Na partida', guide.actual);
+    appendCoachLine(explanation, 'Resposta possível do motor', guide.reply);
     appendCoachLine(explanation, 'Melhor linha', guide.recommended);
   }
   if (guide?.proposal && guide.played !== guide.proposal) {

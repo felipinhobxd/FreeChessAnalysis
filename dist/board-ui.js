@@ -29,17 +29,17 @@ const paths = {
   settings: 'M4 7h16M4 17h16M9 4v6m6 4v6',
   share: 'M13 5h6v6m0-6-9 9m6-1v6H5V8h6',
   layers: 'm12 3 9 5-9 5-9-5zm-8 9 8 4 8-4m-16 4 8 4 8-4',
-  brilliant: 'm3 9 4-5h10l4 5-9 11zM3 9h18m-12-5-2 5 5 11 5-11-2-5',
+  brilliant: 'M3.5 9 7.5 4.5h9l4 4.5-8.5 10-8.5-10ZM4 9h16M9 4.5 7.8 9 12 19l4.2-10L15 4.5M19.5 2v3m-1.5-1.5h3',
   critical: 'm13 2-8 12h6l-1 8 9-12h-6z',
-  best: 'm12 2.5 2.8 5.7 6.2.9-4.5 4.4 1 6.2-5.5-2.9-5.5 2.9 1-6.2L3 9.1l6.2-.9z',
-  excellent: 'm3 13 3.5 3.5L15 7m-4 8 2 2 8-10',
-  good: 'm5 12 4 4 10-9',
-  inaccuracy: 'M4 15 9 9l5 6 6-7',
-  mistake: 'M7.5 8a4.5 4.5 0 0 1 9 0c0 3.5-4.5 3.5-4.5 7m0 4v.25',
-  great: 'M12 4v10m0 5v.2',
-  'chance-lost': 'm7 7 10 10m0-10L7 17',
-  blunder: 'M8 4v10m0 5v.2M16 4v10m0 5v.2',
-  theory: 'M12 6c-3-2-6-2-9-1v13c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zm0 0v13',
+  best: 'M12 3l2.6 5.5 6 .8-4.4 4.3 1 6.1-5.2-2.9-5.2 2.9 1-6.1-4.4-4.3 6-.8L12 3Z',
+  excellent: 'm3.5 12.5 4 4L16 7m-3.5 8 1.5 1.5L21 8',
+  good: 'm5 12.5 4.2 4.2L19 7.2',
+  inaccuracy: 'm4 8 5 5 4-4 6 7m-4 0h4v-4',
+  mistake: 'M8 8a4 4 0 0 1 8 0c0 3-4 3.5-4 6.5m0 4.5v.1',
+  great: 'M12 4.5v9.5m0 4.5v.1',
+  'chance-lost': 'M12 4v3m0 10v3M4 12h3m10 0h3M9 9l6 6m0-6-6 6',
+  blunder: 'M12 4 3.5 19h17L12 4Zm0 5.5v3.8m0 2.8v.1',
+  theory: 'M12 6.5C9 4.7 6 4.4 3.5 5.3v12c3-1 5.9-.6 8.5 1.2 2.6-1.8 5.5-2.2 8.5-1.2v-12C18 4.4 15 4.7 12 6.5Zm0 0v12',
   mate: 'm3 7 5 4 4-6 4 6 5-4-2 10H5zm3 13h12',
 };
 
@@ -48,7 +48,7 @@ export function icon(name) {
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('fill', 'none');
   svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', ['good','excellent','inaccuracy','mistake','blunder','great','chance-lost'].includes(name) ? '2.8' : '1.8');
+  svg.setAttribute('stroke-width', ['good','excellent','inaccuracy','mistake','blunder','great','chance-lost'].includes(name) ? '2.35' : '1.8');
   svg.setAttribute('stroke-linecap', 'round');
   svg.setAttribute('stroke-linejoin', 'round');
   svg.setAttribute('aria-hidden', 'true');

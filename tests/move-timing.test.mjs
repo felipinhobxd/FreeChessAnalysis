@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
-import { moveElapsedTimes, formatElapsedTime } from '../dist/move-timing.js';
+import { moveElapsedTimeDetails, moveElapsedTimes, formatElapsedTime } from '../dist/move-timing.js';
 
 const moves = [
-  { color: 'w', after: 'fen-1' },
+  { color: 'w', before: new Chess().fen(), after: 'fen-1' },
   { color: 'b', after: 'fen-2' },
   { color: 'w', after: 'fen-3' },
   { color: 'b', after: 'fen-4' },
@@ -28,14 +28,14 @@ test('clock annotations use the starting clock and increment when available', ()
   assert.deepEqual(times, [7, 8, 13.5, 12]);
 });
 
-test('without a simple time control the first clock per side is a baseline only', () => {
+test('without a simple time control clock deltas cannot assume a zero increment', () => {
   const times = moveElapsedTimes(moves, [
     { fen: 'fen-1', comment: '[%clk 0:04:58]' },
     { fen: 'fen-2', comment: '[%clk 0:04:57]' },
     { fen: 'fen-3', comment: '[%clk 0:04:40]' },
     { fen: 'fen-4', comment: '[%clk 0:04:40]' },
   ]);
-  assert.deepEqual(times, [null, null, 18, 17]);
+  assert.deepEqual(times, [null, null, null, null]);
 });
 
 test('a missing clock breaks the chain instead of attributing multiple moves to one', () => {
@@ -66,6 +66,15 @@ test('malformed, negative and excessive values are ignored', () => {
     { fen: 'fen-3', comment: '[%emt 2:00:00]' },
   ]);
   assert.deepEqual(times, [null, null, null]);
+});
+
+test('a PGN fragment does not infer its initial clock and uses later trusted anchors', () => {
+  const fragment = [ { ...moves[0], before: undefined }, moves[2] ];
+  const times = moveElapsedTimeDetails(fragment, [
+    { fen: 'fen-1', comment: '[%clk 0:01:54]' },
+    { fen: 'fen-3', comment: '[%clk 0:01:47]' },
+  ], '300+2');
+  assert.deepEqual(times, [null, { seconds: 9, source: 'clk', clockBefore: 114 }]);
 });
 
 test('formatting stays compact for move-list badges', () => {

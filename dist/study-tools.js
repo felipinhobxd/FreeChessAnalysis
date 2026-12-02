@@ -17,7 +17,7 @@ export function parseGameLink(input) {
 
 const weights = { blunder: 28, 'chance-lost': 23, mistake: 15, inaccuracy: 5 };
 
-export function reviewHighlights(path, side, chance) {
+export function reviewHighlights(path, side, chance, limit = 5) {
   const choices = path.flatMap((node, index) => {
     if (!isTrainingMove(node) || (side !== 'all' && node.move.color !== side)) return [];
     const sign = node.move.color === 'w' ? 1 : -1;
@@ -26,7 +26,7 @@ export function reviewHighlights(path, side, chance) {
     return [{ node, index, value: swing + weights[node.classification] + (mate === 1 ? 12 : mate === 2 ? 6 : 0) }];
   });
   return choices.sort((a, b) => b.value - a.value || a.index - b.index)
-    .slice(0, 5).sort((a, b) => a.index - b.index).map(item => item.node);
+    .slice(0, limit).sort((a, b) => a.index - b.index).map(item => item.node);
 }
 
 export function validStudy(record) {
