@@ -789,11 +789,25 @@ function commitMoves(moves) {
   goTo(parent);
 }
 
+const badgeViewBoxes = {
+  brilliant: '0.25 -1.5 24 24',
+  excellent: '0.25 -0.25 24 24',
+  theory: '0 -0.346 24 24',
+  best: '0 -0.65 24 24',
+  great: '0 -0.45 24 24',
+  good: '0 -0.05 24 24',
+  inaccuracy: '-0.5 0 24 24',
+  mistake: '0 -0.45 24 24',
+  blunder: '0 -0.5 24 24',
+};
+
 function badge(key) {
   const value = CLASSIFICATIONS[key];
   if (!value) return null;
   const node = element('span', undefined, 'badge class-' + key);
-  node.append(icon(key));
+  const glyph = icon(key);
+  if (badgeViewBoxes[key]) glyph.setAttribute('viewBox', badgeViewBoxes[key]);
+  node.append(glyph);
   node.title = value[1];
   node.setAttribute('aria-label', value[1]);
   return node;
