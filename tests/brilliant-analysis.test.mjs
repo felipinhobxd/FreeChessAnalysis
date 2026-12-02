@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
-import { analyzePieceSacrifice } from '../dist/brilliant-analysis.js';
+import { analyzePieceSacrifice, analyzePromotionSacrifice } from '../dist/brilliant-analysis.js';
 
 function played(fen, san, extra = {}) {
   const board = new Chess(fen);
@@ -63,4 +63,17 @@ test('fails closed when the source position or move is incomplete', () => {
   assert.equal(analyzePieceSacrifice(Chess, {
     move: { color: 'w', piece: 'n', from: 'c3', to: 'd5' }
   }).reason, 'missing-position');
+});
+
+test('recognizes the verified knight-for-promotion sacrifice in a real endgame', () => {
+  const node = played('8/1B6/7b/p1P5/3k2p1/2N5/5P2/6K1 w - - 3 40', 'c6');
+  const line = { pv: ['c5c6', 'd4c3', 'c6c7', 'h6d2', 'c7c8q'] };
+  const evidence = analyzePromotionSacrifice(Chess, node, line);
+  assert.equal(evidence.qualifies, true);
+  assert.equal(evidence.piece, 'n');
+  assert.equal(evidence.promotion, 'c7c8q');
+  assert.equal(analyzePromotionSacrifice(Chess, { ...node, forced: true }, line).qualifies, false);
+  assert.equal(analyzePromotionSacrifice(Chess, node, { pv: line.pv.slice(0, 4) }).qualifies, false);
+  assert.equal(analyzePromotionSacrifice(Chess, node, { pv: ['c5c6', 'g4g3', 'c6c7', 'h6d2', 'c7c8q'] }).qualifies, false);
+  assert.equal(analyzePromotionSacrifice(Chess, node, { pv: ['c5c6', 'd4c3', 'c6c7', 'h6d2', 'c7e8q'] }).qualifies, false);
 });
