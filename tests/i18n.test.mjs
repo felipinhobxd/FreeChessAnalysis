@@ -73,3 +73,66 @@ test('newly completed UI entries no longer use the English-only fallback', () =>
     }
   }
 });
+
+const dynamicLibraryCopy = [
+  '4 partidas incluídas · 2 sem dados suficientes ou compatíveis.',
+  '3 partidas salvas · 2 puzzles resolvidos · 4 tentativas',
+  '3 partidas identificadas · 1 sem abertura confirmada.',
+  '3 partidas · 3 resultados conhecidos',
+  'Arquivo sincronizado · 2 partidas na nuvem. 1 revisão ficou somente neste navegador.',
+  '2 partidas na nuvem.',
+  '1 partida na nuvem.',
+  '3 revisões verificadas. O arquivo local foi atualizado.',
+  '5 revisões exportadas com análises e progresso dos puzzles.',
+  'Minha conta',
+  'Não foi possível abrir sua sessão. Tente novamente.',
+  'Aguarde um pouco antes de tentar novamente.',
+  'Não foi possível concluir. Tente novamente.',
+  'Digite um nome para o perfil.',
+  'Não foi possível encerrar a sessão. Tente novamente.',
+];
+
+const staticInterfaceCopy = [
+  'Máxima potência · usa más CPU, memoria y batería',
+  'Engine compatibility:',
+  'Community contributions currently accept reviews produced by the browser\'s Stockfish 19.0.1 build. Reviews produced by the native Stockfish 19 Android engine stay on the device and are not submitted to this dataset.',
+  'Your profile is stored only in this browser. You can edit it later from Profile & language.',
+  'Profile & language',
+  'Qual lado é o seu?',
+  'Jogador do Chess.com (opcional)',
+  'Os momentos importantes aparecerão depois da revisão.',
+  'Desempenho por área',
+  'A revisão mostrará abertura, táticas, estratégia, final e princípios.',
+  'Navegação principal',
+  'Reprodução automática',
+];
+
+test('dynamic Library counts, sync feedback and account errors are fully localized', () => {
+  const languages = languageOptions().map(language => language.code);
+  for (const source of dynamicLibraryCopy) {
+    const english = translateForLanguage(source, 'en');
+    for (const language of languages) {
+      const translated = translateForLanguage(source, language);
+      assert.ok(translated && translated.trim(), `Empty ${language} translation: ${source}`);
+      if (language !== 'en' && language !== 'pt-BR') {
+        assert.notEqual(translated, source, `Portuguese leaked into ${language}: ${source}`);
+        assert.notEqual(translated, english, `English leaked into ${language}: ${source}`);
+      }
+    }
+  }
+});
+
+test('first-visit and static interface helper text has localized translations', () => {
+  for (const source of staticInterfaceCopy) {
+    const english = translateForLanguage(source, 'en');
+    const french = translateForLanguage(source, 'fr');
+    assert.ok(english && english.trim(), `Missing English translation: ${source}`);
+    assert.ok(french && french.trim(), `Missing French translation: ${source}`);
+    if (source !== 'Engine compatibility:' &&
+        source !== 'Community contributions currently accept reviews produced by the browser\'s Stockfish 19.0.1 build. Reviews produced by the native Stockfish 19 Android engine stay on the device and are not submitted to this dataset.' &&
+        source !== 'Profile & language') {
+      assert.notEqual(french, source, `Portuguese or English leaked into French: ${source}`);
+    }
+    assert.notEqual(french, english, `English fallback in French: ${source}`);
+  }
+});
