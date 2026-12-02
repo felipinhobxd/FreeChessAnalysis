@@ -105,6 +105,12 @@ const staticInterfaceCopy = [
   'A revisão mostrará abertura, táticas, estratégia, final e princípios.',
   'Navegação principal',
   'Reprodução automática',
+  'Minha conta',
+  'Seu e-mail',
+  'Enviar link de acesso',
+  'Nome de exibição',
+  'Salvar perfil',
+  'Sair',
 ];
 
 test('dynamic Library counts, sync feedback and account errors are fully localized', () => {
