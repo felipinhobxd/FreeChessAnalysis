@@ -1,3 +1,4 @@
+import { persistentKey, readSession, persistSession, removeSession, sessionEnded } from './account-session.js';
 import { profileHandle, readRailProfile, updateRail, validAvatar } from './account-rail.js';
 import { loadMemberArchive, memberGameKey } from './member-archive.js';
 import { renderMemberProgress } from './member-progress-view.js';
@@ -7,17 +8,14 @@ import { listStudies } from './study-storage.js';
 initLanguage();
 const endpoint = 'https://iqlfryqkbmadmirkxlvv.supabase.co/auth/v1';
 const publicKey = 'sb_publishable_aibr2XZrnl8UOewm8sc3Jg_7BUDQTxG';
-const sessionKey = 'move-by-move/account-session/v1';
 const signIn = document.getElementById('account-sign-in');
 const profile = document.getElementById('account-profile');
 const status = document.getElementById('account-status');
 const name = document.getElementById('account-name');
-const persistentKey = 'move-by-move/account-session/v2';
-function readSession() {
-  try { return JSON.parse(localStorage.getItem(persistentKey)); } catch { return null; }
-}
+const retrySession = document.getElementById('account-retry');
+retrySession?.addEventListener('click', () => void loadUser());
 let session = readSession();
-let token = session?.access_token ?? sessionStorage.getItem(sessionKey);
+let token = session?.access_token;
 let refreshRequest;
 let archiveRequest;
 let identityRequest = 0;
@@ -25,10 +23,7 @@ let identityRequest = 0;
 function saveSession(value) {
   session = value;
   token = value.access_token;
-  if (value.refresh_token) {
-    try { localStorage.setItem(persistentKey, JSON.stringify(value)); } catch { /* Storage unavailable. */ }
-  }
-  sessionStorage.setItem(sessionKey, token);
+  persistSession(value);
 }
 
 async function refreshSession(expiredToken) {
@@ -40,10 +35,11 @@ async function refreshSession(expiredToken) {
         return;
       }
       const refreshToken = stored?.refresh_token ?? session?.refresh_token;
-      if (!refreshToken) throw new Error('401');
-      saveSession(await auth('/token?grant_type=refresh_token', {
+      if (!refreshToken) throw Object.assign(new Error('Session expired'), { code: 'missing_refresh_token' });
+      const renewed = await auth('/token?grant_type=refresh_token', {
         method: 'POST', authenticated: false, body: { refresh_token: refreshToken },
-      }));
+      });
+      if (token === expiredToken) saveSession(renewed);
     };
     refreshRequest = (navigator.locks
       ? navigator.locks.request(persistentKey, refresh)
@@ -53,12 +49,13 @@ async function refreshSession(expiredToken) {
 }
 window.addEventListener('storage', event => {
   if (event.key !== persistentKey) return;
+  if (!event.newValue) {
+    clearSession();
+    return;
+  }
   session = readSession();
   token = session?.access_token ?? null;
-  if (!token) {
-    sessionStorage.removeItem(sessionKey);
-    displayUser(null);
-  } else void loadUser();
+  if (token) void loadUser();
 });
 
 async function auth(path, { method = 'GET', body, authenticated = true, retry = true } = {}) {
@@ -73,16 +70,16 @@ async function auth(path, { method = 'GET', body, authenticated = true, retry = 
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(15000),
   });
-  if (response.status === 401 && authenticated && retry && session?.refresh_token) {
-    try {
-      await refreshSession(requestToken);
-    } catch (error) {
-      if (['400', '401', '403'].includes(error.message)) clearSession();
-      throw error;
+  if (!response.ok) {
+    const detail = await response.json().catch(() => ({}));
+    const error = Object.assign(new Error(String(response.status)), { code: detail.error_code ?? detail.code });
+    if (authenticated && retry && requestToken &&
+      (response.status === 401 || (response.status === 403 && (sessionEnded(error) || error.code === 'bad_jwt')))) {
+      if (token === requestToken) await refreshSession(requestToken);
+      if (token) return auth(path, { method, body, authenticated, retry: false });
     }
-    return auth(path, { method, body, authenticated, retry: false });
+    throw error;
   }
-  if (!response.ok) throw new Error(String(response.status));
   return response.status === 204 ? null : response.json();
 }
 
@@ -121,22 +118,27 @@ function clearSession() {
   identityRequest++;
   token = null;
   session = null;
-  try { localStorage.removeItem(persistentKey); } catch { /* Storage unavailable. */ }
-  sessionStorage.removeItem(sessionKey);
+  removeSession();
+  if (retrySession) retrySession.hidden = true;
   displayUser(null);
 }
 
 async function loadUser() {
   if (!token) return;
   const request = ++identityRequest;
+  retrySession.hidden = true;
+  status.textContent = '';
   const studies = listStudies().catch(() => []);
   try {
     const user = await auth('/user');
     if (token && request === identityRequest) displayUser(user, studies);
   } catch (error) {
     if (request !== identityRequest) return;
-    if (['401', '403'].includes(error.message)) clearSession();
-    signIn.hidden = false;
+    if (sessionEnded(error)) {
+      clearSession();
+      return;
+    }
+    if (retrySession) retrySession.hidden = false;
     status.textContent = 'Não foi possível abrir sua sessão. Tente novamente.';
   }
 }
@@ -195,12 +197,9 @@ document.getElementById('account-sign-out').onclick = async () => {
 
 const callback = new URLSearchParams(location.hash.slice(1));
 if (callback.get('type') === 'magiclink' || callback.get('type') === 'signup') {
-  history.replaceState(history.state, '', location.pathname + location.search);
   const accessToken = callback.get('access_token');
-  if (accessToken) {
-    saveSession({ access_token: accessToken, refresh_token: callback.get('refresh_token') });
-
-  }
+  if (accessToken) saveSession({ access_token: accessToken, refresh_token: callback.get('refresh_token') });
+  history.replaceState(history.state, '', location.pathname + location.search);
 }
 if (token) {
   const cached = readRailProfile();
