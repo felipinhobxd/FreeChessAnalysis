@@ -21,7 +21,7 @@ createServer(async (request, response) => {
       response.writeHead(308, { Location: '/analysis' }).end();
       return;
     }
-    const route = ['/', '/analysis'].includes(path) ? '/index.html' : path === '/notices' ? '/notices.html' : path;
+    const route = ['/', '/analysis'].includes(path) ? '/index.html' : path === '/notices' ? '/notices.html' : /^\/member(?:\/[a-z0-9_-]+)?$/.test(path) ? '/member.html' : path;
     const file = resolve(root, '.' + route);
     if (!file.startsWith(root + sep) || !statSync(file).isFile()) throw new Error('missing');
     response.setHeader('Content-Type', types[extname(file)] || 'application/octet-stream');
