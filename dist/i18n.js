@@ -1891,6 +1891,89 @@ Object.assign(MESSAGES, {
   "Não foi possível encerrar a sessão. Tente novamente.": ["Could not sign out. Try again.","Não foi possível encerrar a sessão. Tente novamente.","No se pudo cerrar la sesión. Inténtalo de nuevo.","Impossible de fermer la session. Réessayez.","Du konntest nicht abgemeldet werden. Versuche es erneut.","Impossibile terminare la sessione. Riprova.","Uitloggen is niet gelukt. Probeer het opnieuw.","Не удалось завершить сеанс. Повторите попытку.","无法退出登录。请重试。","サインアウトできませんでした。もう一度お試しください。","로그아웃하지 못했습니다. 다시 시도하세요.","Oturum kapatılamadı. Tekrar deneyin.","تعذر تسجيل الخروج. حاول مرة أخرى.","साइन आउट नहीं हो सका। फिर से प्रयास करें।"]
 });
 
+Object.assign(MESSAGES, {
+  "No tabuleiro: ": [
+    "On the board: ",
+    "No tabuleiro: ",
+    "En el tablero: ",
+    "Sur l’échiquier : ",
+    "Auf dem Brett: ",
+    "Sulla scacchiera: ",
+    "Op het bord: ",
+    "На доске: ",
+    "棋盘上：",
+    "盤上：",
+    "보드에서: ",
+    "Tahtada: ",
+    "على الرقعة: ",
+    "बोर्ड पर: "
+  ],
+  "Melhor": [
+    "Best",
+    "Melhor",
+    "Mejor",
+    "Meilleur",
+    "Bester Zug",
+    "Migliore",
+    "Beste zet",
+    "Лучший ход",
+    "最佳",
+    "最善手",
+    "최선",
+    "En iyi",
+    "الأفضل",
+    "सर्वश्रेष्ठ"
+  ],
+  "Bom": [
+    "Good",
+    "Bom",
+    "Buena",
+    "Bon coup",
+    "Gut",
+    "Buona",
+    "Goede zet",
+    "Хороший ход",
+    "好棋",
+    "良い手",
+    "좋은 수",
+    "İyi",
+    "جيد",
+    "अच्छी चाल"
+  ],
+  "Vez de jogar": [
+    "To move",
+    "Vez de jogar",
+    "Turno de jugar",
+    "Au trait",
+    "Am Zug",
+    "Al tratto",
+    "Aan zet",
+    "Очередь хода",
+    "轮到走棋",
+    "手番",
+    "둘 차례",
+    "Hamle sırası",
+    "الدور للعب",
+    "चाल की बारी"
+  ],
+  "Abrir partida": [
+    "Open game",
+    "Abrir partida",
+    "Abrir la partida",
+    "Ouvrir la partie",
+    "Partie öffnen",
+    "Apri partita",
+    "Partij openen",
+    "Открыть партию",
+    "打开对局",
+    "対局を開く",
+    "경기 열기",
+    "Oyunu aç",
+    "افتح المباراة",
+    "खेल खोलें"
+  ]
+});
+
 partialKeys = Object.keys(MESSAGES).filter(key => key.length > 3 && key !== 'Melhor').sort((a, b) => b.length - a.length);
 
 export function translationDiagnostics() {
