@@ -916,8 +916,9 @@ function renderChart() {
   const segments = [];
   let segment = [];
   for (const [index, node] of nodes.entries()) {
-    if (node.evaluation && !hasBoundedScore(node.evaluation)) {
-      segment.push({ node, x: chartX(index, nodes.length, width), y: y(node.evaluation) });
+    const evaluation = review?.preview?.get(node) ?? node.evaluation;
+    if (evaluation && !hasBoundedScore(evaluation)) {
+      segment.push({ node, x: chartX(index, nodes.length, width), y: y(evaluation) });
     } else if (segment.length) {
       segments.push(segment);
       segment = [];
@@ -3068,6 +3069,31 @@ async function runReview() {
     const useParallelLite = setting('engine-mode') === 'lite' &&
       profile.threads === 1 && !profile.native && liteReviewWorkerCount() > 1 &&
       uncachedPositions >= 8;
+    // Long games get a quick graph. Keep preview scores out of the nodes so
+    // they never grade moves, seed caches or enter saved/community reviews.
+    if (uncachedPositions >= 50 && depth > 7) {
+      task.preview = new Map();
+      let nextPreviewPaint = 0;
+      for (const [index, node] of path.entries()) {
+        if (review !== task) return;
+        if (!node.terminal && !reviewLinesFor(node.reviewData, cache, depth, 3)) {
+          const base = searchBaseIndexes[index];
+          const raw = await engine.search(path[base].fen, commands.slice(base, index), 7, 1, {
+            signal: task.controller.signal,
+          });
+          if (review !== task) return;
+          const line = raw.lines?.[0];
+          if (line && !hasBoundedScore(line)) task.preview.set(node, normalizeLine(line, node));
+        }
+        if (performance.now() >= nextPreviewPaint || index === path.length - 1) {
+          $('report-status').textContent = translate('Prévia do gráfico') + ' · ' +
+            (index + 1) + '/' + path.length;
+          if (tab === 'report') renderChart();
+          nextPreviewPaint = performance.now() + 100;
+        }
+      }
+    }
+
     // Fewer expensive DOM rebuilds keep the main thread responsive while both
     // WebAssembly workers are using CPU time on mobile devices.
     const renderInterval = useParallelLite ? 240 : 100;
@@ -3164,6 +3190,7 @@ async function runReview() {
         }
         if (review !== task) return;
 
+        task.preview?.delete(node);
         positionResults[index] = result;
         node.evaluation = result.lines[0];
         node.lines = result.lines;
@@ -3178,7 +3205,8 @@ async function runReview() {
         completedPositions++;
         progress.value = completedPositions;
         $('report-status').textContent =
-          'Avaliando ' + completedPositions + ' de ' + path.length + ' posições…';
+          'Avaliando ' + completedPositions + ' de ' + path.length + ' posições…' +
+          (task.preview?.size ? ' · ' + translate('Gráfico provisório') : '');
 
         const cursorReady = node === cursor ||
           (path[index + 1] === cursor && gradedMoves.has(index + 1));
