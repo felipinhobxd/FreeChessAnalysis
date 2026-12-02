@@ -12,7 +12,7 @@ import { analyzePieceSacrifice, analyzePromotionSacrifice } from './brilliant-an
 import { syncSprites, resetSprites, liftSprite, moveLiftedSprite, releaseLiftedSprite } from './board-motion.js';
 import { Engine, analysisLimits } from './engine.js';
 import { hasBoundedScore, normalizeScoreBound } from './engine-score.js';
-import { isMobileReviewDevice, mobileReviewWorkerCount } from './mobile-review.js';
+import { isMobileReviewDevice, liteReviewWorkerCount } from './mobile-review.js';
 import { compactSearchPosition, isIrreversibleTransition } from './engine-position.js';
 import { liveLinesFor, reviewLinesFor, reviewDataFromLive } from './analysis-reuse.js';
 import { selectCriticalReanalysis } from './critical-reanalysis.js';
@@ -3024,7 +3024,7 @@ async function runReview() {
     const uncachedPositions = path.reduce((count, node) =>
       count + (!node.terminal && !reviewLinesFor(node.reviewData, cache, depth, 3) ? 1 : 0), 0);
     const useParallelLite = setting('engine-mode') === 'lite' &&
-      profile.threads <= 1 && isMobileReviewDevice() && mobileReviewWorkerCount() > 1 &&
+      profile.threads === 1 && !profile.native && liteReviewWorkerCount() > 1 &&
       uncachedPositions >= 8;
     // Fewer expensive DOM rebuilds keep the main thread responsive while both
     // WebAssembly workers are using CPU time on mobile devices.
