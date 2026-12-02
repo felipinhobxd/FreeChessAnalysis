@@ -4505,6 +4505,9 @@ try {
     setTab('report');
     if (!restoreStudy(record)) void runReview();
   } else restoreFromLink();
+  const section = new URLSearchParams(location.search).get('section');
+  if (!record && section === 'library') $('nav-library').click();
+  if (!record && section === 'puzzles') $('nav-puzzles').click();
   addEventListener('hashchange', restoreFromLink);
 } catch (error) {
   reportError(error.message);

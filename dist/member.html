@@ -1,6 +1,15 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Move by Move</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/member.css"><script type="module" src="/account.js"></script></head>
-<body class="member-page"><header class="member-nav"><a href="/analysis">Move by Move</a><a href="/analysis">Análise</a></header>
+<body class="member-page"><header class="masthead">
+    <a class="brand" href="/analysis" aria-label="Move by Move, home"><img src="/favicon.svg" alt=""><span>Move by<br><b>Move</b></span></a>
+    <nav aria-label="Navegação principal">
+      <a class="nav-button" href="/analysis">Análise</a>
+      <a class="nav-button" href="/analysis?section=puzzles">Puzzles</a>
+      <a class="nav-button" href="/analysis?section=library">Arquivo</a>
+    </nav>
+    <div class="rail-bottom"><a class="nav-button" id="account-open" aria-current="page" href="/member"><img class="account-rail-photo" alt="" hidden><span class="account-rail-name">Minha conta</span></a>
+    <a class="nav-button credits" href="/notices" title="Créditos e licenças"><i data-icon="info" aria-hidden="true"></i> Créditos</a></div>
+  </header>
 <main id="account" class="account-dialog member-shell">
 <header class="member-hero"><div class="member-avatar"><span id="member-initial" aria-hidden="true">♞</span><img id="member-avatar" alt="" hidden></div><div><h1 id="member-name">Minha conta</h1><p id="member-handle" hidden></p></div></header>
 <div class="member-grid"><section><div class="dialog-body">
@@ -20,5 +29,5 @@
       <p id="account-status" role="status"></p>
     </div>
   </section>
-<section class="member-history" id="member-history" hidden><h2>Minha evolução</h2><div id="member-progress"></div><h2>Histórico de partidas</h2><div id="member-games"></div><h2>Prêmios</h2><ul id="member-awards"></ul></section></div>
+<section class="member-history" id="member-history" hidden><h2>Minha evolução</h2><div id="member-progress"></div><h2>Histórico de partidas</h2><div id="member-games"></div><nav id="member-pages" aria-label="Histórico de partidas"></nav><h2>Prêmios</h2><ul id="member-awards"></ul></section></div>
 </main></body></html>

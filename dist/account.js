@@ -1,3 +1,5 @@
+import { updateRail } from './account-rail.js';
+import { savedPrecision } from './member-history.js';
 import { initLanguage, getLanguage } from './i18n.js';
 import { listStudies } from './study-storage.js';
 
@@ -82,6 +84,7 @@ async function auth(path, { method = 'GET', body, authenticated = true, retry = 
 }
 
 function displayUser(user) {
+  updateRail(user);
   signIn.hidden = Boolean(user);
   profile.hidden = !user;
   document.getElementById('account-address').textContent = user?.email ?? '';
@@ -202,8 +205,21 @@ async function avatarData(file) {
 
 async function renderGames() {
   const profileToken = token;
-  const games = (await listStudies().catch(() => [])).filter(game => game.data?.pgn)
-    .sort((left, right) => right.date - left.date);
+  const stored = (await listStudies().catch(() => [])).filter(game => typeof game.data?.pgn === 'string');
+  let legacy = [];
+  try {
+    const archive = JSON.parse(localStorage.getItem('livro-de-lances/arquivo/v1'));
+    if (Array.isArray(archive)) legacy = archive;
+  } catch { /* The old archive is optional. */ }
+  const known = new Set(stored.map(game => game.data.pgn));
+  const games = [...stored];
+  for (const game of legacy) {
+    const pgn = game?.data?.pgn;
+    if (typeof pgn !== 'string' || known.has(pgn)) continue;
+    known.add(pgn);
+    games.push({ ...game, id: null });
+  }
+  games.sort((left, right) => (right.date || 0) - (left.date || 0));
   if (!token || profileToken !== token) return;
   const reviewed = games.filter(game => Array.isArray(game.analysis?.positions));
   const stats = document.getElementById('member-progress');
@@ -235,20 +251,48 @@ async function renderGames() {
     awards.append(item);
   }
   const list = document.getElementById('member-games');
-  list.replaceChildren();
-  if (!games.length) list.textContent = 'As revisões concluídas aparecem aqui automaticamente.';
+  const pages = document.getElementById('member-pages');
+  const perPage = 12;
+  const totalPages = Math.max(1, Math.ceil(games.length / perPage));
   const percent = new Intl.NumberFormat(getLanguage(), { style: 'percent', maximumFractionDigits: 1 });
-  for (const game of games) {
-    const row = document.createElement('div');
-    row.className = 'member-game';
-    const title = document.createElement('span');
-    title.textContent = game.name;
-    const link = document.createElement('a');
-    link.href = '/analysis?study=' + encodeURIComponent(game.id);
-    const accuracy = game.accuracy;
-    link.textContent = !game.analysis ? 'Revisar' : [accuracy?.w, accuracy?.b]
-      .map(value => Number.isFinite(value) ? percent.format(value / 100) : '—').join(' / ');
-    row.append(title, link);
-    list.append(row);
+  const date = new Intl.DateTimeFormat(getLanguage(), { dateStyle: 'medium' });
+  let page = 1;
+  let revision = 0;
+  async function showPage() {
+    const current = ++revision;
+    list.replaceChildren();
+    pages.replaceChildren();
+    if (!games.length) list.textContent = 'As revisões concluídas aparecem aqui automaticamente.';
+    for (const [label, target] of [['‹', page - 1], ...Array.from({ length: totalPages }, (_, i) => [String(i + 1), i + 1]).filter(([, n]) => n === 1 || n === totalPages || Math.abs(n - page) <= 2), ['›', page + 1]]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.disabled = target < 1 || target > totalPages;
+      if (target === page) button.setAttribute('aria-current', 'page');
+      button.onclick = () => { page = target; void showPage(); };
+      if (totalPages > 1) pages.append(button);
+    }
+    const visible = games.slice((page - 1) * perPage, page * perPage);
+    const scores = await Promise.all(visible.map(savedPrecision));
+    if (current !== revision || profileToken !== token || list.closest('[hidden]')) return;
+    for (const [index, game] of visible.entries()) {
+      const row = document.createElement('article');
+      row.className = 'member-game';
+      const title = document.createElement('strong');
+      title.textContent = game.name;
+      const played = document.createElement('small');
+      if (Number.isFinite(game.date) && Math.abs(game.date) <= 8.64e15) played.textContent = date.format(game.date);
+      const details = document.createElement('div');
+      details.append(title, played);
+      const link = document.createElement('a');
+      link.href = game.id ? '/analysis?study=' + encodeURIComponent(game.id)
+        : '/analysis#' + new URLSearchParams({ pgn: game.data.pgn });
+      link.textContent = scores[index]?.every(Number.isFinite)
+        ? scores[index].map(value => percent.format(value / 100)).join(' / ')
+        : game.analysis ? 'Abrir revisão salva' : 'Revisar';
+      row.append(details, link);
+      list.append(row);
+    }
   }
+  await showPage();
 }
