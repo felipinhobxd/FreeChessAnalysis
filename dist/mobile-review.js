@@ -16,13 +16,11 @@ export function isMobileReviewDevice(environment = globalThis) {
   return desktopModeTablet || (narrow && (touch || coarsePointer));
 }
 
-// Stockfish Lite is single-threaded. A second instance helps when the device
-// can run it without starving the browser UI. deviceMemory is unavailable in
+// When Lite falls back to a single thread, a second review worker can help
+// on devices with spare CPU and memory. deviceMemory is unavailable in
 // Safari, so use a conservative CPU/platform fallback rather than disabling
 // parallel review on every iPhone and iPad.
-export function mobileReviewWorkerCount(environment = globalThis) {
-  if (!isMobileReviewDevice(environment)) return 1;
-
+export function liteReviewWorkerCount(environment = globalThis) {
   const navigator = environment?.navigator || {};
   const userAgent = String(navigator.userAgent || '');
   const cores = Number(navigator.hardwareConcurrency);
