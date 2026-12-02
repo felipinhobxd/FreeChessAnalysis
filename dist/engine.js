@@ -208,9 +208,10 @@ class AndroidNativeStockfishWorker {
 const aborted = () => new DOMException('Análise cancelada', 'AbortError');
 
 export class Engine {
-  constructor(mode, slots = 1) {
+  constructor(mode, slots = 1, slot = 0) {
     this.mode = mode;
     this.slots = slots;
+    this.slot = slot;
     this.worker = null;
     this.url = null;
     this.pending = null;
@@ -237,7 +238,7 @@ export class Engine {
     for (const candidate of engineBuilds(this.mode)) {
       const build = this.slots > 1 ? {
         ...candidate,
-        threads: Math.max(1, Math.floor(candidate.threads / this.slots)),
+        threads: Math.max(1, Math.floor(candidate.threads / this.slots) + Number(this.slot < candidate.threads % this.slots)),
         hash: Math.max(8, Math.floor(candidate.hash / this.slots)),
       } : candidate;
       onProgress?.(build);

@@ -36,6 +36,7 @@ import { aggregateGameAccuracy, estimatePerformance, moveAccuracyBetween, phaseF
 const $ = id => document.getElementById(id);
 const batchWorker = window.parent !== window && location.pathname === '/batch-worker';
 let batchSlots = 1;
+let batchSlot = 0;
 const languageState = initLanguage();
 const profileStorageKey = 'move-by-move/chess-profile';
 function readChessProfile() {
@@ -2847,7 +2848,7 @@ async function useEngine(onLoad) {
   const mode = setting('engine-mode');
   if (!sharedEngine || sharedEngine.mode !== mode) {
     sharedEngine?.dispose();
-    sharedEngine = new Engine(mode, batchWorker && batchSlots > 1 ? batchSlots : 1);
+    sharedEngine = new Engine(mode, batchWorker ? batchSlots : 1, batchSlot);
   }
   const engine = sharedEngine;
   try {
@@ -4482,8 +4483,9 @@ try {
       if (event.origin !== location.origin || event.source !== window.parent || event.data?.type !== 'review-pgn' || assigned) return;
       assigned = true;
       batchSlots = Math.max(1, Math.min(10, Number(event.data.slots) || 1));
+      batchSlot = Math.max(0, Math.min(batchSlots - 1, Number(event.data.slot) || 0));
       try {
-        setGame({ pgn: event.data.pgn });
+        setGame({ pgn: event.data.pgn, side: event.data.side });
         const id = await studyFingerprint();
         const saved = await getStudy(id).catch(() => null);
         const depth = analysisLimits(setting('engine-mode'), 'review', setting('review-depth'), 3).depth;
