@@ -1017,3 +1017,5 @@ body.focus-board{overflow:hidden}.board-column:fullscreen,body.focus-board .boar
   .masthead nav { margin-block-start: 0; }
   .masthead .nav-button { min-height: 36px; }
 }
+
+.account-rail-photo:not([hidden]){width:24px;height:24px;border-radius:6px;object-fit:cover;flex:none}.account-rail-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
