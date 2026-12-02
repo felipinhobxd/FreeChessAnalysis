@@ -93,7 +93,7 @@ const dynamicLibraryCopy = [
 ];
 
 const staticInterfaceCopy = [
-  'Máxima potência · usa más CPU, memoria y batería',
+  'Maximum strength · uses more CPU, memory and battery',
   'Engine compatibility:',
   'Community contributions currently accept reviews produced by the browser\'s Stockfish 19.0.1 build. Reviews produced by the native Stockfish 19 Android engine stay on the device and are not submitted to this dataset.',
   'Your profile is stored only in this browser. You can edit it later from Profile & language.',
@@ -134,11 +134,7 @@ test('first-visit and static interface helper text has localized translations', 
     const french = translateForLanguage(source, 'fr');
     assert.ok(english && english.trim(), `Missing English translation: ${source}`);
     assert.ok(french && french.trim(), `Missing French translation: ${source}`);
-    if (source !== 'Engine compatibility:' &&
-        source !== 'Community contributions currently accept reviews produced by the browser\'s Stockfish 19.0.1 build. Reviews produced by the native Stockfish 19 Android engine stay on the device and are not submitted to this dataset.' &&
-        source !== 'Profile & language') {
-      assert.notEqual(french, source, `Portuguese or English leaked into French: ${source}`);
-    }
+    assert.notEqual(french, source, `Portuguese or English leaked into French: ${source}`);
     assert.notEqual(french, english, `English fallback in French: ${source}`);
   }
 });
