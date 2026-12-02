@@ -18,13 +18,20 @@
   <div class="rail-bottom"><a class="nav-button" id="account-open" href="/member"><img class="account-rail-photo" alt="" hidden><span class="account-rail-name">Minha conta</span></a></div>
 </header>
 <main class="batch-shell">
-  <header><h1>Revisão em lote</h1><p>Cole partidas em PGN ou selecione arquivos. Acompanhe até 10 revisões e abra cada resultado quando estiver pronto.</p></header>
+  <header><h1>Revisão em lote</h1><p>Escolha partidas da sua conta do Chess.com ou importe arquivos PGN. Acompanhe até 10 revisões e abra cada resultado quando estiver pronto.</p></header>
   <div class="batch-workspace">
     <form class="batch-panel" id="batch-form">
+      <label for="batch-account">Usuário do Chess.com</label>
+      <div class="batch-account-controls"><input id="batch-account" maxlength="30" autocomplete="off"><button id="batch-fetch" class="mini" type="button">Buscar partidas</button></div>
+      <p id="batch-account-status" role="status"></p>
+      <div id="batch-selection" class="batch-selection" hidden></div>
+      <button id="batch-more" class="mini" type="button" hidden>Mostrar mais partidas</button>
+      <details><summary>Importar PGN</summary>
       <label for="batch-input">Partidas em PGN</label>
       <textarea id="batch-input" rows="9" spellcheck="false" placeholder='[Event "…"]'></textarea>
       <label for="batch-files">Arquivos PGN</label>
       <input id="batch-files" type="file" accept=".pgn,.txt" multiple>
+      </details>
       <label for="batch-slots">Revisões simultâneas</label>
       <select id="batch-slots" aria-describedby="batch-hint"></select>
       <small id="batch-hint">Mais revisões simultâneas usam mais memória. O Stockfish mantém a profundidade configurada no site.</small>

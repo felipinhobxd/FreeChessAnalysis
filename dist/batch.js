@@ -1,4 +1,6 @@
 import { batchLimit, splitBatchPgn } from './batch-pgn.js';
+import { loadMemberArchive } from './member-archive.js';
+import { readRailProfile } from './account-rail.js';
 import { initLanguage } from './i18n.js';
 
 initLanguage();
@@ -17,13 +19,98 @@ let total = 0;
 let finished = 0;
 let succeeded = 0;
 for (let i = 1; i <= maxSlots; i++) slots.add(new Option(String(i), String(i)));
-slots.value = String(Math.min(maxSlots, navigator.hardwareConcurrency >= 8 ? 2 : 1));
+slots.add(new Option('Automático', 'auto'), 0);
+slots.value = 'auto';
+const account = get('batch-account');
+const accountStatus = get('batch-account-status');
+const selection = get('batch-selection');
+const more = get('batch-more');
+const picked = new Map();
+let archive = [];
+let visible = 0;
+let request;
+const date = new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: 'medium' });
+try {
+  const linked = JSON.parse(localStorage.getItem('move-by-move/chess-profile'));
+  account.value = (linked?.platform === 'chesscom' ? linked.username : readRailProfile()?.name) || '';
+} catch { /* The username can also be entered manually. */ }
 
-function addJob(pgn, index) {
+function showSelection() {
+  accountStatus.textContent = picked.size + ' / ' + batchLimit + ' partidas selecionadas';
+  for (const box of selection.querySelectorAll('input')) box.disabled = !box.checked && picked.size >= batchLimit;
+}
+
+function showMore() {
+  for (const game of archive.slice(visible, visible + 20)) {
+    const row = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    const key = game.sourceUrl || game.data.pgn;
+    box.checked = picked.has(key);
+    box.onchange = () => {
+      if (box.checked) picked.set(key, game);
+      else picked.delete(key);
+      showSelection();
+    };
+    const details = document.createElement('span');
+    details.textContent = game.name + (Number.isFinite(game.date) ? ' · ' + date.format(game.date) : '');
+    row.append(box, details);
+    selection.append(row);
+    visible++;
+  }
+  selection.hidden = !visible;
+  more.hidden = visible >= archive.length;
+}
+
+more.onclick = () => { showMore(); showSelection(); };
+get('batch-fetch').onclick = async () => {
+  const username = account.value.trim();
+  if (!/^[A-Za-z0-9_-]{1,30}$/.test(username)) {
+    accountStatus.textContent = 'Informe um usuário válido do Chess.com.';
+    return;
+  }
+  request?.abort();
+  const fetchRequest = new AbortController();
+  request = fetchRequest;
+  archive = [];
+  visible = 0;
+  picked.clear();
+  selection.replaceChildren();
+  selection.hidden = more.hidden = true;
+  accountStatus.textContent = 'Buscando partidas públicas…';
+  const seen = new Set();
+  try {
+    await loadMemberArchive(username, month => {
+      if (fetchRequest.signal.aborted) return;
+      for (const game of month.sort((a, b) => b.date - a.date)) {
+        const key = game.sourceUrl || game.data.pgn;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        archive.push(game);
+      }
+      if (!visible) showMore();
+      more.hidden = visible >= archive.length;
+      if (visible) showSelection();
+    }, fetchRequest.signal);
+    if (!fetchRequest.signal.aborted && !visible) accountStatus.textContent = 'Nenhuma partida pública encontrada.';
+  } catch (error) {
+    if (!fetchRequest.signal.aborted) accountStatus.textContent = error.message === '404'
+      ? 'Usuário não encontrado.' : 'Não foi possível carregar todo o histórico.';
+  }
+};
+account.addEventListener('keydown', event => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    get('batch-fetch').click();
+  }
+});
+
+function addJob(game, index) {
+  const { pgn, side } = game.data;
   const row = document.createElement('li');
   const name = document.createElement('strong');
   const player = tag => pgn.match(new RegExp('^\\[' + tag + ' "([^"]+)"\\]', 'm'))?.[1];
-  name.textContent = [player('White'), player('Black')].filter(Boolean).join(' × ') || 'Partida ' + (index + 1);
+  name.textContent = game.name || [player('White'), player('Black')].filter(Boolean).join(' × ') || 'Partida ' + (index + 1);
   const state = document.createElement('span');
   state.textContent = 'Aguardando';
   const progress = document.createElement('progress');
@@ -34,7 +121,7 @@ function addJob(pgn, index) {
   cancel.type = 'button';
   cancel.className = 'mini';
   cancel.textContent = 'Cancelar';
-  const job = { pgn, row, state, progress, cancel };
+  const job = { pgn, side, row, state, progress, cancel };
   cancel.onclick = () => {
     pending = pending.filter(item => item !== job);
     finish(job, 'Cancelada');
@@ -74,6 +161,8 @@ function pump() {
     frame.title = 'Stockfish';
     frame.src = '/batch-worker';
     job.frame = frame;
+    const occupied = new Set([...running.values()].map(active => active.slot));
+    job.slot = Array.from({length: concurrency}, (_, index) => index).find(index => !occupied.has(index));
     job.state.textContent = 'Iniciando motor';
     document.body.append(frame);
     job.source = frame.contentWindow;
@@ -94,7 +183,7 @@ addEventListener('message', event => {
   if (msg.type === 'ready') {
     clearTimeout(job.startup);
     job.state.textContent = 'Revisando';
-    job.source.postMessage({ type: 'review-pgn', pgn: job.pgn, slots: concurrency }, location.origin);
+    job.source.postMessage({ type: 'review-pgn', pgn: job.pgn, side: job.side, slot: job.slot, slots: concurrency }, location.origin);
   } else if (msg.type === 'progress') {
     job.progress.max = msg.total;
     job.progress.value = msg.done;
@@ -107,15 +196,18 @@ form.addEventListener('submit', async event => {
   if (busy) return;
   busy = submit.disabled = true;
   try {
+    const selected = [...picked.values()];
     const files = [...get('batch-files').files];
     const input = get('batch-input').value;
     if (input.length + files.reduce((sum, file) => sum + file.size, 0) > 2_000_000) {
       throw new Error('O lote pode ter até 2 MB de PGN.');
     }
     const inputs = [input, ...await Promise.all(files.map(file => file.text()))];
-    const games = [...new Set(inputs.flatMap(splitBatchPgn))];
+    const games = [...new Map([...inputs.flatMap(splitBatchPgn).map(pgn => ({ data: { pgn } })), ...selected]
+      .map(game => [game.data.pgn.trim(), game])).values()];
     if (!games.length || games.length > batchLimit) throw new Error('Adicione de 1 a 10 partidas.');
-    concurrency = Math.min(maxSlots, Number(slots.value), games.length);
+    const auto = Math.max(1, Math.min(6, Math.floor((navigator.hardwareConcurrency || 2) / 2), Math.floor((navigator.deviceMemory || 4) / 2)));
+    concurrency = Math.min(maxSlots, slots.value === 'auto' ? auto : Number(slots.value), games.length);
     jobs.replaceChildren();
     total = games.length;
     finished = succeeded = 0;
