@@ -67,9 +67,13 @@ export function profileProgress(games, usernames) {
     }
   }
 
-  const phaseStats = phases.map(phase => ({
-    phase, ...tally(dated.slice(0, 20).map(row => row.stats.phases?.[phase])),
-  }));
+  const phaseStats = phases.map(phase => {
+    const recent = tally(dated.slice(0, 10).map(row => row.stats.phases?.[phase]));
+    const prior = tally(dated.slice(10, 20).map(row => row.stats.phases?.[phase]));
+    const change = [recent, prior].every(row => row.games >= 5 && row.decisions >= 30)
+      ? recent.rate - prior.rate : null;
+    return { phase, ...tally(dated.slice(0, 20).map(row => row.stats.phases?.[phase])), recent, prior, change };
+  });
   const focus = phaseStats.filter(row => row.games >= 5 && row.decisions >= 30 && row.errors >= 3)
     .sort((a, b) => b.rate - a.rate)[0] ?? null;
   const exampleId = focus

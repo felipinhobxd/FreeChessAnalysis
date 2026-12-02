@@ -102,6 +102,8 @@ function displayUser(user, studies) {
   updateRail(user);
   signIn.hidden = Boolean(user);
   profile.hidden = !user;
+  document.getElementById('member-edit').hidden = !user;
+  document.getElementById('member-jumps').hidden = !user;
   document.getElementById('account-address').textContent = user?.email ?? '';
   name.value = user?.user_metadata?.display_name ?? '';
   paintIdentity(name.value, user?.user_metadata?.avatar);
@@ -207,6 +209,10 @@ if (token) {
   signIn.hidden = true;
 }
 void loadUser();
+
+document.querySelector('#member-jumps a[href="#member-settings"]').addEventListener('click', () => {
+  document.getElementById('member-edit').open = true;
+});
 
 async function avatarData(file) {
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5_000_000) throw new Error('photo');
