@@ -17,12 +17,8 @@
       "destination": "/"
     },
     {
-      "source": "/member",
-      "destination": "/member.html"
-    },
-    {
       "source": "/member/:nickname",
-      "destination": "/member.html"
+      "destination": "/member"
     }
   ],
   "headers": [
