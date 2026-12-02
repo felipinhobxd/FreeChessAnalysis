@@ -3821,11 +3821,18 @@ async function importFullArchive(file) {
   }
 }
 
-async function renderPlayerHistoryPanel() {
-  const target = $('archive-history-content');
+document.addEventListener('account-profile-view', event => {
+  const section = $('account-evolution');
+  section.hidden = !event.detail;
+  if (event.detail && Chess) void renderPlayerHistoryPanel($('account-evolution-content'), true);
+});
+
+async function renderPlayerHistoryPanel(target = $('archive-history-content'), ownProfile = false) {
   target.replaceChildren(element('p', 'Calculando evolução a partir das revisões salvas…', 'muted'));
   const entries = await archiveEntriesForTools();
-  const history = summarizePlayerHistory(entries, Chess);
+  const username = readChessProfile()?.username?.trim().toLowerCase();
+  const history = summarizePlayerHistory(entries, Chess, ownProfile ? { username, ownSide: true } : {});
+  if (ownProfile && $('account-evolution').hidden) return;
   target.replaceChildren();
   target.append(element('p',
     'As estatísticas usam somente partidas revisadas e salvas neste navegador. Jogadores são agrupados pelo nome do cabeçalho PGN, que não é uma identidade verificada.',
@@ -3835,7 +3842,7 @@ async function renderPlayerHistoryPanel() {
     target.append(element('p', 'Ainda não há partidas com análises compatíveis. Conclua e salve algumas revisões para começar o histórico.', 'muted'));
     return;
   }
-  target.append(element('p',
+  if (!ownProfile) target.append(element('p',
     history.eligibleGames + ' partidas incluídas · ' + history.skippedGames + ' sem dados suficientes ou compatíveis.',
     'archive-panel-summary'
   ));
@@ -3891,6 +3898,17 @@ async function renderPlayerHistoryPanel() {
         bars.append(column);
       }
       trend.append(bars);
+      const [previous, latest] = player.months.slice(-2);
+      if (previous && latest && [previous, latest].every(month => month.games >= 3 && month.decisions >= 30)) {
+        const pp = new Intl.NumberFormat(getLanguage(), { style: 'unit', unit: 'percent', signDisplay: 'always', maximumFractionDigits: 1 });
+        if (previous.openingDecisions >= 15 && latest.openingDecisions >= 15) {
+          const delta = latest.openingErrors / latest.openingDecisions -
+            previous.openingErrors / previous.openingDecisions;
+          trend.append(element('p', 'Abertura' + ' · ' + pp.format(delta * 100)));
+        }
+        trend.append(element('p', previous.month + ' → ' + latest.month + ' · ' +
+          pp.format((latest.errorRate - previous.errorRate) * 100)));
+      }
       card.append(trend);
     }
     target.append(card);

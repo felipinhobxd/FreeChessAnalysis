@@ -104,7 +104,7 @@ export function summarizeCurrentReview(path) {
   return snapshotFromReviewedPath(path);
 }
 
-export function summarizePlayerHistory(records, ChessClass) {
+export function summarizePlayerHistory(records, ChessClass, { username, ownSide = false } = {}) {
   const players = new Map();
   let eligibleGames = 0;
   let skippedGames = 0;
@@ -122,6 +122,8 @@ export function summarizePlayerHistory(records, ChessClass) {
       const name = String(headers[color === 'w' ? 'White' : 'Black'] || (color === 'w' ? 'Brancas' : 'Pretas')).trim();
       if (!name || name === '?') continue;
       const key = name.toLocaleLowerCase();
+      const selected = record.data.side;
+      if (ownSide && (['w', 'b'].includes(selected) ? selected !== color : !username || key !== username)) continue;
       if (!players.has(key)) players.set(key, {
         name, games: 0, decisions: 0, errors: 0, inaccuracies: 0, mistakes: 0, blunders: 0,
         bestMoves: 0, forced: 0, unscored: 0, months: new Map(),
@@ -138,11 +140,13 @@ export function summarizePlayerHistory(records, ChessClass) {
         player.phases[phase].decisions += Number(stats.phases?.[phase]?.decisions) || 0;
         player.phases[phase].errors += Number(stats.phases?.[phase]?.errors) || 0;
       }
-      if (!player.months.has(month)) player.months.set(month, { month, decisions: 0, errors: 0, games: 0 });
+      if (!player.months.has(month)) player.months.set(month, { month, decisions: 0, errors: 0, games: 0, openingDecisions: 0, openingErrors: 0 });
       const trend = player.months.get(month);
       trend.decisions += Number(stats.decisions) || 0;
       trend.errors += Number(stats.errors) || 0;
       trend.games++;
+      trend.openingDecisions += Number(stats.phases?.opening?.decisions) || 0;
+      trend.openingErrors += Number(stats.phases?.opening?.errors) || 0;
     }
   }
 
