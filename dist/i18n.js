@@ -1815,8 +1815,10 @@ function translateAtIndex(value, index) {
   if (typeof value !== 'string' || !value) return value;
   const trimmed = value.trim();
   if (!trimmed) return value;
-  const leading = value.match(/^\\s*/)?.[0] ?? '';
-  const trailing = value.match(/\\s*$/)?.[0] ?? '';
+  const leadingLength = value.length - value.trimStart().length;
+  const trailingLength = value.length - value.trimEnd().length;
+  const leading = value.slice(0, leadingLength);
+  const trailing = trailingLength ? value.slice(-trailingLength) : '';
   const exact = MESSAGES[trimmed];
   if (exact) return leading + (exact[index] || exact[0]) + trailing;
 
