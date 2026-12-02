@@ -1,3 +1,4 @@
+import { hasBoundedScore } from './engine-score.js';
 import { chessComRatingReference } from './chesscom-rating-reference.js';
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -15,7 +16,7 @@ export function ratingEvidence(decisions, sign) {
   let critical = 0;
   let moves = 0;
   for (const { before, after, forced } of decisions) {
-    if (forced || !before || !after) continue;
+    if (forced || !before || !after || hasBoundedScore(before) || hasBoundedScore(after)) continue;
     const start = winChance(before, sign);
     const end = winChance(after, sign);
     if (start === null || end === null) continue;
