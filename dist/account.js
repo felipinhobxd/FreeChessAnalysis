@@ -1,4 +1,5 @@
 import { updateRail } from './account-rail.js';
+import { loadMemberArchive, memberGameKey } from './member-archive.js';
 import { savedPrecision } from './member-history.js';
 import { initLanguage, getLanguage } from './i18n.js';
 import { listStudies } from './study-storage.js';
@@ -18,6 +19,7 @@ function readSession() {
 let session = readSession();
 let token = session?.access_token ?? sessionStorage.getItem(sessionKey);
 let refreshRequest;
+let archiveRequest;
 
 function saveSession(value) {
   session = value;
@@ -104,7 +106,8 @@ function displayUser(user) {
   if (avatar.hidden) avatar.removeAttribute('src');
   else avatar.src = photo;
   document.getElementById('member-history').hidden = !user;
-  if (user) void renderGames();
+  archiveRequest?.abort();
+  if (user) void renderGames(nickname);
   else document.getElementById('member-games').replaceChildren();
 }
 
@@ -203,7 +206,9 @@ async function avatarData(file) {
   } finally { bitmap.close(); }
 }
 
-async function renderGames() {
+async function renderGames(nickname) {
+  const request = new AbortController();
+  archiveRequest = request;
   const profileToken = token;
   const stored = (await listStudies().catch(() => [])).filter(game => typeof game.data?.pgn === 'string');
   let legacy = [];
@@ -211,16 +216,18 @@ async function renderGames() {
     const archive = JSON.parse(localStorage.getItem('livro-de-lances/arquivo/v1'));
     if (Array.isArray(archive)) legacy = archive;
   } catch { /* The old archive is optional. */ }
-  const known = new Set(stored.map(game => game.data.pgn));
+  const known = new Set(stored.map(memberGameKey));
   const games = [...stored];
   for (const game of legacy) {
     const pgn = game?.data?.pgn;
-    if (typeof pgn !== 'string' || known.has(pgn)) continue;
-    known.add(pgn);
+    if (typeof pgn !== 'string') continue;
+    const key = memberGameKey(game);
+    if (known.has(key)) continue;
+    known.add(key);
     games.push({ ...game, id: null });
   }
   games.sort((left, right) => (right.date || 0) - (left.date || 0));
-  if (!token || profileToken !== token) return;
+  if (request.signal.aborted || !token || profileToken !== token) return;
   const reviewed = games.filter(game => Array.isArray(game.analysis?.positions));
   const stats = document.getElementById('member-progress');
   const totals = { decisions: 0, errors: 0, openingDecisions: 0, openingErrors: 0 };
@@ -253,16 +260,19 @@ async function renderGames() {
   const list = document.getElementById('member-games');
   const pages = document.getElementById('member-pages');
   const perPage = 12;
-  const totalPages = Math.max(1, Math.ceil(games.length / perPage));
   const percent = new Intl.NumberFormat(getLanguage(), { style: 'percent', maximumFractionDigits: 1 });
   const date = new Intl.DateTimeFormat(getLanguage(), { dateStyle: 'medium' });
   let page = 1;
   let revision = 0;
   async function showPage() {
     const current = ++revision;
+    const totalPages = Math.max(1, Math.ceil(games.length / perPage));
+    const visible = games.slice((page - 1) * perPage, page * perPage);
+    const scores = await Promise.all(visible.map(savedPrecision));
+    if (current !== revision || request.signal.aborted || profileToken !== token) return;
     list.replaceChildren();
     pages.replaceChildren();
-    if (!games.length) list.textContent = 'As revisões concluídas aparecem aqui automaticamente.';
+    if (!games.length) list.textContent = 'Nenhuma partida no histórico.';
     for (const [label, target] of [['‹', page - 1], ...Array.from({ length: totalPages }, (_, i) => [String(i + 1), i + 1]).filter(([, n]) => n === 1 || n === totalPages || Math.abs(n - page) <= 2), ['›', page + 1]]) {
       const button = document.createElement('button');
       button.type = 'button';
@@ -272,9 +282,6 @@ async function renderGames() {
       button.onclick = () => { page = target; void showPage(); };
       if (totalPages > 1) pages.append(button);
     }
-    const visible = games.slice((page - 1) * perPage, page * perPage);
-    const scores = await Promise.all(visible.map(savedPrecision));
-    if (current !== revision || profileToken !== token || list.closest('[hidden]')) return;
     for (const [index, game] of visible.entries()) {
       const row = document.createElement('article');
       row.className = 'member-game';
@@ -286,7 +293,7 @@ async function renderGames() {
       details.append(title, played);
       const link = document.createElement('a');
       link.href = game.id ? '/analysis?study=' + encodeURIComponent(game.id)
-        : '/analysis#' + new URLSearchParams({ pgn: game.data.pgn });
+        : '/analysis#' + new URLSearchParams({ pgn: game.data.pgn, side: game.data.side || '' });
       link.textContent = scores[index]?.every(Number.isFinite)
         ? scores[index].map(value => percent.format(value / 100)).join(' / ')
         : game.analysis ? 'Abrir revisão salva' : 'Revisar';
@@ -294,5 +301,67 @@ async function renderGames() {
       list.append(row);
     }
   }
+  const controls = document.createElement('form');
+  controls.className = 'member-archive-controls';
+  const label = document.createElement('label');
+  label.textContent = 'Usuário do Chess.com';
+  const username = document.createElement('input');
+  username.type = 'text';
+  username.required = true;
+  username.pattern = '[A-Za-z0-9_\\-]{1,30}';
+  username.maxLength = 30;
+  let preferred;
+  let lastAccount;
+  const archiveKey = 'move-by-move/member-archive-account/' + nickname.toLowerCase();
+  try {
+    preferred = JSON.parse(localStorage.getItem('move-by-move/chess-profile'));
+    lastAccount = localStorage.getItem(archiveKey);
+  } catch { /* A public account can still be entered manually. */ }
+  const linked = preferred?.platform === 'chesscom' ? preferred.username : '';
+  const validUsername = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,30}$/.test(value);
+  username.value = [lastAccount, linked, nickname].find(validUsername) || '';
+  label.append(username);
+  const button = document.createElement('button');
+  button.textContent = 'Buscar partidas';
+  const notice = document.createElement('small');
+  notice.setAttribute('role', 'status');
+  controls.append(label, button, notice);
+  if (list.previousElementSibling?.matches('.member-archive-controls')) list.previousElementSibling.remove();
+  list.before(controls);
+
+  const saved = [...games];
+  async function importHistory() {
+    const account = username.value.trim();
+    if (!validUsername(account) || button.disabled) return;
+    button.disabled = username.disabled = true;
+    notice.textContent = 'Buscando partidas públicas…';
+    games.splice(0, games.length, ...saved);
+    const keys = new Set(saved.map(memberGameKey));
+    page = 1;
+    await showPage();
+    try {
+      await loadMemberArchive(account, async month => {
+        for (const game of month) {
+          const key = memberGameKey(game);
+          if (keys.has(key)) continue;
+          keys.add(key);
+          games.push(game);
+        }
+        games.sort((left, right) => (right.date || 0) - (left.date || 0));
+        await showPage();
+      }, request.signal);
+      if (request.signal.aborted) return;
+      try { localStorage.setItem(archiveKey, account); } catch { /* The account remains usable in this tab. */ }
+      notice.textContent = games.length + ' partidas no histórico';
+    } catch (error) {
+      if (!request.signal.aborted) notice.textContent = error.message === '404'
+        ? 'Usuário não encontrado no Chess.com.'
+        : 'Não foi possível carregar todo o histórico. Tente novamente.';
+    } finally {
+      button.disabled = username.disabled = false;
+    }
+  }
+  controls.onsubmit = event => { event.preventDefault(); void importHistory(); };
   await showPage();
+  if (username.value && !request.signal.aborted) void importHistory();
 }
