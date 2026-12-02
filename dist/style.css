@@ -721,6 +721,33 @@ body.focus-board{overflow:hidden}.board-column:fullscreen,body.focus-board .boar
   .review-dock .transport button { min-width: 26px; }
 }
 
+/* Keep the scorecard readable in narrow side panels and on mobile. */
+#report .review-overview {
+  background: linear-gradient(160deg, #323b45, var(--review-surface) 45%);
+  border-radius: 12px;
+}
+#report #class-table .review-totals strong {
+  min-width: 0;
+  max-width: 100%;
+  padding: 5px clamp(4px, 1vw, 10px);
+  border: 1px solid #65717c;
+  border-radius: 7px;
+  font-size: clamp(13px, 3.8vw, 18px);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#report #class-breakdown tr:nth-child(odd) > * { background: #1c222933; }
+#report #class-breakdown .badge { flex: none; }
+#report .review-summary-action .review-start:focus-visible {
+  outline: 2px solid #fff4e9;
+  outline-offset: 3px;
+}
+@media (max-width: 430px) {
+  #report .review-summary { padding-inline: 10px; }
+  #report .review-overview { padding-inline: 8px; }
+  #report .review-classification { gap: 5px; }
+}
+
 /* Study tools */
 .sources { grid-template-columns: .8fr .8fr .8fr 1.25fr 1fr; }
 #link-options { margin: 8px 0; }
