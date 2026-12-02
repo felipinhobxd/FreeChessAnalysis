@@ -34,6 +34,8 @@ import { REVIEW_CHART_MARKERS, chartMarkerPoints, chartSelectionFor } from './re
 import { aggregateGameAccuracy, estimatePerformance, moveAccuracyBetween, phaseForPosition, gameTimeClass } from './review-metrics.js';
 
 const $ = id => document.getElementById(id);
+const batchWorker = window.parent !== window && location.pathname === '/batch-worker';
+let batchSlots = 1;
 const languageState = initLanguage();
 const profileStorageKey = 'move-by-move/chess-profile';
 function readChessProfile() {
@@ -77,7 +79,7 @@ function readCommunityConsent() {
   } catch { /* Consent remains opt-in when storage is unavailable. */ }
   return null;
 }
-let communityConsent = readCommunityConsent();
+let communityConsent = batchWorker ? null : readCommunityConsent();
 
 function refreshCommunityConsentUI() {
   const accepted = communityConsent === 'accepted';
@@ -2845,7 +2847,7 @@ async function useEngine(onLoad) {
   const mode = setting('engine-mode');
   if (!sharedEngine || sharedEngine.mode !== mode) {
     sharedEngine?.dispose();
-    sharedEngine = new Engine(mode);
+    sharedEngine = new Engine(mode, batchWorker && batchSlots > 1 ? batchSlots : 1);
   }
   const engine = sharedEngine;
   try {
@@ -3031,7 +3033,7 @@ function stopReview(resumeLive = true) {
 
 const deepReviewCache = new WeakMap();
 
-async function runReview() {
+async function runReview(onProgress) {
   const path = mainPath();
   if (path.length < 2 || review) return;
   stopLive();
@@ -3066,7 +3068,7 @@ async function runReview() {
     // Only add a second review worker when the selected Lite build is single-threaded.
     const uncachedPositions = path.reduce((count, node) =>
       count + (!node.terminal && !reviewLinesFor(node.reviewData, cache, depth, 3) ? 1 : 0), 0);
-    const useParallelLite = setting('engine-mode') === 'lite' &&
+    const useParallelLite = !batchWorker && setting('engine-mode') === 'lite' &&
       profile.threads === 1 && !profile.native && liteReviewWorkerCount() > 1 &&
       uncachedPositions >= 8;
     // Fewer expensive DOM rebuilds keep the main thread responsive while both
@@ -3178,6 +3180,7 @@ async function runReview() {
 
         completedPositions++;
         progress.value = completedPositions;
+        onProgress?.(completedPositions, path.length);
         $('report-status').textContent =
           'Avaliando ' + completedPositions + ' de ' + path.length + ' posições…';
 
@@ -3398,7 +3401,7 @@ async function runReview() {
         deepReanalysis: { depth: deepDepth, moves: deepRecords },
       } : {}),
     };
-    scheduleStudy();
+    if (!batchWorker) scheduleStudy();
     const deepIncomplete = deepPositionResults.size < criticalPlan.positions.length || deepSearchFailures > 0;
     const deepSummary = deepRecords.length
       ? ' · ' + deepRecords.length + (deepRecords.length === 1
@@ -3422,9 +3425,10 @@ async function runReview() {
       if (tab === 'lines') queueLive();
       if (tab === 'puzzles') renderPuzzles();
       if (tab === 'report') renderReport();
-      if (completed) announceMate();
+      if (completed && !batchWorker) announceMate();
     }
   }
+  return completed;
 }
 function setSource(value) {
   source = value;
@@ -4397,7 +4401,7 @@ function bindEvents() {
     setBoardVolume(setting('sound-enabled') ? Number($('sound-volume').value) / 100 : 0);
   };
   syncBoardTools();
-  if (setting('community-data')) void flushCommunityQueue();
+  if (!batchWorker && setting('community-data')) void flushCommunityQueue();
   $('copy-fen').onclick = () => copyText(cursor.fen, 'FEN copiado.');
   $('copy-pgn').onclick = () => copyText(exportPgn(), 'PGN copiado.');
   $('copy-link').onclick = () => {
@@ -4467,8 +4471,35 @@ try {
   $('submit').disabled = true;
   $('free-board').disabled = true;
   Chess = await loadChess();
-  await handleLichessOAuthCallback();
+  if (!batchWorker) await handleLichessOAuthCallback();
   bindEvents();
+  if (batchWorker) {
+    $('community-data').checked = false;
+    $('sound-enabled').checked = false;
+    let assigned = false;
+    const send = payload => window.parent.postMessage({ batchReview: true, ...payload }, location.origin);
+    addEventListener('message', async event => {
+      if (event.origin !== location.origin || event.source !== window.parent || event.data?.type !== 'review-pgn' || assigned) return;
+      assigned = true;
+      batchSlots = Math.max(1, Math.min(10, Number(event.data.slots) || 1));
+      try {
+        setGame({ pgn: event.data.pgn });
+        const id = await studyFingerprint();
+        const saved = await getStudy(id).catch(() => null);
+        const depth = analysisLimits(setting('engine-mode'), 'review', setting('review-depth'), 3).depth;
+        if (saved?.analysis?.depth < depth || !restoreStudy(saved)) {
+          if (!await runReview((done, total) => send({ type: 'progress', done, total }))) throw new Error('review');
+          await persistStudy();
+        }
+        send({ type: 'done', id });
+      } catch {
+        send({ type: 'error' });
+      } finally {
+        sharedEngine?.dispose();
+      }
+    });
+    send({ type: 'ready' });
+  } else {
   setGame();
   $('submit').disabled = false;
   $('free-board').disabled = false;
@@ -4483,7 +4514,9 @@ try {
   if (!record && section === 'library') $('nav-library').click();
   if (!record && section === 'puzzles') $('nav-puzzles').click();
   addEventListener('hashchange', restoreFromLink);
+  }
 } catch (error) {
   reportError(error.message);
   syncEngine('error', 'Indisponível');
+  if (batchWorker) window.parent.postMessage({ batchReview: true, type: 'error' }, location.origin);
 }
