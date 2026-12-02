@@ -109,6 +109,11 @@
     </div>
     <div class="workspace">
       <section class="board-column" id="board-area" aria-label="Tabuleiro">
+        <div id="choose-player-side" class="transport" role="group" aria-labelledby="player-side-label" hidden>
+          <span id="player-side-label">Qual lado é o seu?</span>
+          <button type="button" class="mini" value="w" aria-pressed="false">Brancas</button>
+          <button type="button" class="mini" value="b" aria-pressed="false">Pretas</button>
+        </div>
         <div class="board-top"><div class="player top" id="top-player"></div><div class="board-tools"><button class="icon-button" id="sound" aria-pressed="true" aria-label="Som do tabuleiro"></button><button class="icon-button" id="fullscreen" aria-pressed="false" aria-label="Tela cheia"></button></div></div>
         <div class="chess-surface">
           <div id="evalbar" class="eval-bar" role="meter" aria-label="Vantagem das brancas" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><div id="eval-white"></div><span id="eval-value">—</span></div>

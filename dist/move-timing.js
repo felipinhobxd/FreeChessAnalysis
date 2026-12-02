@@ -40,6 +40,10 @@ function parseTimeControl(value) {
  * chess.js stores comments by resulting FEN. Repeated positions are therefore
  * treated as ambiguous rather than assigning one comment to multiple moves.
  */
+export function initialGameClock(fen, timeControl) {
+  return fen === STANDARD_START ? parseTimeControl(timeControl)?.base ?? null : null;
+}
+
 export function moveElapsedTimeDetails(moves, comments = [], timeControl = '') {
   if (!Array.isArray(moves) || !moves.length || !Array.isArray(comments)) return [];
   const commentsByFen = new Map();
@@ -56,7 +60,7 @@ export function moveElapsedTimeDetails(moves, comments = [], timeControl = '') {
   }
 
   const control = parseTimeControl(timeControl);
-  const initialClock = moves[0]?.before === STANDARD_START ? control?.base ?? null : null;
+  const initialClock = initialGameClock(moves[0]?.before, timeControl);
   const previousClock = { w: initialClock, b: initialClock };
   const result = Array(moves.length).fill(null);
 
@@ -83,9 +87,9 @@ export function moveElapsedTimeDetails(moves, comments = [], timeControl = '') {
       seconds = clockDelta;
       source = 'clk';
     }
-    if (seconds !== null || clockBefore !== null) result[index] = {
+    if (seconds !== null || clockBefore !== null || clock !== null) result[index] = {
       seconds: seconds === null ? null : Math.round(seconds * 10) / 10,
-      source, clockBefore,
+      source, clockBefore, clockAfter: clock,
     };
 
     // A missing clock on this move breaks the chain: the next clock would
