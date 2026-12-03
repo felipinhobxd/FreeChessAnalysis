@@ -33,7 +33,7 @@ export function wasmThreadsFor(available, crossOriginIsolated, sharedArrayBuffer
 function liteHashSizeForDeviceMemory(deviceMemory) {
   const memory = Number(deviceMemory);
   if (!Number.isFinite(memory) || memory <= 0) return 64;
-  return Math.max(32, Math.min(MAX_LITE_HASH_MB, Math.round(memory * 16)));
+  return Math.max(32, Math.min(MAX_LITE_HASH_MB, Math.round(memory * (memory >= 8 ? 24 : 16))));
 }
 
 function availableThreads(engineMode = 'full') {
