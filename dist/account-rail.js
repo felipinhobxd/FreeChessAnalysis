@@ -1,3 +1,4 @@
+import { icon } from './board-ui.js';
 const profileKey = 'move-by-move/account-rail/v1';
 import { persistentKey, readSession } from './account-session.js';
 export const validAvatar = value => typeof value === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,16000}$/.test(value);
@@ -39,4 +40,11 @@ export function updateRail(user) {
 globalThis.addEventListener?.('storage', event => {
   if ([profileKey, persistentKey].includes(event.key)) paint();
 });
-if (typeof document !== 'undefined') paint();
+if (typeof document !== 'undefined') {
+  if (document.body.matches('.member-page, .batch-page')) {
+    for (const placeholder of document.querySelectorAll('.masthead [data-icon]')) {
+      placeholder.replaceWith(icon(placeholder.dataset.icon));
+    }
+  }
+  paint();
+}
