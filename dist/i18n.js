@@ -1,3 +1,4 @@
+import { extraMessages } from './i18n-extra.js';
 const LANGUAGES = [
   { code: 'en', name: 'English' },
   { code: 'pt-BR', name: 'Português (Brasil)' },
@@ -1835,8 +1836,17 @@ function translateAtIndex(value, index) {
   return output;
 }
 
+const translationCache = new Map();
+
 export function translate(value) {
-  return translateAtIndex(value, languageIndex());
+  const index = languageIndex();
+  let cache = translationCache.get(index);
+  if (!cache) translationCache.set(index, cache = new Map());
+  if (cache.has(value)) return cache.get(value);
+  const output = translateAtIndex(value, index);
+  if (cache.size >= 1000) cache.clear();
+  cache.set(value, output);
+  return output;
 }
 
 export function translateForLanguage(value, code) {
@@ -1973,6 +1983,8 @@ Object.assign(MESSAGES, {
     "खेल खोलें"
   ]
 });
+
+for (const [key, value] of Object.entries(extraMessages)) MESSAGES[key] ??= value;
 
 partialKeys = Object.keys(MESSAGES).filter(key => key.length > 3 && key !== 'Melhor').sort((a, b) => b.length - a.length);
 

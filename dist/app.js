@@ -1,3 +1,4 @@
+import { reviewStatus } from './review-status.js';
 import { parseGameLink, reviewHighlights, mergeStudies, validStudy } from './study-tools.js';
 import { gameFingerprint, listStudies, getStudy, putStudy } from './study-storage.js';
 import { createArchiveBackup, parseArchiveBackup, MAX_ARCHIVE_BACKUP_BYTES } from './archive-backup.js';
@@ -3180,20 +3181,17 @@ async function runReview(onProgress) {
         gradeWhenReady(index + 1);
 
         completedPositions++;
-        progress.value = completedPositions;
         onProgress?.(completedPositions, path.length);
-        $('report-status').textContent =
-          'Avaliando ' + completedPositions + ' de ' + path.length + ' posições…';
 
         const cursorReady = node === cursor ||
           (path[index + 1] === cursor && gradedMoves.has(index + 1));
-        if (cursorReady || performance.now() >= nextPaint || completedPositions === path.length) {
+        if (!batchWorker && (cursorReady || performance.now() >= nextPaint || completedPositions === path.length)) {
+          progress.value = completedPositions;
+          $('report-status').textContent = reviewStatus(getLanguage(), 'base', completedPositions, path.length);
           if (cursorReady) render();
           else if (tab === 'puzzles') renderPuzzles();
-          else {
-            if (tab === 'report') renderReport();
-            renderHistory();
-          }
+          else if (tab === 'report') renderChart();
+          else if (tab === 'lines') renderHistory();
           nextPaint = performance.now() + renderInterval;
         }
 
@@ -3253,8 +3251,7 @@ async function runReview(onProgress) {
       if (auxiliaryReady && auxiliaryEngine) deepWorkers.push(auxiliaryEngine);
 
       $('report-status').textContent =
-        'Aprofundando posições críticas · 0 de ' + criticalPlan.positions.length +
-        ' · profundidade ' + deepDepth + '…';
+        reviewStatus(getLanguage(), 'deep', 0, criticalPlan.positions.length, deepDepth);
 
       const deepenWithWorker = async worker => {
         while (true) {
@@ -3291,7 +3288,7 @@ async function runReview(onProgress) {
                   const existing = searchHistory.findIndex(item => item.depth === row.depth);
                   if (existing >= 0) searchHistory[existing] = row;
                   else searchHistory.push(row);
-                  searchHistory.sort((a, b) => a.depth - b.depth);
+
                 },
               },
             );
@@ -3304,7 +3301,7 @@ async function runReview(onProgress) {
               const best = exactLines.some(line => line.pv[0] === raw.best)
                 ? raw.best
                 : exactLines[0].pv[0];
-              const result = { best, lines: exactLines, searchHistory };
+              const result = { best, lines: exactLines, searchHistory: searchHistory.sort((a, b) => a.depth - b.depth) };
               deepPositionResults.set(index, result);
               const expectedLines = Math.min(3, new Chess(position.fen).moves().length);
               if (review === task && exactLines.length === expectedLines) {
@@ -3332,8 +3329,8 @@ async function runReview(onProgress) {
               completedCriticalPositions++;
               progress.value = path.length + completedCriticalPositions;
               $('report-status').textContent =
-                'Aprofundando posições críticas · ' + completedCriticalPositions +
-                ' de ' + criticalPlan.positions.length + ' · profundidade ' + deepDepth + '…';
+                reviewStatus(getLanguage(), 'deep', completedCriticalPositions, criticalPlan.positions.length, deepDepth);
+              onProgress?.(path.length + completedCriticalPositions, progress.max);
             }
           }
         }

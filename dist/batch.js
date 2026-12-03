@@ -185,7 +185,7 @@ addEventListener('message', event => {
     job.state.textContent = 'Revisando';
     job.source.postMessage({ type: 'review-pgn', pgn: job.pgn, side: job.side, slot: job.slot, slots: concurrency }, location.origin);
   } else if (msg.type === 'progress') {
-    job.progress.max = msg.total;
+    job.progress.max = Math.max(job.progress.max, msg.total);
     job.progress.value = msg.done;
   } else if (msg.type === 'done' && /^[a-f0-9]{64}$/.test(msg.id)) finish(job, 'Concluída', msg.id);
   else if (msg.type === 'error') finish(job, 'Falha na revisão');
