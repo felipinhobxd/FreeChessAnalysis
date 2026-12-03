@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { loadMemberArchive, memberGameKey } from '../dist/member-archive.js';
+import { loadMemberArchive, memberGameKey, formatChessComTimeControl } from '../dist/member-archive.js';
 
 test('Chess.com archive covers every month, skips unsupported games and keeps the player side', async t => {
   const prefix = 'https://api.chess.com/pub/player/player/games/';
@@ -26,4 +26,10 @@ test('member history matches saved reviews to archive games by Chess.com live or
   const archived = { data: { pgn: '1. e4 { [%clk 0:10:00] }' }, sourceUrl: 'https://www.chess.com/game/live/123' };
   assert.equal(memberGameKey(saved), memberGameKey(archived));
   assert.notEqual(memberGameKey(saved), memberGameKey({ ...archived, sourceUrl: 'https://www.chess.com/game/daily/123' }));
+});
+
+test('formats public Chess.com time controls without losing increments or daily limits', () => {
+  assert.equal(formatChessComTimeControl('600+5', 'en'), '10 min + 5 sec');
+  assert.equal(formatChessComTimeControl('1/259200', 'en'), '3 days');
+  assert.equal(formatChessComTimeControl(undefined, 'en'), '');
 });

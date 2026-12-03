@@ -1,3 +1,4 @@
+import { chessComMonths, formatChessComTimeControl } from './member-archive.js';
 import { reviewStatus } from './review-status.js';
 import { parseGameLink, reviewHighlights, mergeStudies, validStudy } from './study-tools.js';
 import { gameFingerprint, listStudies, getStudy, putStudy } from './study-storage.js';
@@ -930,6 +931,9 @@ function renderChart() {
   }
   if (segment.length) segments.push(segment);
   const points = segments.flat();
+  const fill = context.createLinearGradient(0, 0, 0, height);
+  fill.addColorStop(0, '#83ceae66');
+  fill.addColorStop(1, '#83ceae0a');
 
   for (const pointsInSegment of segments) {
     if (pointsInSegment.length < 2) continue;
@@ -940,13 +944,13 @@ function renderChart() {
     for (const point of pointsInSegment) context.lineTo(point.x, point.y);
     context.lineTo(last.x, height);
     context.closePath();
-    context.fillStyle = '#c9d0c6';
+    context.fillStyle = fill;
     context.fill();
 
     context.beginPath();
     context.moveTo(first.x, first.y);
     for (const point of pointsInSegment.slice(1)) context.lineTo(point.x, point.y);
-    context.strokeStyle = '#f7f8f2';
+    context.strokeStyle = '#bcebd3';
     context.lineWidth = 1.5;
     context.lineJoin = 'round';
     context.stroke();
@@ -2251,7 +2255,10 @@ function showDemo(node, better = false) {
     if (demo !== state || state.index >= frames.length - 1) return;
     state.index++;
     render();
-    playSound(moveSound(frames[state.index].move));
+    const frame = frames[state.index];
+    scheduleMoveSound(() => {
+      if (demo === state && frames[state.index] === frame) playSound(moveSound(frame.move));
+    });
     if (state.index < frames.length - 1) state.timer = setTimeout(advance, 650);
   };
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -2432,7 +2439,6 @@ function submitPuzzleMove(command) {
   const board = boardAt(position);
   let move;
   try { move = board.move(moveFromUci(command)); } catch { playSound('illegal'); return; }
-  playSound(moveSound(move));
   puzzle.attempts += 1;
   selected = null;
   puzzle.wrongSquare = null;
@@ -2462,6 +2468,9 @@ function submitPuzzleMove(command) {
     puzzle.reviewIndex = puzzle.reviewPath.length - 1;
   }
   render();
+  scheduleMoveSound(() => {
+    if (activeChallenge() === puzzle) playSound(moveSound(move));
+  });
   scheduleStudy();
 }
 
@@ -2718,6 +2727,13 @@ function moveAnimationDuration() {
 }
 
 
+function scheduleMoveSound(play) {
+  clearTimeout(soundTimer);
+  const delay = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : moveAnimationDuration() * .77;
+  if (delay) soundTimer = setTimeout(play, delay);
+  else play();
+}
+
 function endResult(node) {
   if (node.terminal?.type === 'mate') return node.terminal.white > 0 ? '1-0' : '0-1';
   if (node.terminal?.type === 'cp') return '1/2-1/2';
@@ -2744,13 +2760,12 @@ function goTo(node) {
   selected = null;
   render();
   scheduleStudy();
-  const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : moveAnimationDuration();
-  soundTimer = setTimeout(() => {
+  scheduleMoveSound(() => {
     if (cursor !== node || tab === 'puzzles') return;
     if (node.terminal?.type === 'mate') announceMate();
     else if (step && previous.parent !== node) playSound(moveSound(step, endResult(node)));
     else playSound('move');
-  }, duration * .77);
+  });
   if (resumeReview && !node.userEdited) { resumeReview = false; runReview(); }
   else if (tab === 'lines' || (tab === 'report' && node.userEdited)) queueLive();
 }
@@ -3033,7 +3048,8 @@ function stopReview(resumeLive = true) {
   if (resumeLive && tab === 'lines') queueLive();
 }
 
-const deepReviewCache = new WeakMap();
+const deepReviewCache = new Map();
+const reviewCacheLimit = 512;
 const recentReviewPositions = new Map();
 
 async function runReview(onProgress) {
@@ -3181,7 +3197,7 @@ async function runReview(onProgress) {
           node.reviewData = { depth, cache, multiPV:3, result, searchHistory };
           if (review === task && result.lines.length === 3 &&
               result.lines.every(line => line.depth >= depth && !hasBoundedScore(line))) {
-            if (recentReviewPositions.size >= 512) recentReviewPositions.delete(recentReviewPositions.keys().next().value);
+            if (recentReviewPositions.size >= reviewCacheLimit) recentReviewPositions.delete(recentReviewPositions.keys().next().value);
             recentReviewPositions.set(signature, node.reviewData);
           }
         }
@@ -3285,9 +3301,9 @@ async function runReview(onProgress) {
           const signature = JSON.stringify([cache, deepDepth, 3, path[searchBaseIndexes[index]].fen, history]);
           const searchHistory = [];
           try {
-            const saved = deepReviewCache.get(position);
-            if (saved?.signature === signature) {
-              deepPositionResults.set(index, saved.result);
+            const saved = deepReviewCache.get(signature);
+            if (saved) {
+              deepPositionResults.set(index, saved);
               continue;
             }
             const raw = await worker.search(
@@ -3325,7 +3341,8 @@ async function runReview(onProgress) {
               deepPositionResults.set(index, result);
               const expectedLines = Math.min(3, new Chess(position.fen).moves().length);
               if (review === task && exactLines.length === expectedLines) {
-                deepReviewCache.set(position, { signature, result });
+                if (deepReviewCache.size >= reviewCacheLimit) deepReviewCache.delete(deepReviewCache.keys().next().value);
+                deepReviewCache.set(signature, result);
               }
             }
           } catch (error) {
@@ -3392,10 +3409,6 @@ async function runReview(onProgress) {
           },
         });
       }
-      if (deepRecords.length) {
-        render();
-        if (tab === 'report') renderReport();
-      }
     }
 
     completed = true;
@@ -3441,9 +3454,11 @@ async function runReview(onProgress) {
       progress.hidden = true;
       $('review-btn').textContent = completed ? 'Revisar de novo' : 'Revisar';
       if (tab === 'lines') queueLive();
-      if (tab === 'puzzles') renderPuzzles();
-      if (tab === 'report') renderReport();
-      if (completed && !batchWorker) announceMate();
+      if (!batchWorker) {
+        if (completed) { render(); announceMate(); }
+        else if (tab === 'puzzles') renderPuzzles();
+        else if (tab === 'report') renderReport();
+      }
     }
   }
   return completed;
@@ -3475,7 +3490,15 @@ function setSource(value) {
   document.querySelectorAll('[data-source]').forEach(button => button.setAttribute('aria-pressed', button.dataset.source === value ? 'true' : 'false'));
 }
 
-async function fetchGames(site, username, signal) {
+function chessComImportError(error) {
+  if (error.message === '404') return 'Usuário não encontrado.';
+  if (error.message === '429') return 'O serviço limitou as consultas. Tente daqui a pouco.';
+  if (error.name === 'TimeoutError' || error instanceof TypeError) return 'A consulta falhou. Você também pode importar um PGN.';
+  if (error.message === 'Informe um nome de usuário válido.') return error.message;
+  return 'O serviço está indisponível no momento.';
+}
+
+async function fetchLichessGames(username, signal) {
   if (!/^[A-Za-z0-9_-]{1,30}$/.test(username)) throw new Error('Informe um nome de usuário válido.');
   const account = encodeURIComponent(username.toLowerCase());
   async function request(url, headers) {
@@ -3485,27 +3508,12 @@ async function fetchGames(site, username, signal) {
     if (!response.ok) throw new Error('O serviço está indisponível no momento.');
     return response;
   }
-  if (site === 'lichess') {
     const response = await request('https://lichess.org/api/games/user/' + account + '?max=12&pgnInJson=true&perfType=ultraBullet,bullet,blitz,rapid,classical,correspondence', { Accept: 'application/x-ndjson' });
     const games = (await response.text()).split(/\r?\n/).filter(Boolean).map(row => JSON.parse(row));
     return games.filter(game => game.pgn).map(game => ({
       pgn: game.pgn, white: game.players.white.user?.name || 'Brancas',
       black: game.players.black.user?.name || 'Pretas', timestamp: game.createdAt,
     }));
-  }
-  const history = await (await request('https://api.chess.com/pub/player/' + account + '/games/archives')).json();
-  const games = [];
-  for (const archive of history.archives.slice(-3).reverse()) {
-    const url = new URL(archive);
-    if (url.origin !== 'https://api.chess.com') continue;
-    const month = await (await request(url)).json();
-    for (const game of month.games) {
-      if (game.rules !== 'chess' || !game.pgn) continue;
-      games.push({ pgn: game.pgn, white: game.white.username, black: game.black.username, timestamp: game.end_time * 1000 });
-    }
-    if (games.length >= 12) break;
-  }
-  return games.sort((a, b) => b.timestamp - a.timestamp).slice(0, 12);
 }
 
 async function importGameLink(text, signal) {
@@ -3567,11 +3575,75 @@ async function submitImport(event) {
     remoteRequest = pending;
     $('submit').disabled = true;
     $('submit-label').textContent = 'Buscando…';
-    const games = await fetchGames(source, text, AbortSignal.any([pending.signal, AbortSignal.timeout(15000)]));
+    if (source === 'chesscom') {
+      const list = $('remote-games');
+      const months = chessComMonths(text, pending.signal);
+      const rows = [];
+      const next = element('button', 'Mostrar mais partidas', 'mini');
+      next.type = 'button';
+      let shown = 0;
+      let exhausted = false;
+      function renderGame(game) {
+        const button = element('button', undefined, 'game-option archive-import-game');
+        button.type = 'button';
+        const players = [game.white, game.black].map((name, index) => {
+          const rating = index ? game.blackRating : game.whiteRating;
+          return (index ? '♟ ' : '♙ ') + name + (Number.isFinite(rating) ? ' (' + rating + ')' : '');
+        });
+        const date = Number.isFinite(game.date) ? new Intl.DateTimeFormat(getLanguage(), { dateStyle: 'medium' }).format(game.date) : '';
+        const lineup = element('span', undefined, 'archive-import-lineup');
+        for (const player of players) lineup.append(element('strong', player));
+        const outcome = element('span', game.result || '—', 'archive-import-result');
+        const ownResult = game.data.side === 'w' ? '1-0' : '0-1';
+        if (game.result) outcome.dataset.outcome = game.result === ownResult ? 'win'
+          : game.result === '1/2-1/2' ? 'draw' : 'loss';
+        const meta = element('small', [date, game.timeClass, formatChessComTimeControl(game.timeControl, getLanguage())].filter(Boolean).join(' · '), 'archive-import-meta');
+        button.append(lineup, outcome, meta);
+        if (game.opening) button.append(element('small', game.opening, 'archive-import-opening'));
+        button.onclick = () => {
+          try { setGame({ pgn: game.data.pgn, side: game.data.side, account: text }, true); playSound('start'); }
+          catch { reportError('Esta partida não pôde ser importada.'); }
+        };
+        return button;
+      }
+      async function appendPage() {
+        next.disabled = true;
+        const target = shown + 12;
+        while (rows.length <= target && !exhausted) {
+          const month = await months.next();
+          exhausted = month.done;
+          if (!exhausted) rows.push(...month.value);
+          if (rows.length >= target) break;
+        }
+        if (pending.signal.aborted) return;
+        next.remove();
+        list.append(...rows.slice(shown, target).map(renderGame));
+        shown = Math.min(target, rows.length);
+        if (!exhausted || shown < rows.length) list.append(next);
+        next.disabled = false;
+        if (!shown) reportError('Nenhuma partida de xadrez padrão encontrada.');
+      }
+      next.onclick = async () => {
+        try { await appendPage(); }
+        catch (error) {
+          if (!pending.signal.aborted) {
+            next.remove();
+            reportError(chessComImportError(error));
+          }
+        }
+      };
+      list.replaceChildren();
+      list.hidden = false;
+      try { await appendPage(); }
+      catch (error) { if (!pending.signal.aborted) reportError(chessComImportError(error)); }
+      return;
+    }
+    const games = await fetchLichessGames(text, AbortSignal.any([pending.signal, AbortSignal.timeout(15000)]));
     if (remoteRequest !== pending) return;
     $('remote-games').hidden = false;
     $('remote-games').replaceChildren(...games.map(game => {
-      const button = element('button', game.white + ' × ' + game.black + ' · ' + new Date(game.timestamp).toLocaleDateString('pt-BR'), 'game-option');
+      const button = element('button', game.white + ' × ' + game.black + ' · ' + new Date(game.timestamp).toLocaleDateString(getLanguage()), 'game-option');
+      button.type = 'button';
       button.onclick = () => {
         try { setGame({ pgn: game.pgn, account: text }, true); playSound('start'); } catch { reportError('Esta partida não pôde ser importada.'); }
       };
@@ -3586,7 +3658,7 @@ async function submitImport(event) {
     else reportError(error instanceof TypeError || error.name === 'TimeoutError' ? 'A consulta falhou. Você também pode importar um PGN.' : error.message);
   } finally {
     if (pending && remoteRequest === pending) {
-      remoteRequest = null;
+      if (source !== 'chesscom') remoteRequest = null;
       $('submit').disabled = false;
       $('submit-label').textContent = source === 'link' ? 'Abrir link' : source === 'pgn' ? 'Analisar partida' : 'Buscar partidas';
     }

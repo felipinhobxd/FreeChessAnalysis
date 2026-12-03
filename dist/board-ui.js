@@ -77,6 +77,7 @@ const SOUND_BASE = new URL('./sounds/sharechess/', import.meta.url);
 const soundPlayers = new Map();
 let outputVolume = 0.65;
 let soundEnabled = true;
+let activeSound;
 
 function soundPlayer(name) {
   const file = SOUND_FILES[name];
@@ -90,21 +91,21 @@ function soundPlayer(name) {
   return soundPlayers.get(file);
 }
 
-function stopSoundPlayers() {
-  for (const player of soundPlayers.values()) {
-    player.pause();
-    try { player.currentTime = 0; } catch { /* Ignore unloaded audio. */ }
-  }
+function stopActiveSound() {
+  if (!activeSound) return;
+  activeSound.pause();
+  activeSound = undefined;
 }
 
 export function setBoardVolume(volume) {
   outputVolume = Math.max(0, Math.min(1, Number(volume) || 0));
-  for (const player of soundPlayers.values()) player.volume = outputVolume;
+  if (!outputVolume) stopActiveSound();
+  else if (activeSound) activeSound.volume = outputVolume;
 }
 
 export function unlockSound(enabled) {
   soundEnabled = Boolean(enabled);
-  if (!soundEnabled) stopSoundPlayers();
+  if (!soundEnabled) stopActiveSound();
 }
 
 export function boardSound(name, enabled, volume = 65) {
@@ -114,8 +115,10 @@ export function boardSound(name, enabled, volume = 65) {
   try {
     const player = soundPlayer(name);
     if (!player) return;
-    stopSoundPlayers();
+    stopActiveSound();
     player.volume = outputVolume;
+    try { player.currentTime = 0; } catch { /* The browser will start from the beginning. */ }
+    activeSound = player;
     player.play()?.catch(() => {});
   } catch { /* Audio is optional and must never interrupt a move. */ }
 }

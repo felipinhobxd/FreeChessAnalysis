@@ -1082,3 +1082,52 @@ body.focus-board{overflow:hidden}.board-column:fullscreen,body.focus-board .boar
   .masthead .rail-bottom .nav-button { padding-inline: 6px; }
   .masthead .rail-bottom .credits { padding-inline: 4px; }
 }
+
+.archive-import-game{display:grid;gap:4px;white-space:normal;overflow-wrap:anywhere}
+.archive-import-game small{color:var(--muted);font-weight:400}
+
+/* Analysis workspace */
+.inspector{background:#242c28;border-color:#415248}
+.inspector-head{padding-block:13px}
+.inspector-head h2{font-size:17px;letter-spacing:-.02em}
+.tabs{padding-inline:6px;gap:4px;background:#1c2520}
+.tabs button{border-radius:6px 6px 0 0;min-width:0}
+.tabs button[aria-selected=true]{background:#354c3f;color:#e4f5e9}
+.sources{gap:5px}
+.sources button{min-height:36px}
+#import-form{display:grid;gap:8px}
+#import-form label,#import-form .form-secondary{margin:0}
+#import-form textarea{width:100%;resize:vertical}
+#remote-games .archive-import-game{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:10px 12px;background:#1d2722;border:1px solid #3d5447;border-radius:9px;align-items:start}
+#remote-games .archive-import-game:hover{border-color:#a7d7be;background:#2c3b32}
+.archive-import-lineup{display:grid;min-width:0;gap:2px;overflow-wrap:anywhere}
+.archive-import-lineup strong{font-size:13px}
+.archive-import-meta,.archive-import-opening{grid-column:1/-1;overflow-wrap:anywhere}
+.archive-import-result{font:700 12px var(--mono);color:#dce6df;background:#36423b;border-radius:5px;padding:4px 7px}
+.archive-import-result[data-outcome=win]{background:#254838;color:#b8ebcb}
+.archive-import-result[data-outcome=loss]{background:#533335;color:#ffd1ce}
+.board-frame{border-radius:6px;overflow:hidden}
+.board-top .player,.board-bottom .player{min-height:34px}
+.transport button:enabled:hover{background:#34483c;color:#e4f5e9}
+.inspector:has(#report:not([hidden])){--review-line:#43584f}
+#report .chart-stage{background:#17251f;border-color:#536b5f}
+#report #chart{height:112px}
+#report #class-table{table-layout:fixed}
+#report #class-table th{overflow-wrap:anywhere}
+#report .review-totals strong{font-variant-numeric:tabular-nums}
+#report .review-summary-action .review-start:not(:disabled){background:#a7d7be;color:#14271d;box-shadow:none}
+#report .review-summary-action .review-start:not(:disabled):hover{background:#bfebd0}
+#phase-insights{border-top:1px solid #43584f;padding-top:8px}
+.pv-lines .pv{border-radius:8px;background:#202b24}
+.pv-lines .pv-best{border-color:#6d9a81}
+.pv>strong{font-variant-numeric:tabular-nums}
+@media(max-width:480px){
+  .inspector-head{padding-inline:12px}
+  .tabs button{gap:3px;padding-inline:3px}
+  .tabs .ui-icon{width:13px}
+  .sources button{min-height:40px}
+  #report #chart{height:92px}
+  #remote-games .archive-import-game{padding-inline:9px}
+}
+
+@media(max-width:560px){.masthead .rail-bottom #account-open{max-width:92px;gap:4px;padding-inline:5px}.masthead .rail-bottom #account-open .account-rail-name{font-size:10px}}
