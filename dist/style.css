@@ -1074,3 +1074,11 @@ body.focus-board{overflow:hidden}.board-column:fullscreen,body.focus-board .boar
 .batch-selection input{accent-color:var(--accent)}
 .batch-panel details>summary{cursor:pointer;padding-block:6px}
 .batch-panel details textarea{width:100%}
+
+@media (max-width: 560px) {
+  .masthead { height: auto; min-height: 50px; flex-wrap: wrap; padding-block: 5px; row-gap: 3px; }
+  .masthead nav { order: 1; flex: 1 0 100%; min-width: 0; justify-content: space-around; }
+  .masthead .rail-bottom { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; margin-inline-start: auto; max-width: calc(100% - 40px); }
+  .masthead .rail-bottom .nav-button { padding-inline: 6px; }
+  .masthead .rail-bottom .credits { padding-inline: 4px; }
+}
