@@ -2191,7 +2191,7 @@ function renderReport() {
   $('review-btn').disabled = path.length === 1 && !review;
   $('review-side').value = reviewSide;
   $('review-filter').hidden = path.length < 2;
-  $('review-start').disabled = Boolean(review) || (reviewSide === 'all'
+  $('review-start').disabled = Boolean(review && !review.baseReady) || (reviewSide === 'all'
     ? !path.some(node => node.classification) : !reviewHighlights(path, reviewSide, winPercent).length);
   renderCoach(cursor, path);
   const count = path.filter(isPlayerTrainingMove).length;
@@ -3034,6 +3034,7 @@ function stopReview(resumeLive = true) {
 }
 
 const deepReviewCache = new WeakMap();
+const recentReviewPositions = new Map();
 
 async function runReview(onProgress) {
   const path = mainPath();
@@ -3142,11 +3143,23 @@ async function runReview(onProgress) {
           result = node.reviewData.result;
           node.searchHistory = node.reviewData.searchHistory || null;
         }
+        const baseIndex = searchBaseIndexes[index];
+        const baseFen = path[baseIndex].fen;
+        const history = commands.slice(baseIndex, index);
+        const signature = JSON.stringify([cache, baseFen, history, depth, 3]);
+        if (!result) {
+          const reused = recentReviewPositions.get(signature);
+          if (reused) {
+            result = reused.result;
+            node.searchHistory = reused.searchHistory;
+            node.reviewData = reused;
+          }
+        }
         if (!result) {
           const searchHistory = [];
           const raw = await worker.search(
-            path[searchBaseIndexes[index]].fen,
-            commands.slice(searchBaseIndexes[index], index),
+            baseFen,
+            history,
             depth,
             3,
             {
@@ -3166,6 +3179,11 @@ async function runReview(onProgress) {
           result = { ...raw, lines: raw.lines.map(line => normalizeLine(line, node)) };
           node.searchHistory = searchHistory;
           node.reviewData = { depth, cache, multiPV:3, result, searchHistory };
+          if (review === task && result.lines.length === 3 &&
+              result.lines.every(line => line.depth >= depth && !hasBoundedScore(line))) {
+            if (recentReviewPositions.size >= 512) recentReviewPositions.delete(recentReviewPositions.keys().next().value);
+            recentReviewPositions.set(signature, node.reviewData);
+          }
         }
         if (review !== task) return;
 
@@ -3245,6 +3263,8 @@ async function runReview(onProgress) {
 
     if (criticalPlan.positions.length && deepDepth > depth) {
       progress.max = path.length + criticalPlan.positions.length;
+      task.baseReady = true;
+      if (!batchWorker && tab === 'report') renderReport();
       let nextCriticalPosition = 0;
       let completedCriticalPositions = 0;
       const deepWorkers = [engine];

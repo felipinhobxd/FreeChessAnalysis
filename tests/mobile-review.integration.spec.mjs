@@ -197,7 +197,7 @@ test('mobile Lite review uses two workers without changing depth or MultiPV', as
   }
 });
 
-test('long reviews show a quick graph then keep depth and three lines for final grades', async ({ page }) => {
+test('long reviews start at full depth with three lines and no shallow preview pass', async ({ page }) => {
   await page.goto('/analysis');
   await page.locator('#language-select').selectOption('en');
   await page.locator('#community-consent-decline').click();
@@ -210,12 +210,9 @@ test('long reviews show a quick graph then keep depth and three lines for final 
 
   await page.locator('#game-input').fill(createDeterministicGame(60));
   await page.locator('#submit').click();
-  await expect(page.locator('#report-status')).toContainText(/Prévia do gráfico|Graph preview/);
-  await expect(page.locator('#white-acc')).not.toHaveText(/%/);
   await expect(page.locator('#report-status')).toContainText('Review complete · depth 14');
   const searches = await page.evaluate(() => window.__mobileReviewMetrics.searches);
-  const firstFull = searches.findIndex(search => search.requestedDepth === 14);
-  expect(firstFull).toBeGreaterThanOrEqual(50);
-  expect(searches.slice(0, firstFull).every(search => search.requestedDepth === 7 && search.requestedMultiPV === 1)).toBe(true);
-  expect(searches.slice(firstFull).every(search => search.requestedDepth >= 14 && search.requestedMultiPV === 3)).toBe(true);
+  expect(searches.length).toBeGreaterThanOrEqual(50);
+  expect(searches[0]).toMatchObject({ requestedDepth: 14, requestedMultiPV: 3 });
+  expect(searches.every(search => search.requestedDepth >= 14 && search.requestedMultiPV === 3)).toBe(true);
 });
