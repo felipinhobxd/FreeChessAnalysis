@@ -13,6 +13,7 @@ const jobs = get('batch-jobs');
 const status = get('batch-status');
 const submit = get('batch-submit');
 const running = new Map();
+const idleFrames = new Map();
 const maxSlots = globalThis.MoveByMoveAndroid ? 1 : batchLimit;
 let pending = [];
 let concurrency = 1;
@@ -198,7 +199,8 @@ function finish(job, label, id) {
   const frame = job.frame;
   if (frame) {
     running.delete(job.source);
-    frame.remove();
+    if (id && pending.length) idleFrames.set(job.slot, frame);
+    else frame.remove();
   }
   clearTimeout(job.startup);
   job.state.textContent = label;
@@ -233,23 +235,34 @@ function pump() {
   while (pending.length && running.size < concurrency) {
     const job = pending.shift();
     job.priority.remove();
-    const frame = document.createElement('iframe');
-    frame.hidden = true;
-    frame.title = 'Stockfish';
-    frame.src = '/batch-worker';
-    job.frame = frame;
     const occupied = new Set([...running.values()].map(active => active.slot));
     job.slot = Array.from({length: concurrency}, (_, index) => index).find(index => !occupied.has(index));
+    const reused = idleFrames.get(job.slot);
+    idleFrames.delete(job.slot);
+    const frame = reused ?? document.createElement('iframe');
+    frame.hidden = true;
+    frame.title = 'Stockfish';
+    if (!reused) frame.src = '/batch-worker';
+    job.frame = frame;
     job.state.textContent = 'Iniciando motor';
-    document.body.append(frame);
+    if (!reused) document.body.append(frame);
     job.source = frame.contentWindow;
     running.set(job.source, job);
-    job.startup = setTimeout(() => finish(job, 'Falha ao iniciar'), 30000);
+    if (reused) startJob(job);
+    else job.startup = setTimeout(() => finish(job, 'Falha ao iniciar'), 30000);
   }
   if (!running.size && !pending.length) {
+    for (const frame of idleFrames.values()) frame.remove();
+    idleFrames.clear();
     busy = false;
     submit.disabled = false;
   }
+}
+
+function startJob(job) {
+  clearTimeout(job.startup);
+  job.state.textContent = 'Revisando';
+  job.source.postMessage({ type: 'review-pgn', pgn: job.pgn, side: job.side, slot: job.slot, slots: concurrency }, location.origin);
 }
 
 addEventListener('message', event => {
@@ -258,9 +271,7 @@ addEventListener('message', event => {
   if (!job) return;
   const msg = event.data;
   if (msg.type === 'ready') {
-    clearTimeout(job.startup);
-    job.state.textContent = 'Revisando';
-    job.source.postMessage({ type: 'review-pgn', pgn: job.pgn, side: job.side, slot: job.slot, slots: concurrency }, location.origin);
+    startJob(job);
   } else if (msg.type === 'progress') {
     job.progress.max = Math.max(job.progress.max, msg.total);
     job.progress.value = msg.done;

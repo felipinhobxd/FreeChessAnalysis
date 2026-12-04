@@ -4426,7 +4426,7 @@ try {
       } catch {
         send({ type: 'error' });
       } finally {
-        sharedEngine?.dispose();
+        assigned = false;
       }
     });
     send({ type: 'ready' });
