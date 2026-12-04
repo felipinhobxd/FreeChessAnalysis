@@ -118,7 +118,7 @@ test('mobile multithreaded Lite review keeps one engine and preserves requested 
     await page.locator('#submit').click();
     await expect(page.locator('#move-list button')).toHaveCount(12);
     await expect(page.locator('#report-status')).toContainText(
-      'Review complete · depth 14',
+      'Review complete · depth 12',
       { timeout: 20_000 },
     );
 
@@ -130,7 +130,7 @@ test('mobile multithreaded Lite review keeps one engine and preserves requested 
     expect(new Set(metrics.searches.map(search => search.workerId)).size).toBe(1);
     expect(metrics.searches.length).toBeGreaterThan(1);
     for (const search of metrics.searches) {
-      expect(search.requestedDepth).toBe(14);
+      expect(search.requestedDepth).toBe(12);
       expect(search.requestedMultiPV).toBe(3);
     }
 
@@ -154,7 +154,7 @@ test('a failed auxiliary search is retried once by the primary worker', async ({
   await page.locator('#tab-import').click();
   await page.locator('#game-input').fill(createDeterministicGame(12));
   await page.locator('#submit').click();
-  await expect(page.locator('#report-status')).toContainText('Review complete · depth 14');
+  await expect(page.locator('#report-status')).toContainText('Review complete · depth 12');
 
   const { failedPosition, searches, engineIds } = await page.evaluate(() => window.__mobileReviewMetrics);
   expect(engineIds).toHaveLength(2);
@@ -162,7 +162,7 @@ test('a failed auxiliary search is retried once by the primary worker', async ({
   const recovered = searches.filter(search =>
     search.rootFen === failedPosition.rootFen && search.moveCount === failedPosition.moveCount);
   expect(recovered).toHaveLength(1);
-  expect(recovered[0]).toMatchObject({ workerId: 1, requestedDepth: 14, requestedMultiPV: 3 });
+  expect(recovered[0]).toMatchObject({ workerId: 1, requestedDepth: 12, requestedMultiPV: 3 });
   expect(searches).toHaveLength(13);
 });
 
@@ -203,7 +203,7 @@ test('mobile Lite review uses two workers without changing depth or MultiPV', as
     // Importing a game starts its first full review automatically unless a
     // saved review exists. Do not click #review-btn, which would stop it.
     await expect(page.locator('#report-status')).toContainText(
-      'Review complete · depth 14',
+      'Review complete · depth 12',
       { timeout: 20_000 },
     );
 
@@ -222,14 +222,14 @@ test('mobile Lite review uses two workers without changing depth or MultiPV', as
     expect(metrics.secondWorkerReadyAt).not.toBeNull();
     expect(metrics.firstSearchStartedAt).toBeLessThan(metrics.secondWorkerReadyAt);
     for (const search of metrics.searches) {
-      expect(search.requestedDepth).toBe(14);
+      expect(search.requestedDepth).toBe(12);
       expect(search.requestedMultiPV).toBe(3);
     }
     await page.locator('#tab-import').click();
     await page.locator('#game-input').fill(createDeterministicGame(10));
     await page.locator('#submit').click();
     await expect(page.locator('#move-list button')).toHaveCount(10);
-    await expect(page.locator('#report-status')).toContainText('Review complete · depth 14');
+    await expect(page.locator('#report-status')).toContainText('Review complete · depth 12');
     const repeated = await page.evaluate(() => window.__mobileReviewMetrics);
     expect(repeated.engineIds).toEqual(metrics.engineIds);
     expect(repeated.searches).toEqual(metrics.searches);
@@ -251,11 +251,11 @@ test('long reviews start at full depth with three lines and no shallow preview p
 
   await page.locator('#game-input').fill(createDeterministicGame(60));
   await page.locator('#submit').click();
-  await expect(page.locator('#report-status')).toContainText('Review complete · depth 14');
+  await expect(page.locator('#report-status')).toContainText('Review complete · depth 12');
   const searches = await page.evaluate(() => window.__mobileReviewMetrics.searches);
   expect(searches.length).toBeGreaterThanOrEqual(50);
-  expect(searches[0]).toMatchObject({ requestedDepth: 14, requestedMultiPV: 3 });
-  expect(searches.every(search => search.requestedDepth >= 14 && search.requestedMultiPV === 3)).toBe(true);
+  expect(searches[0]).toMatchObject({ requestedDepth: 12, requestedMultiPV: 3 });
+  expect(searches.every(search => (search.requestedDepth === 12 || search.requestedDepth === 18) && search.requestedMultiPV === 3)).toBe(true);
 });
 
 test('live analysis retries shallow and bounded results before marking a position complete', async ({ page }) => {
@@ -266,8 +266,10 @@ test('live analysis retries shallow and bounded results before marking a positio
   await page.evaluate(async () => {
     const { Engine } = await import('/engine.js');
     window.liveAttempts = 0;
+    window.liveDepths = [];
     Engine.prototype.search = async function(fen, moves, depth, multiPV) {
       const attempt = ++window.liveAttempts;
+      window.liveDepths.push(depth);
       return {
         best: 'e2e4',
         lines: Array.from({ length: multiPV }, () => ({
@@ -281,6 +283,10 @@ test('live analysis retries shallow and bounded results before marking a positio
     };
   });
   await page.locator('#language-enter').click();
+  await page.locator('#line-depth').evaluate(select => {
+    select.value = '20';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
   await page.locator('#tab-lines').click();
   const toggle = page.locator('#engine-toggle');
   for (const attempt of [1, 2, 3]) {
@@ -290,4 +296,5 @@ test('live analysis retries shallow and bounded results before marking a positio
   }
   await expect(page.locator('#engine-status')).toContainText('Stockfish 19');
   expect(await page.evaluate(() => window.liveAttempts)).toBe(3);
+  expect(await page.evaluate(() => window.liveDepths)).toEqual([20, 20, 20]);
 });

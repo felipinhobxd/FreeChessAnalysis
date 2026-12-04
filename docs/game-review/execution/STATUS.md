@@ -171,3 +171,28 @@ The same scheduler script ran a separate depth-18 comparison of the two competin
 ### 2026-12-04 — Stage 1 integration authorized
 
 The user authorized integrating all Stage 1 fixes before testing the separately scoped review-depth change. This authorization does not close the outstanding physical-mobile performance validation. The Stage 1 commit retains the 14/18 default benchmark reference and the existing engine and worker policies.
+
+Stage 1 was consolidated in local commit `c476ab1`. The user chose local commits while a push can trigger Vercel and Android publication.
+
+### 2026-12-04 — Review depth candidate, limited to D-011
+
+The candidate defaults new Game Reviews to depth 12 and uses depth 18 only for the existing selective pass when its depth exceeds the base depth. Both passes retain MultiPV 3 and the existing Lite default and NNUE. Saved reports and explicit review preferences remain readable. The manual board's depth preference remains independent.
+
+A local Playwright probe (`fca-review-depth-pairs.mjs`, exit 0) compared `c476ab1` at 14/18 with the candidate at 12/18. It alternated source and worker-count order across 16 pairs. The corpus used Opera and Réti–Tartakower in full and 12-ply Immortal and Evergreen excerpts, each twice per layout. Windows/Ryzen 5 3500, Chromium 141.0.7390.37, fresh 390 × 844 touch contexts, local integrity-checked Stockfish.js 19.0.1 Lite single-thread WASM, Hash 24 MiB per worker, pinned NNUE and MultiPV 3. CPU throttling was off and four or eight reported logical cores selected one or two workers. No game was uploaded.
+
+| Layout | Total median before → after | Sample p95 before → after | First classification median before → after |
+|---|---:|---:|---:|
+| One worker, eight pairs | 10.41 → 5.95 s | 35.31 → 9.50 s | 873 → 641 ms |
+| Two workers, eight pairs | 7.01 → 4.09 s | 15.73 → 6.88 s | 1,145 → 781 ms |
+
+Median total time fell by 42.8% and 41.7%, respectively. Sample p95 is the largest observation at this sample size. Both versions made two to four deep searches per review, for 44 per version across 16 reviews. This is a short/excerpt-heavy corpus and an emulated viewport, without a population p95 or physical-device inference.
+
+- Base best moves agreed for 258 of 320 paired positions (80.6%). For 288 centipawn pairs, the median absolute reported score delta was 10 cp, p95 was 96 cp and the maximum was 376 cp. This probe did not stratify bounds. The candidate matched the sign for all 30 reference mate scores in the base pass, including all eight mates in one. Mate distance agreement beyond mate in one is not asserted.
+- Classification agreement was 249/312 (79.8%), below the 85% screening gate from D-011. The median absolute overall accuracy difference was 1.9 percentage points across 32 sides and the maximum was 11.1 points. Agreement with depth 14 is not ground truth. One `Best → Blunder` difference was Réti's opponent playing `…Nxe4`. That candidate pass found the `Qd8+` mate in three that its paired depth-14 base run missed, and the depth-18 pass confirmed it.
+- Neither version displayed a missed-opportunity label on these fixtures. The existing synthetic detector suite is a regression check, not evidence that opportunity recall is equivalent under the two depths. The depth change is a local candidate and did not pass the classification screening gate. There is no publication, and no other Stage 2 work was started.
+
+`npm run build` exited 0 with 315 unit tests and the synthetic missed-opportunities benchmark passing. `npm run test:e2e` exited 1 with 35 passed, six failed and two opt-in benchmarks skipped. The new profile passed the targeted mobile review, depth-18 selective reanalysis and manual depth-20 checks within that suite.
+
+The same six failures reproduced in a temporary archive of `c476ab1` with the previous 14/18 profile, using `npm run test:e2e -- --grep 'first-visit engine choice|community IP and provider-log disclosure is translated|sharing a side line|review brings the board|opening explorer uses OAuth|queries Syzygy only on demand'` (exit 1). They concern the welcome engine choice, consent disclosure, shared-line insights, mobile panel order, opening explorer visibility and the Syzygy panel.
+
+With `CI_PERF_BENCHMARK=1`, `REVIEW_BENCHMARK_GAME=reti` and `REVIEW_BENCHMARK_ROUNDS=1`, `npm run test:e2e -- tests/mobile-review-benchmark.integration.spec.mjs` exited 0 on the candidate. Both layouts ran 21 base searches at depth 12 and only three selective searches at depth 18, preserving the mate in one.

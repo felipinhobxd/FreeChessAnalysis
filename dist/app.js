@@ -3095,7 +3095,7 @@ async function runReview(onProgress) {
       maxMoves: moveBudget,
       maxPositions: mobileReview ? 8 : 18,
     });
-    const deepDepth = Math.min(30, depth + 4);
+    const deepDepth = 18;
     const deepPositionResults = new Map();
     const deepRecords = [];
     let deepSearchFailures = 0;

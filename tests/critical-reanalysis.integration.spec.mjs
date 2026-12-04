@@ -99,11 +99,11 @@ test('re-searches an unstable move at a deeper equal MultiPV depth without chang
   await page.locator('#game-input').fill(pgn);
   await page.locator('#submit').click();
 
-  await expect(page.locator('#report-status')).toContainText('Review complete · depth 14', {
+  await expect(page.locator('#report-status')).toContainText('Review complete · depth 12', {
     timeout: 20_000,
   });
   const metrics = await page.evaluate(() => window.__criticalReanalysisMetrics);
-  const baseSearches = metrics.filter(item => item.requestedDepth === 14);
+  const baseSearches = metrics.filter(item => item.requestedDepth === 12);
   const deepSearches = metrics.filter(item => item.requestedDepth === 18);
 
   expect(baseSearches).toHaveLength(2);

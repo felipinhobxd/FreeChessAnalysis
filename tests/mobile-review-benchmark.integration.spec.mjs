@@ -62,7 +62,7 @@ const ENVIRONMENT = {
   touch: true,
   cpuThrottle: '4x',
   engine: 'Stockfish 19 Lite single-thread WASM',
-  depth: 14,
+  depth: Number(process.env.REVIEW_BENCHMARK_DEPTH ?? 12),
   multiPV: 3,
 };
 
@@ -89,6 +89,11 @@ async function measureFullReview(browser, fixture, logicalProcessors) {
 
   try {
     await unlockApp(page);
+    await page.locator('#review-depth').evaluate((select, depth) => {
+      select.value = String(depth);
+      if (!select.value) throw new Error('Unsupported benchmark depth');
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    }, ENVIRONMENT.depth);
     await page.evaluate(async () => {
       const { Engine } = await import('/engine.js');
       const original = Engine.prototype.search;
@@ -166,7 +171,7 @@ async function measureFullReview(browser, fixture, logicalProcessors) {
     await expect(page.locator('#move-list button')).toHaveCount(fixture.plies);
     // Import automatically starts the full review; measuring from submit
     // includes parsing, saved-review lookup, engine startup and all searches.
-    await expect(page.locator('#report-status')).toContainText('Review complete · depth 14', {
+    await expect(page.locator('#report-status')).toContainText('Review complete · depth ' + ENVIRONMENT.depth, {
       timeout: 600_000,
     });
 
@@ -187,7 +192,7 @@ async function measureFullReview(browser, fixture, logicalProcessors) {
     }, reviewStartedAt);
 
     expect(metrics.searches.length).toBeGreaterThan(0);
-    const baseSearches = metrics.searches.filter(search => search.requestedDepth === 14);
+    const baseSearches = metrics.searches.filter(search => search.requestedDepth === ENVIRONMENT.depth);
     const deeperSearches = metrics.searches.filter(search => search.requestedDepth === 18);
     expect(baseSearches.length).toBeGreaterThan(0);
     for (const search of [...baseSearches, ...deeperSearches]) {
@@ -196,12 +201,12 @@ async function measureFullReview(browser, fixture, logicalProcessors) {
       expect(search.resultLineCount).toBeGreaterThanOrEqual(1);
     }
     expect(metrics.searches.every(search =>
-      search.requestedDepth === 14 || search.requestedDepth === 18
+      search.requestedDepth === ENVIRONMENT.depth || search.requestedDepth === 18
     )).toBe(true);
 
     return {
       logicalProcessors,
-      requestedDepth: 14,
+      requestedDepth: ENVIRONMENT.depth,
       multiPV: 3,
       positions: fixture.plies + 1,
       elapsedMs: metrics.elapsedMs,
