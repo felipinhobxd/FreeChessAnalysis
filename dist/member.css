@@ -48,3 +48,16 @@
 .progress-advice a:first-of-type{background:#31584a;padding:8px 12px;border-radius:6px;text-decoration:none}
 .member-jumps a:focus-visible,#member-edit summary:focus-visible,.progress-method summary:focus-visible{outline:2px solid #d9f2b1;outline-offset:2px}
 @media(max-width:480px){.member-shell{padding:0 12px}.member-grid>section{padding:12px}.progress-chart-values>div:nth-child(even):not(:last-child)>small{visibility:hidden}}
+
+.member-hero{padding:clamp(18px,4vw,34px);border-radius:16px}
+.member-history{padding:clamp(13px,3vw,24px)!important}
+#member-progress .progress-metrics div{border-color:#41584e;background:#1b2925;padding:14px}
+.progress-metrics dd{font-size:clamp(1.2rem,3vw,1.8rem)}
+.progress-trend{display:grid;gap:8px}
+.progress-switch{display:flex;flex-wrap:wrap;gap:6px;margin-block:4px}
+.progress-switch button{padding:7px 10px;border:1px solid #49645a;border-radius:7px}
+.progress-switch [aria-pressed=true]{background:#385647;color:#e7fff0}
+#member-progress .progress-movement[data-trend=better]{color:#a5edbd}
+#member-progress .progress-movement[data-trend=worse]{color:#ffb1ac}
+.progress-chart-values{gap:clamp(1px,0.6vw,6px)}
+.progress-chart-values>div>small{min-height:0}

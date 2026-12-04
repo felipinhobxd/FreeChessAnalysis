@@ -16,63 +16,98 @@ function element(tag, content, className) {
 
 export function renderMemberProgress(games, usernames, locale) {
   const info = profileProgress(games, usernames);
-  const [errorRate, reviewed, comparison, monthly, noDated, sample, focus, opening, middle, end,
+  const [errorRate, , comparison, , noDated, sample, focus, opening, middle, end,
     openingTip, middleTip, endTip, noFocus, practice, methodology, points, decisions, noData] =
     copy[locale] ?? copy[locale.split('-')[0]] ?? copy.en;
   const compact = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
   const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 });
-  const monthLabel = new Intl.DateTimeFormat(locale, { month: 'short', year: '2-digit', timeZone: 'UTC' });
   const rate = value => value === null ? '—' : percent.format(value);
   const dashboard = document.getElementById('member-progress');
+  const localized = ({
+    'pt-BR': ['Evolução por partida', 'Precisão média', 'Erros na abertura', 'Erros graves', 'Brilhantes', 'Melhorou', 'Piorou', 'Estável', 'partidas com dados'],
+    es: ['Evolución por partida', 'Precisión media', 'Errores en la apertura', 'Errores graves', 'Brillantes', 'Mejoró', 'Empeoró', 'Estable', 'partidas con datos'],
+    fr: ['Évolution par partie', 'Précision moyenne', 'Erreurs en ouverture', 'Gaffes', 'Coups brillants', 'En progrès', 'En baisse', 'Stable', 'parties avec données'],
+  })[locale] ?? ['Game-by-game progress', 'Average accuracy', 'Opening errors', 'Blunders', 'Brilliant moves', 'Improved', 'Declined', 'Stable', 'games with data'];
+  const [title, accuracy, openingErrors, blunders, brilliants, improved, declined, stable, coverage] = localized;
+  const number = value => value == null ? '—' : compact.format(value);
+  function movement(delta) {
+    if (delta === null) return null;
+    const value = Math.round(delta * 1000) / 10;
+    const node = element('small', (value < 0 ? '↓ ' + improved : value > 0 ? '↑ ' + declined : '→ ' + stable) +
+      ' · ' + number(Math.abs(value)) + ' ' + points, 'progress-movement');
+    node.dataset.trend = value < 0 ? 'better' : value > 0 ? 'worse' : 'steady';
+    return node;
+  }
   const metrics = element('dl', undefined, 'progress-metrics');
-  for (const [label, value] of [[errorRate, rate(info.totals.rate)], [reviewed, compact.format(info.totals.games)],
-    [comparison, info.delta === null ? '—' : new Intl.NumberFormat(locale, {
-      signDisplay: 'exceptZero', maximumFractionDigits: 1,
-    }).format(info.delta * 100) + ' ' + points]]) {
+  for (const [label, value, detail] of [
+    [accuracy, rate(info.summary.accuracy)],
+    [openingErrors, rate(info.summary.opening.rate), info.summary.opening.decisions ? info.summary.opening.errors + '/' + info.summary.opening.decisions + ' ' + decisions : null],
+    [blunders, number(info.summary.blunders?.count), info.summary.blunders && number(info.summary.blunders.games) + ' ' + coverage],
+    [brilliants, number(info.summary.brilliants?.count), info.summary.brilliants && number(info.summary.brilliants.games) + ' ' + coverage],
+  ]) {
     const card = element('div');
     card.append(element('dt', label), element('dd', value));
+    if (detail) card.append(element('small', detail));
     metrics.append(card);
   }
   const trend = element('section', undefined, 'progress-trend');
+  trend.append(element('h3', title), element('small', comparison));
+  const delta = movement(info.delta);
+  trend.append(delta ?? element('small', sample));
+  if (delta) trend.append(element('small', rate(info.previous.rate) + ' → ' + rate(info.latest.rate)));
   dashboard.replaceChildren(metrics, trend);
-  if (info.delta === null) trend.append(element('small', sample));
-  else trend.append(element('small', rate(info.previous.rate) + ' → ' + rate(info.latest.rate)));
-
-  trend.prepend(element('h3', monthly));
-  if (!info.months.length) trend.append(element('p', noDated));
+  if (!info.history.length) trend.append(element('p', noDated));
   else {
-    const chart = element('div', undefined, 'progress-chart');
-    const values = element('div', undefined, 'progress-chart-values');
+    const controls = element('div', undefined, 'progress-switch');
+    const plot = element('div');
     const detail = element('p', undefined, 'progress-chart-detail');
     detail.setAttribute('aria-live', 'polite');
-    const buttons = [];
-    for (const month of info.months) {
-      const label = monthLabel.format(new Date(month.month + '-01'));
-      const summary = label + ' · ' + (month.rate === null ? noData
-        : rate(month.rate) + ' · ' + compact.format(month.decisions) + ' ' + decisions);
-      const bar = element('button', undefined, 'progress-bar');
-      bar.type = 'button';
-      bar.setAttribute('aria-label', summary);
-      bar.title = summary;
-      const fill = element('span');
-      fill.style.blockSize = month.rate === null ? '0' : 'max(3px, ' + month.rate * 100 + '%)';
-      if (month.rate === null) bar.classList.add('progress-gap');
-      bar.append(fill);
-      const axis = element('small', label);
-      const slot = element('div');
-      slot.append(bar, axis);
-      values.append(slot);
-      bar.onclick = () => {
-        for (const button of buttons) button.setAttribute('aria-pressed', String(button === bar));
-        detail.textContent = summary;
-      };
-      buttons.push(bar);
+    const axes = [['accuracy', accuracy], ['errors', errorRate], ['opening', openingErrors], ['blunders', blunders], ['brilliants', brilliants]];
+    const tabs = axes.map(([key, label]) => {
+      const button = element('button', label);
+      button.type = 'button';
+      button.onclick = () => draw(key);
+      controls.append(button);
+      return button;
+    });
+    function draw(key) {
+      tabs.forEach((button, index) => button.setAttribute('aria-pressed', String(axes[index][0] === key)));
+      const values = info.history.map(row => row[key]);
+      const counts = key === 'blunders' || key === 'brilliants';
+      const scale = counts ? Math.max(2, 2 * Math.ceil(Math.max(...values.filter(Number.isFinite), 0) / 2)) : 1;
+      const formatted = value => Number.isFinite(value) ? (counts ? number(value) : rate(value)) : noData;
+      const chart = element('div', undefined, 'progress-chart');
+      const guide = element('div', undefined, 'progress-chart-scale');
+      guide.append(...[scale, scale / 2, 0].map(value => element('small', formatted(value))));
+      const bars = element('div', undefined, 'progress-chart-values');
+      const targets = [];
+      info.history.forEach(({ day }, index) => {
+        const value = values[index];
+        const description = day + ' · ' + formatted(value);
+        const button = element('button', undefined, 'progress-bar');
+        button.type = 'button';
+        button.title = description;
+        button.setAttribute('aria-label', description);
+        const fill = element('span');
+        fill.style.blockSize = Number.isFinite(value) ? 'max(3px, ' + value / scale * 100 + '%)' : '0';
+        button.append(fill);
+        button.onclick = () => {
+          for (const target of targets) target.setAttribute('aria-pressed', String(target === button));
+          detail.textContent = description;
+        };
+        const slot = element('div');
+        slot.append(button);
+        if (index === 0 || index === values.length - 1) slot.append(element('small', String(index + 1)));
+        targets.push(button);
+        bars.append(slot);
+      });
+      chart.append(guide, bars);
+      plot.replaceChildren(chart);
+      const latest = values.findLastIndex(Number.isFinite);
+      targets[latest < 0 ? targets.length - 1 : latest].click();
     }
-    const legend = element('div', undefined, 'progress-chart-scale');
-    legend.append(...[1, 0.5, 0].map(value => element('small', percent.format(value))));
-    chart.append(legend, values);
-    trend.append(chart, detail);
-    buttons.at(-1).click();
+    trend.append(controls, plot, detail);
+    draw(info.history.some(row => row.accuracy !== null) ? 'accuracy' : 'errors');
   }
 
   const advice = element('section', undefined, 'progress-advice');
@@ -106,7 +141,7 @@ export function renderMemberProgress(games, usernames, locale) {
     const value = element('dd');
     value.append(element('strong', rate(phase.rate)),
       element('small', phase.decisions ? compact.format(phase.errors) + ' / ' + compact.format(phase.decisions) + ' ' + decisions : noData));
-    if (phase.change !== null) value.append(element('small', rate(phase.prior.rate) + ' → ' + rate(phase.recent.rate)));
+    if (phase.change !== null) value.append(movement(phase.change), element('small', rate(phase.prior.rate) + ' → ' + rate(phase.recent.rate)));
     row.append(element('dt', [opening, middle, end][index]), value);
     rows.append(row);
   }
@@ -114,6 +149,5 @@ export function renderMemberProgress(games, usernames, locale) {
   const details = element('details', undefined, 'progress-method');
   details.append(element('summary', ({ 'pt-BR': 'Como calculamos', fr: 'Méthode de calcul',
     es: 'Cómo se calcula' })[locale] ?? 'How we calculate this'), element('p', methodology));
-  dashboard.prepend(advice);
-  dashboard.append(phases, details);
+  dashboard.append(phases, advice, details);
 }

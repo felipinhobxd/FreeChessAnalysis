@@ -43,6 +43,8 @@ function snapshotFromReviewedPath(path) {
       continue;
     }
     side.decisions++;
+    side.brilliants ??= 0;
+    if (node.classification === 'brilliant') side.brilliants++;
     if (node.coach.best && node.coach.best === node.move.from + node.move.to + (node.move.promotion || '')) side.bestMoves++;
     if (ERROR_CLASSES.has(node.classification) || node.classification === 'chance-lost') side.errors++;
     if (node.classification === 'inaccuracy') side.inaccuracies++;

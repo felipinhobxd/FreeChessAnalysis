@@ -1131,3 +1131,9 @@ body.focus-board{overflow:hidden}.board-column:fullscreen,body.focus-board .boar
 }
 
 @media(max-width:560px){.masthead .rail-bottom #account-open{max-width:92px;gap:4px;padding-inline:5px}.masthead .rail-bottom #account-open .account-rail-name{font-size:10px}}
+
+/* Shared navigation and focus across the workspace. */
+.masthead nav .nav-button{transition:background-color .15s,color .15s}
+.masthead nav .nav-button:hover{background:#293930;color:#e2f2e8}
+:is(.inspector,.batch-panel,.member-grid>section){border-color:#45554a}
+@media(prefers-reduced-motion:reduce){.masthead nav .nav-button{transition:none}}

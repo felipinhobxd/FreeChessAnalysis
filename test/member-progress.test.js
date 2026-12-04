@@ -40,3 +40,16 @@ test('the account link uses the same normalized nickname as the profile route', 
   assert.equal(profileHandle('João da Silva !!'), 'joao-da-silva');
   assert.equal(profileHandle('!!!'), '');
 });
+
+test('keeps missing brilliant counts distinct from confirmed zero', () => {
+  const old = review('2026.04.01', 10, 3);
+  const current = review('2026.04.02', 30, 3);
+  current.accuracy = { w: 80, b: 92 };
+  current.metrics.sides.w.brilliants = 0;
+  current.metrics.sides.w.blunders = 1;
+  const progress = profileProgress([old, current], ['Player']);
+  assert.equal(progress.summary.accuracy, 0.8);
+  assert.equal(progress.summary.opening.rate, 6 / 40);
+  assert.deepEqual(progress.summary.brilliants, { count: 0, games: 1 });
+  assert.deepEqual(progress.history.map(row => row.brilliants), [null, 0]);
+});
