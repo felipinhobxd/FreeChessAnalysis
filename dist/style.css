@@ -1358,3 +1358,12 @@ body, .member-page { background:var(--page); color:var(--ink); }
   .batch-game-row .picker-date { grid-column:3; }
   .batch-game-row .picker-result { grid-column:4; grid-row:1; }
 }
+
+#batch-picker .picker-games { min-height:0; }
+#batch-picker .batch-game-row { min-height:64px; border-bottom:1px solid var(--soft-line); padding-inline:16px; cursor:pointer; }
+#batch-picker .batch-game-row:focus-within,#batch-picker .batch-game-row:hover { background:var(--page); }
+#batch-picker .batch-game-row input { width:18px; height:18px; accent-color:var(--accent); }
+#batch-picker-status { margin-bottom:0; }
+#batch-more { margin:10px 16px; }
+.batch-picker-footer { border-top:1px solid var(--line); padding:10px 16px; }
+.batch-picker-footer .primary { min-height:44px; }

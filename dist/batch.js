@@ -25,6 +25,8 @@ slots.add(new Option('Automático', 'auto'), 0);
 slots.value = 'auto';
 const account = get('batch-account');
 const accountStatus = get('batch-account-status');
+const picker = get('batch-picker');
+const pickerStatus = get('batch-picker-status');
 const selection = get('batch-selection');
 const more = get('batch-more');
 const picked = new Map();
@@ -46,6 +48,7 @@ try {
 
 function showSelection() {
   accountStatus.textContent = picked.size + ' / ' + batchLimit + ' partidas selecionadas';
+  pickerStatus.textContent = accountStatus.textContent;
   for (const box of selection.querySelectorAll('input')) box.disabled = !box.checked && picked.size >= batchLimit;
 }
 
@@ -117,7 +120,10 @@ get('batch-fetch').onclick = async () => {
   picked.clear();
   selection.replaceChildren();
   selection.hidden = more.hidden = true;
-  accountStatus.textContent = 'Buscando partidas públicas…';
+  get('batch-picker-user').textContent = username;
+  pickerStatus.textContent = translate('Buscando partidas públicas…');
+  accountStatus.textContent = '';
+  picker.showModal();
   const seen = await reviewedKeys();
   try {
     await loadMemberArchive(username, month => {
@@ -132,9 +138,9 @@ get('batch-fetch').onclick = async () => {
       more.hidden = visible >= archive.length;
       if (visible) showSelection();
     }, fetchRequest.signal);
-    if (!fetchRequest.signal.aborted && !visible) accountStatus.textContent = translate('Nenhuma partida nova para revisar.');
+    if (!fetchRequest.signal.aborted && !visible) pickerStatus.textContent = translate('Nenhuma partida nova para revisar.');
   } catch (error) {
-    if (!fetchRequest.signal.aborted) accountStatus.textContent = error.message === '404'
+    if (!fetchRequest.signal.aborted) pickerStatus.textContent = error.message === '404'
       ? 'Usuário não encontrado.' : 'Não foi possível carregar todo o histórico.';
   }
 };

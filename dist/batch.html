@@ -24,8 +24,6 @@
       <label for="batch-account">Usuário do Chess.com</label>
       <div class="batch-account-controls"><input id="batch-account" maxlength="30" autocomplete="off"><button id="batch-fetch" class="mini" type="button">Buscar partidas</button></div>
       <p id="batch-account-status" role="status"></p>
-      <div id="batch-selection" class="batch-selection" hidden></div>
-      <button id="batch-more" class="mini" type="button" hidden>Mostrar mais partidas</button>
       <details><summary>Importar PGN</summary>
       <label for="batch-input">Partidas em PGN</label>
       <textarea id="batch-input" rows="9" spellcheck="false" placeholder='[Event "…"]'></textarea>
@@ -44,4 +42,17 @@
     </section>
   </div>
 </main>
+<dialog id="batch-picker" class="game-picker" aria-labelledby="batch-picker-title">
+  <header>
+    <form method="dialog"><button class="picker-close" aria-label="Fechar"><i data-icon="close" aria-hidden="true"></i></button></form>
+    <h2 id="batch-picker-title">Buscar partidas</h2>
+    <p>Chess.com <span aria-hidden="true">/</span> <strong id="batch-picker-user"></strong></p>
+    <p id="batch-picker-status" role="status"></p>
+  </header>
+  <div class="picker-games">
+    <div id="batch-selection" hidden></div>
+    <button id="batch-more" class="mini" type="button" hidden>Mostrar mais partidas</button>
+  </div>
+  <footer class="batch-picker-footer"><form method="dialog"><button class="primary" type="submit">Continuar</button></form></footer>
+</dialog>
 </body></html>
