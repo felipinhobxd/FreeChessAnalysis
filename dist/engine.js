@@ -219,9 +219,12 @@ export class Engine {
     this.tail = Promise.resolve();
     this.initialization = null;
     this.multiPV = null;
+    this.readyWorker = null;
+    this.draining = false;
   }
 
   start(onProgress) {
+    if (this.draining) return this.tail.then(() => this.start(onProgress));
     if (!this.initialization) {
       const attempt = this.initialize(onProgress);
       this.initialization = attempt;
@@ -297,9 +300,15 @@ export class Engine {
 
   attachWorker(worker) {
     this.worker = worker;
-    worker.onmessage = ({ data }) => String(data).split(/\r?\n/).forEach(line => this.pending?.read(line));
+    worker.onmessage = ({ data }) => {
+      for (const line of String(data).split(/\r?\n/)) {
+        if (this.worker !== worker) return;
+        this.pending?.read(line);
+      }
+    };
     worker.onerror = event => {
       event.preventDefault?.();
+      if (this.worker !== worker) return;
       const error = new Error(event.message || 'Falha no motor de xadrez.');
       this.closeWorker(error);
     };
@@ -321,6 +330,8 @@ export class Engine {
       'setoption name Hash value ' + build.hash,
       'isready',
     ], line => line === 'readyok' ? true : undefined, 18000);
+    if (!this.worker) throw aborted();
+    this.readyWorker = this.worker;
     this.multiPV = null;
     return {
       name: build.name,
@@ -371,7 +382,15 @@ export class Engine {
         ? Math.max(1, Math.min(depth, Math.floor(Number(minPublishDepth))))
         : Math.min(depth, 7);
       let publishedDepth = firstPublishedDepth;
-      const stop = () => this.worker?.postMessage('stop');
+      let stopTimer;
+      const worker = this.worker;
+      const stop = () => {
+        this.draining = true;
+        stopTimer = setTimeout(() => {
+          if (this.worker === worker) this.closeWorker();
+        }, 2000);
+        worker?.postMessage('stop');
+      };
       signal?.addEventListener('abort', stop, { once: true });
       try {
         const commands = [];
@@ -403,6 +422,8 @@ export class Engine {
         const final = batches.find(batch => batch.get(1)?.pv[0] === best) ?? batches.find(batch => batch.has(1));
         return { best, lines: final ? this.sorted(final) : [] };
       } finally {
+        clearTimeout(stopTimer);
+        if (stopTimer !== undefined) this.draining = false;
         signal?.removeEventListener('abort', stop);
       }
     });
@@ -417,6 +438,10 @@ export class Engine {
   closeWorker(error = aborted()) {
     const worker = this.worker;
     this.worker = null;
+    if (worker && this.readyWorker === worker) {
+      this.readyWorker = null;
+      this.initialization = null;
+    }
     if (worker) {
       worker.onerror = null;
       worker.onmessage = null;

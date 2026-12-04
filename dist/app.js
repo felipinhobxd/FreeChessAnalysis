@@ -15,7 +15,8 @@ import { Engine, analysisLimits } from './engine.js';
 import { hasBoundedScore, normalizeScoreBound } from './engine-score.js';
 import { isMobileReviewDevice, liteReviewWorkerCount } from './mobile-review.js';
 import { compactSearchPosition, isIrreversibleTransition } from './engine-position.js';
-import { liveLinesFor, reviewLinesFor, reviewDataFromLive } from './analysis-reuse.js';
+import { liveLinesFor, reviewLinesFor, reviewDataFromLive, completeLines } from './analysis-reuse.js';
+import { STOCKFISH_INTEGRITY } from './engine-integrity.js';
 import { selectCriticalReanalysis } from './critical-reanalysis.js';
 import { enqueueCommunityReview, flushCommunityQueue, clearCommunityQueue } from './community-data.js';
 import { calibrationModel } from './caps2-model.js';
@@ -1618,6 +1619,11 @@ function rememberLiveProgress(position, lines, cache, multiPV) {
   return normalized;
 }
 
+function completedLiveSearch(position, lines, depth, multiPV) {
+  const expected = lines.length < multiPV ? Math.min(multiPV, new Chess(position.fen).moves().length) : multiPV;
+  return completeLines(lines, depth, expected);
+}
+
 async function reviewExploration(node, engine, cache, depth, count, task, status, engineLabel) {
   const parent = node.parent;
   if (!parent) return;
@@ -1678,8 +1684,9 @@ async function reviewExploration(node, engine, cache, depth, count, task, status
     position.evaluation = lines[0];
     position.depth = lines[0]?.depth || 0;
     position.best = raw.best;
-    position.liveKey = cache + '/' + depth + '/' + count;
-    if (count === 3 && lines.length === 3) {
+    const complete = completedLiveSearch(position, lines, depth, count);
+    position.liveKey = complete ? cache + '/' + depth + '/' + count : null;
+    if (complete && count === 3 && lines.length === 3) {
       position.reviewData = {
         cache, depth, multiPV:3,
         result: { best: raw.best, lines },
@@ -1771,8 +1778,9 @@ async function reviewExploration(node, engine, cache, depth, count, task, status
   node.evaluation = afterLines[0];
   node.depth = afterLines[0]?.depth || 0;
   node.best = raw.best || afterLines[0]?.pv?.[0] || null;
-  node.liveKey = cache + '/' + depth + '/' + count;
-  if (count === 3 && afterLines.length === 3 && node.depth >= depth) {
+  const complete = completedLiveSearch(node, afterLines, depth, count);
+  node.liveKey = complete ? cache + '/' + depth + '/' + count : null;
+  if (complete && count === 3 && afterLines.length === 3) {
     node.reviewData = {
       cache, depth, multiPV:3,
       result: { best: raw.best, lines: afterLines },
@@ -2619,6 +2627,16 @@ function normalizeLine(line, node) {
   return { ...line, ...(bound ? { bound, boundPerspective: 'white' } : {}), white: (line.type === 'mate' ? Math.sign(line.value) : line.value) * sign };
 }
 
+function recordReviewSearch(history, lines) {
+  if (!Array.isArray(lines) || lines.length < 2 || !lines[0]?.pv?.[0]) return;
+  history.push({
+    depth: lines[0].depth,
+    bestMove: lines[0].pv[0],
+    secondMove: lines[1]?.pv?.[0] || null,
+    thirdMove: lines[2]?.pv?.[0] || null,
+  });
+}
+
 function syncEngine(status, caption) {
   const chip = document.querySelector('.engine-label');
   chip.dataset.status = status;
@@ -2649,7 +2667,9 @@ async function useEngine(onLoad) {
       onLoad?.(loading);
     });
     if (sharedEngine === engine) engineProfile = profile;
-    return { engine, profile, cache: ['stockfish', profile.version, profile.file, profile.hash, profile.threads].join('/') };
+    // WASM integrity covers the embedded network. Native identity is pinned by the Android build.
+    const binary = STOCKFISH_INTEGRITY[profile.file + '.wasm'] ?? profile.identity;
+    return { engine, profile, cache: ['stockfish', profile.version, profile.file, binary, profile.hash, profile.threads].join('/') };
   } catch (error) {
     if (sharedEngine === engine) {
       sharedEngine = null;
@@ -2739,16 +2759,23 @@ async function runLive(position, showInReport = false) {
       return;
     }
     const search = compactSearchPosition([root, ...pathTo(position)]);
+    const searchHistory = [];
     const result = await engine.search(search.fen, search.moves, depth, count, {
-      update, signal: task.controller.signal, minPublishDepth: 1,
+      update: lines => {
+        if (lines[0]?.depth >= 7) recordReviewSearch(searchHistory, lines);
+        update(lines);
+      },
+      signal: task.controller.signal,
+      minPublishDepth: 1,
     });
     if (live !== task) return;
     update(result.lines);
-    position.liveKey = key;
+    position.liveKey = completedLiveSearch(position, result.lines, depth, count) ? key : null;
     const seeded = result.lines.length === count
       ? reviewDataFromLive(cache, depth, result.best, position.lines, count)
       : null;
     if (seeded && !reviewLinesFor(position.reviewData, cache, depth, 3)) {
+      seeded.searchHistory = searchHistory;
       position.reviewData = seeded;
     }
     status(engineLabel + position.depth);
@@ -2858,8 +2885,22 @@ async function runReview(onProgress) {
 
     // A multithreaded Lite engine already uses the phone's CPU for each position.
     // Only add a second review worker when the selected Lite build is single-threaded.
-    const uncachedPositions = path.reduce((count, node) =>
-      count + (!node.terminal && !reviewLinesFor(node.reviewData, cache, depth, 3) ? 1 : 0), 0);
+    const expectedLines = (node, lines) =>
+      lines?.length === 3 ? 3 : Math.min(3, new Chess(node.fen).moves().length);
+    const positions = path.map((node, index) => {
+      if (node.terminal) return null;
+      const baseIndex = searchBaseIndexes[index];
+      const baseFen = path[baseIndex].fen;
+      const history = commands.slice(baseIndex, index);
+      const signature = JSON.stringify([cache, baseFen, history, depth, 3]);
+      const data = node.reviewData;
+      const reusable = data?.cache === cache && data.depth === depth &&
+        Array.isArray(data.searchHistory) &&
+        reviewLinesFor(data, cache, depth, 3, expectedLines(node, data.result?.lines));
+      return { baseFen, history, signature, reused: reusable ? data : recentReviewPositions.get(signature) };
+    });
+    const uncachedPositions = positions.reduce((count, position) =>
+      count + Number(Boolean(position && !position.reused)), 0);
     const useParallelLite = !batchWorker && setting('engine-mode') === 'lite' &&
       profile.threads === 1 && !profile.native && liteReviewWorkerCount() > 1 &&
       uncachedPositions >= 8;
@@ -2880,7 +2921,9 @@ async function runReview(onProgress) {
         if (review !== task || task.controller.signal.aborted) return null;
         if (auxiliaryProfile.file !== profile.file ||
             auxiliaryProfile.version !== profile.version ||
-            auxiliaryProfile.hash !== profile.hash) {
+            auxiliaryProfile.hash !== profile.hash ||
+            auxiliaryProfile.threads !== profile.threads ||
+            auxiliaryProfile.native !== profile.native) {
           throw new Error('O segundo motor Lite não corresponde ao motor principal.');
         }
         auxiliaryReady = true;
@@ -2913,9 +2956,12 @@ async function runReview(onProgress) {
     // half of the game. Each worker still searches sequentially, preserving its
     // own transposition table between positions.
     let nextPositionIndex = 0;
+    let retryPosition = null;
     const reviewRange = async (worker, isPrimary = false) => {
       while (true) {
-        const index = nextPositionIndex++;
+        const retrying = isPrimary && retryPosition !== null;
+        const index = retrying ? retryPosition : nextPositionIndex++;
+        if (retrying) retryPosition = null;
         if (index >= path.length) {
           // If the primary worker consumed the whole queue before the optional
           // engine finished loading, cancel that download instead of waiting.
@@ -2929,55 +2975,42 @@ async function runReview(onProgress) {
 
         const node = path[index];
         let result = node.terminal ? { lines: [node.terminal], best: null } : null;
-        node.searchHistory = null;
-        if (!result && reviewLinesFor(node.reviewData, cache, depth, 3)) {
-          result = node.reviewData.result;
-          node.searchHistory = node.reviewData.searchHistory || null;
-        }
-        const baseIndex = searchBaseIndexes[index];
-        const baseFen = path[baseIndex].fen;
-        const history = commands.slice(baseIndex, index);
-        const signature = JSON.stringify([cache, baseFen, history, depth, 3]);
-        if (!result) {
-          const reused = recentReviewPositions.get(signature);
-          if (reused) {
-            result = reused.result;
-            node.searchHistory = reused.searchHistory;
-            node.reviewData = reused;
-          }
+        const position = positions[index];
+        const reused = position && (position.reused || recentReviewPositions.get(position.signature));
+        if (reused) {
+          result = reused.result;
+          node.reviewData = reused;
         }
         if (!result) {
+          const { baseFen, history, signature } = position;
           const searchHistory = [];
-          const raw = await worker.search(
-            baseFen,
-            history,
-            depth,
-            3,
-            {
+          let raw;
+          try {
+            raw = await worker.search(baseFen, history, depth, 3, {
               signal: task.controller.signal,
-              update: lines => {
-                if (!Array.isArray(lines) || lines.length < 2 || !lines[0]?.pv?.[0]) return;
-                searchHistory.push({
-                  depth: lines[0].depth,
-                  bestMove: lines[0].pv[0],
-                  secondMove: lines[1]?.pv?.[0] || null,
-                  thirdMove: lines[2]?.pv?.[0] || null
-                });
-              }
-            },
-          );
-          if (!raw.lines.length) throw new Error('O motor não retornou uma avaliação.');
+              update: lines => recordReviewSearch(searchHistory, lines),
+            });
+            if (!raw.lines.length) throw new Error('O motor não retornou uma avaliação.');
+          } catch (error) {
+            if (review !== task || task.controller.signal.aborted) return;
+            if (isPrimary) throw error;
+            retryPosition = index;
+            auxiliaryReady = false;
+            auxiliaryEngine = null;
+            worker.dispose();
+            return;
+          }
+          if (review !== task || task.controller.signal.aborted) return;
           result = { ...raw, lines: raw.lines.map(line => normalizeLine(line, node)) };
-          node.searchHistory = searchHistory;
           node.reviewData = { depth, cache, multiPV:3, result, searchHistory };
-          if (review === task && result.lines.length === 3 &&
-              result.lines.every(line => line.depth >= depth && !hasBoundedScore(line))) {
+          if (reviewLinesFor(node.reviewData, cache, depth, 3, expectedLines(node, result.lines))) {
             if (recentReviewPositions.size >= reviewCacheLimit) recentReviewPositions.delete(recentReviewPositions.keys().next().value);
             recentReviewPositions.set(signature, node.reviewData);
           }
         }
-        if (review !== task) return;
+        if (review !== task || task.controller.signal.aborted) return;
 
+        node.searchHistory = node.terminal ? null : node.reviewData.searchHistory;
         positionResults[index] = result;
         node.evaluation = result.lines[0];
         node.lines = result.lines;
@@ -3033,6 +3066,7 @@ async function runReview(onProgress) {
         ));
       }
       await Promise.all(reviewTasks);
+      if (retryPosition !== null && review === task) await reviewRange(engine, true);
     } catch (error) {
       task.controller.abort();
       throw error;

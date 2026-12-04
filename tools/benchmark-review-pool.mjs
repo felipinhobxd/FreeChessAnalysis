@@ -14,11 +14,17 @@ async function worker(threads, hash) {
   const lines = reader[Symbol.asyncIterator]();
   const send = command => engine.stdin.write(command + '\n');
   async function until(prefix) {
-    const timeout = setTimeout(() => engine.kill(), 90_000);
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      engine.kill();
+    }, 90_000);
     try {
       for (;;) {
         const result = await lines.next();
-        if (result.done) throw new Error('Stockfish stopped before ' + prefix);
+        if (result.done) throw new Error(timedOut
+          ? 'Stockfish timed out after 90 s waiting for ' + prefix
+          : 'Stockfish output closed before ' + prefix);
         if (result.value.startsWith(prefix)) return result.value;
       }
     } finally { clearTimeout(timeout); }
@@ -67,7 +73,11 @@ for (const count of [1, 2, 4]) {
         const index = next++;
         send('position startpos' + (history[index] ? ' moves ' + history[index] : ''));
         send('go depth ' + depth);
-        bestMoves[index] = (await until('bestmove ')).split(' ')[1];
+        try {
+          bestMoves[index] = (await until('bestmove ')).split(' ')[1];
+        } catch (error) {
+          throw new Error(`${count} workers, ${4 / count} threads and ${128 / count} MiB per worker, position ${index + 1}/${history.length}, depth ${depth}: ${error.message}`, { cause: error });
+        }
         first ??= performance.now();
         if (index % 20 === 0) console.error(count + ' worker(s): position ' + (index + 1) + '/' + positions);
       }

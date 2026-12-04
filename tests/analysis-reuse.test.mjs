@@ -60,9 +60,23 @@ test('only a complete live MultiPV 3 result can seed the review cache', () => {
   assert.equal(reviewDataFromLive(cache, 14, 'e2e4', null, 3), null);
 });
 
+test('cache rejects shallow and bounded lines and accepts a complete forced position', () => {
+  const data = stored();
+  data.result.lines[1].depth = 13;
+  assert.equal(reviewLinesFor(data, cache, 14), null);
+  assert.equal(liveLinesFor(data, cache, 14, 3), null);
+  data.result.lines[1].depth = 14;
+  data.result.lines[1].bound = 'lowerbound';
+  assert.equal(reviewLinesFor(data, cache, 14), null);
+  assert.equal(reviewDataFromLive(cache, 14, 'e2e4', data.result.lines, 3), null);
+  const forced = stored(3, 1);
+  assert.equal(reviewLinesFor(forced, cache, 14, 3, 1), forced.result.lines);
+  assert.equal(reviewLinesFor(forced, cache, 14, 3, 2), null);
+});
+
 test('live analysis and full review actually share only validated results', async () => {
   const app = await readFile(new URL('../dist/app.js', import.meta.url), 'utf8');
-  assert.match(app, /import \{ liveLinesFor, reviewLinesFor, reviewDataFromLive \} from '\.\/analysis-reuse\.js'/);
+  assert.match(app, /import \{ liveLinesFor, reviewLinesFor, reviewDataFromLive, completeLines \} from '\.\/analysis-reuse\.js'/);
   assert.match(app, /liveLinesFor\(position\.reviewData, cache, depth, count\)/);
   assert.match(app, /liveProgressMap\(position, cache, count\)/);
   assert.match(app, /progress\.get\(depth\)/);

@@ -80,6 +80,132 @@ function respondingWorker(maxThreads = 1) {
   };
 }
 
+test('cancelled search retires an unresponsive worker before the next start', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const BaseWorker = respondingWorker();
+  class UnresponsiveWorker extends BaseWorker {
+    postMessage(command) {
+      if (command === 'uci' || command === 'isready') super.postMessage(command);
+    }
+    terminate() { this.terminated = true; }
+  }
+  const restore = installBrowserMocks({
+    fetch: async () => new Response('stockfish'),
+    Worker: UnresponsiveWorker,
+    verifiedEngine: true,
+  });
+  const engine = new Engine('lite');
+  try {
+    await engine.start();
+    const retired = engine.worker;
+    const lateError = retired.onerror;
+    const lateMessage = retired.onmessage;
+    const controller = new AbortController();
+    const cancelled = assert.rejects(engine.search('position', [], 14, 3, {
+      signal: controller.signal,
+    }), { name: 'AbortError' });
+    await Promise.resolve();
+    controller.abort();
+    const restart = engine.start();
+    t.mock.timers.tick(1999);
+    assert.equal(engine.worker, retired);
+    t.mock.timers.tick(1);
+    await cancelled;
+    await restart;
+    assert.equal(retired.terminated, true);
+    const replacement = engine.worker;
+    assert.notEqual(replacement, retired);
+    lateMessage({ data: 'bestmove e2e4' });
+    lateError({ message: 'Old worker crashed' });
+    assert.equal(engine.worker, replacement);
+    replacement.onerror({ message: 'Current worker crashed' });
+    await engine.start();
+    assert.notEqual(engine.worker, replacement);
+  } finally {
+    engine.dispose();
+    restore();
+  }
+});
+
+test('graceful cancellation drains bestmove and reuses the worker for the next search', async () => {
+  const BaseWorker = respondingWorker();
+  class ResponsiveWorker extends BaseWorker {
+    postMessage(command) {
+      if (command === 'uci' || command === 'isready') super.postMessage(command);
+      if (command === 'stop') {
+        this.stopped = true;
+        queueMicrotask(() => this.onmessage?.({ data: 'bestmove d2d4' }));
+      }
+      if (command === 'go depth 14' && this.stopped) {
+        queueMicrotask(() => this.onmessage?.({
+          data: 'info depth 14 multipv 1 score cp 34 pv e2e4\nbestmove e2e4',
+        }));
+      }
+    }
+  }
+  const restore = installBrowserMocks({
+    fetch: async () => new Response('stockfish'),
+    Worker: ResponsiveWorker,
+    verifiedEngine: true,
+  });
+  const engine = new Engine('lite');
+  try {
+    await engine.start();
+    const worker = engine.worker;
+    const controller = new AbortController();
+    const cancelled = assert.rejects(engine.search('position', [], 14, 1, {
+      signal: controller.signal,
+    }), { name: 'AbortError' });
+    await Promise.resolve();
+    controller.abort();
+    await engine.start();
+    await cancelled;
+    const result = await engine.search('position', [], 14, 1);
+    assert.equal(engine.worker, worker);
+    assert.equal(result.best, 'e2e4');
+    assert.equal(result.lines[0].value, 34);
+  } finally {
+    engine.dispose();
+    restore();
+  }
+});
+
+test('parallel workers keep their UCI results and queued positions separate', async () => {
+  const first = new Engine('lite');
+  const second = new Engine('lite');
+  const attach = engine => {
+    const commands = [];
+    const worker = { postMessage: command => commands.push(command), terminate() {} };
+    engine.attachWorker(worker);
+    return { worker, commands };
+  };
+  const a = attach(first);
+  const b = attach(second);
+  try {
+    const left = first.search('left', [], 14, 1);
+    const queued = first.search('queued', [], 14, 1);
+    const right = second.search('right', [], 14, 1);
+    await Promise.resolve();
+    assert.equal(a.commands.includes('position fen queued'), false);
+    assert.equal(b.commands.includes('position fen right'), true);
+    a.worker.onmessage({ data: 'info depth 14 multipv 1 score cp 11 pv e2e4' });
+    b.worker.onmessage({ data: 'info depth 14 multipv 1 score cp -24 pv d2d4\nbestmove d2d4' });
+    a.worker.onmessage({ data: 'bestmove e2e4' });
+    assert.equal((await right).lines[0].value, -24);
+    assert.equal((await left).lines[0].value, 11);
+    await Promise.resolve();
+    assert.equal(a.commands.includes('position fen queued'), true);
+    b.worker.onmessage({ data: 'info depth 14 multipv 1 score cp 99 pv f2f4\nbestmove f2f4' });
+    a.worker.onmessage({ data: 'info depth 14 multipv 1 score mate 2 pv c2c4\nbestmove c2c4' });
+    const result = await queued;
+    assert.equal(result.best, 'c2c4');
+    assert.equal(result.lines[0].type, 'mate');
+  } finally {
+    first.dispose();
+    second.dispose();
+  }
+});
+
 test('engine can retry initialization after every source initially fails', async () => {
   let available = false;
   const restore = installBrowserMocks({

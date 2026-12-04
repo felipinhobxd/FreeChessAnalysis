@@ -44,3 +44,130 @@ No implementation results have been recorded by this documentation package.
 
 ## Update policy
 Append dated results; do not rewrite history. Record commit, commands, environment/device settings, sample counts and exact metrics. Distinguish measured outcomes from hypotheses and blocked tests.
+
+### 2026-12-04 — Stage 1 implementation and validation
+
+Baseline: clean `main` at `0f079ed`. The candidate is the local working tree. The browser analysis still selects Stockfish 19 Lite by default. Depth, MultiPV, engine profiles, worker-count policy, scoring, persisted study format and the batch worker design retain their existing settings.
+
+- The existing recent-position cache is now consulted before starting an auxiliary worker. Complete exact evaluations retain the search history used by selective reanalysis. WASM cache identity includes its pinned digest, which covers the bundled NNUE.
+- Auxiliary base-search failure defers the interrupted position to the primary once. A worker that ignores cancellation is retired after two seconds, and events from retired workers cannot modify the current exchange.
+- The existing browser benchmark reports p95, first exact search, first classification added to the move list, elapsed time through initial deep dispatch, readiness per worker, and best move and first-line score per position. The Node pool benchmark includes the pool configuration and position when a search stops or times out.
+
+#### Full-depth browser benchmark
+
+Command: `CI_PERF_BENCHMARK=1 npm run test:e2e -- tests/mobile-review-benchmark.integration.spec.mjs` (PowerShell sets the environment variable before invoking `npm.cmd`). Baseline and candidate exited 0. Windows 11, Ryzen 5 3500, Node 24.19.0, Chromium 141.0.7390.37, 390 × 844 with touch and 4× CDP CPU throttling. Both used verified local Stockfish.js 19.0.1 Lite single-thread WASM, 24 MiB Hash per instance, a 40-ply synthetic fixture, depth 14 and MultiPV 3 with deep searches at depth 18.
+
+| Configuration | Baseline median / p95 | Candidate median / p95 | Runs per version |
+|---|---:|---:|---:|
+| One worker | 34,262 / 35,052 ms | 32,394 / 33,947 ms | 3 |
+| Two workers | 23,195 / 27,374 ms | 26,826 / 44,324 ms | 3 |
+
+Every run performed 41 base searches and six deep searches. In the slowest candidate run with two workers, the first deep dispatch was at 11,047 ms and one deep search took 27,111 ms. Total p95 exceeded the proposed 5% tolerance. Three runs per setting produce a p95 equal to the maximum, and the candidate harness captured more data than the original baseline. The result is a regression signal for end-to-end dual-worker timing. Attribution to the implementation remains unverified. No concurrency policy change was promoted. Timing for the first classification in the move list was measured only in the instrumented candidate run, with medians of 1,604 ms and 1,882 ms for one and two workers, respectively.
+
+#### Paired historical-game probe
+
+A local Playwright probe exited 0. It alternated the baseline source from `git show 0f079ed:dist/…` and the candidate in the same Chromium installation, with five pairs per scenario and viewport. Both picked the same verified Lite single-thread WASM, 24 MiB per worker, MultiPV 3, depth 8 and depth 12 for deep searches. Isolation was disabled for both viewport modes and browser CPU throttling was off. The fixture was the 33-ply Opera Game (Morphy vs. the Duke and Count, Paris 1858), followed by a separate import of its 18-ply prefix in the warm scenario. Only the historical move sequence was used.
+
+| Viewport and scenario | Total baseline median / p95 | Total candidate median / p95 | First classified baseline → candidate (median / p95) |
+|---|---:|---:|---:|
+| Mobile 390 × 844, cold | 2,648 / 2,831 ms | 2,540 / 6,633 ms | 683 / 740 → 661 / 701 ms |
+| Mobile 390 × 844, warm prefix | 763 / 896 ms | 471 / 1,104 ms | 157 / 187 → 148 / 152 ms |
+| Desktop 1440 × 900, cold | 2,505 / 2,680 ms | 2,854 / 2,901 ms | 620 / 641 → 667 / 784 ms |
+| Desktop 1440 × 900, warm prefix | 570 / 913 ms | 228 / 484 ms | 143 / 159 → 156 / 211 ms |
+
+The candidate eliminated all ten auxiliary start attempts in the warm probe. Both versions performed zero base engine searches on the warm prefix, and the selective deep search count ranged from zero to four. Every cold run performed 33 base searches and found the reference mate `Rd8#` in one. Across 165 paired base positions per viewport, the best move matched on 141 mobile and 143 desktop positions. Raw scores matched on 60 mobile and 56 desktop positions. The corresponding runs had independent worker assignment and transposition-table state, and score differences remain unattributed.
+
+The warm medians improved while several p95 measures exceeded the tolerance. Performance acceptance remains open, including a larger reference corpus and testing on physical Android, iPhone/Safari and ARM64 WebView. Isolated NNUE load time, real CDN latency, mobile thermal behavior, mobile memory use and representative batch throughput were not measured in this implementation pass.
+
+#### Regression checks
+
+- `npm run build` exited 0. Syntax checks passed for 122 files, the opening index regenerated and the missed-opportunities benchmark passed.
+- `node --test` exited 0 with 313 passed. This includes reuse of an exact forced-position result, rejection of shallow and bounded scores, cancellation with an unresponsive worker, restart and stale worker events.
+- `npm run test:e2e -- tests/mobile-review.integration.spec.mjs tests/critical-reanalysis.integration.spec.mjs tests/review-evolution.integration.spec.mjs` exited 0 with six passed. This includes cache reuse without a second worker, retry on the primary after auxiliary failure, and full-depth and MultiPV checks.
+- `node tools/benchmark-review-pool.mjs 8 8` exited 0 for all three layouts. This is a smoke test of the harness and its engine processes.
+
+Status: Stage 1 changes implemented and regression checks passed. The performance gate remains open. Stages 2–4 have no changes in this work.
+
+### 2026-12-04 — Stage 1 follow-up
+
+The archived 27,111 ms browser search was replayed in isolation using the npm Stockfish.js 19.0.1 Lite single-thread WASM, the same FEN and reversible moves, depth 18, MultiPV 3 and 24 MiB Hash. Each replay used a new process. The historical variants replayed the preceding commands of the particular browser worker in recorded order before searching the target.
+
+| Search state before the target | Time | Nodes | Nodes/s | Hash occupancy (‰) | First move and score |
+|---|---:|---:|---:|---:|---|
+| Fresh process | 4,700 ms | 2,243,075 | 477,250 | 586 | g4g7, +640 cp |
+| Fresh process, independent repeat | 4,728 ms | 2,243,075 | 474,423 | 586 | g4g7, +640 cp |
+| History of the faster browser worker | 6,857 ms | 3,345,608 | 487,911 | 755 | g4g7, +664 cp |
+| History of the slower browser worker | 23,554 ms | 11,089,439 | 470,809 | 993 | c1a3, +676 cp |
+
+The slower state reproduced the change in best move and about 4.94 times the node count without a competing engine or the application's result cache. Its NPS was within about 4% of the other replays. This identifies engine search history as sufficient to reproduce the outlier and distinguishes the transposition table and related search state from the application's cache. Hash occupancy is an engine statistic, not a measurement of system memory. CPU contention, thermal behavior and total resident memory on physical devices remain unmeasured.
+
+The original warm mobile maximum was a run with four deep searches versus two for its paired baseline. Both had zero base searches. First classification insertion was about 148 ms in that candidate run and 187 ms in its paired baseline, while total time was 1,104 versus 763 ms. The maximum combines different deep workloads. It does not measure isolated cache handling.
+
+#### Alternated full-depth historical workload
+
+A local Playwright script compared source from `git show 0f079ed:dist/…` with the existing Stage 1 working tree in fresh browser contexts, followed by a prefix import in each context. It ran before the follow-up live-analysis fix, with live analysis paused. It alternated version and worker-count order with eight pairs per worker count and scenario, yielding 64 reviews. Chromium 141.0.7390.37 on the same Windows/Ryzen 5 3500 host, mobile viewport 390 × 844, no CPU throttle, single-thread WASM with the pinned Lite NNUE, 24 MiB Hash per instance, depth 14/18 and MultiPV 3 for every run. Four or eight reported logical processors selected one or two workers through the existing policy. The corpus consisted of the first 12 plies of Opera, Immortal and Evergreen and all 21 plies of Réti–Tartakower. Only the historical moves were used. The harness exited 0.
+
+| Scenario | Before median / sample p95 | After median / sample p95 | First classification median before → after |
+|---|---:|---:|---:|
+| Cold, one worker | 8,808 / 12,262 ms | 8,811 / 12,201 ms | 900 → 890 ms |
+| Cold, two workers | 5,691 / 7,626 ms | 5,996 / 8,732 ms | 1,052 → 1,057 ms |
+| Warm prefix, one worker | 178 / 244 ms | 202 / 271 ms | 117 → 122 ms |
+| Warm prefix, eligible for two workers | 186 / 296 ms | 200 / 2,597 ms | 126 → 127 ms |
+
+- With two workers eligible, auxiliary startup attempts fell from eight to zero in the warm scenario. Across both worker counts, four repeated base searches per count in the baseline fell to zero in the candidate. The 2,597 ms maximum came from two depth-18 misses in one Opera prefix. The candidate's preceding cold review had deepened a different pair of positions, while the baseline's cold review had already deepened the pair requested on the warm prefix. The two newly needed searches took about 1,390 and 1,046 ms. First classification appeared at 124 ms compared with 118 ms for that paired baseline.
+- In the five warm pairs eligible for two workers with zero engine searches on both sides, the median was 178 → 182 ms and the maximum was 210 → 209 ms. This descriptive subset holds the engine workload constant and excludes the deep-search outlier.
+- For the candidate, two workers finished the cold review faster than one in eight of eight pairs on this host, with a 36% median paired saving in total time. This does not validate mobile hardware. Cold dual-worker timing still exceeds the proposed p95 tolerance against the original source, and the shorter historical corpus did not reproduce the synthetic 27-second search.
+- At base depth with one worker, best moves and first-line UCI scores both matched on 120/120 paired positions. With two workers, best moves matched on 116/120 and scores on 104/120. The expected mate in one, `Bd8#`, was found in all eight cold Réti runs across versions and worker counts.
+- With eight measurements per cell, nearest-rank p95 is the sample maximum. These measurements locate changes in workload and show direction on this host. They cannot establish a population p95 or a device-specific rollout rule.
+
+#### Follow-up checks and remaining acceptance
+
+- The new Playwright regression for a shallow or bounded live result failed on the pre-fix working tree (exit 1, expected a second engine invocation and observed one). After applying the final-result validator to the live completion key, the regression passed.
+- `npm run build` exited 0 with 314 unit tests passed. The engine tests cover both a responsive cancellation that retains the worker and an unresponsive cancellation that replaces it.
+- `npm run test:e2e -- tests/mobile-review.integration.spec.mjs tests/critical-reanalysis.integration.spec.mjs tests/review-evolution.integration.spec.mjs` exited 0 with seven tests passed, including primary fallback after auxiliary failure.
+- With `CI_PERF_BENCHMARK=1`, `REVIEW_BENCHMARK_GAME=reti` and `REVIEW_BENCHMARK_ROUNDS=1`, `npm run test:e2e -- tests/mobile-review-benchmark.integration.spec.mjs` exited 0. At 4× CDP throttling the instrumentation smoke run completed in 9,278 / 8,295 ms for one / two workers, with UCI diagnostics on all 48 searches and the reference mate in both runs.
+- `git diff --check` exited 0. Performance acceptance remains open for cold dual-worker tail latency and the warm cases that schedule new deep searches. The follow-up leaves production depth, engine/network, Hash, cache architecture and worker policy intact. Repeat the comparison with longer and more varied games on physical mobile devices before adopting a scheduler or search-state policy. No changes were made for Stages 2–4.
+
+### 2026-12-04 — Stage 1 engine-state and scheduler controls
+
+The local `fca-stage1-state-replay.mjs` probe replayed the 22 commands preceding the original outlier on separate single-thread WASM processes. It ran all five conditions twice in forward and reverse order. Each target had identical FEN, move history, Stockfish 19 Lite and NNUE, depth 18 (the existing deep-search depth), MultiPV 3 and 24 MiB Hash. Resets were sent after the previous `bestmove` and acknowledged by `readyok`. Exit 0.
+
+| State before target | UCI time (two runs) | Nodes (both runs) | NPS range | Hash (‰) | Best / score |
+|---|---:|---:|---:|---:|---|
+| New instance | 4,670–4,686 ms | 2,243,075 | 478,675–480,315 | 586 | g4g7 / +640 cp |
+| Same preceding work, no reset | 22,549–22,975 ms | 11,089,439 | 482,674–491,792 | 993 | c1a3 / +676 cp |
+| `ucinewgame` | 4,430–5,278 ms | 2,243,075 | 424,985–506,337 | 586 | g4g7 / +640 cp |
+| `setoption name Clear Hash` | 4,629–4,692 ms | 2,243,075 | 478,063–484,570 | 586 | g4g7 / +640 cp |
+| Reallocate only the TT at 24 MiB | 7,420–8,340 ms | 3,631,949 | 435,485–489,480 | 796 | g4g7 / +671 cp |
+
+In the pinned source, both `ucinewgame` and the `Clear Hash` button call the same routine, which clears the TT and worker search state. The latter includes search histories and the NNUE refresh cache, while the network weights stay loaded. Setting `Hash` to the same capacity explicitly reallocates and clears the TT alone in this build. That control removed part of the excess node count but preserved a different score and node count from a new instance, proving that the TT alone cannot account for the observed variation. The experiment does not identify which individual non-TT history made the difference. [Pinned engine](https://github.com/nmrugg/stockfish.js/blob/v19.0.1/src/engine.cpp#L160-L169) · [Pinned UCI dispatch](https://github.com/nmrugg/stockfish.js/blob/v19.0.1/src/uci.cpp#L146-L151) · [Pinned TT](https://github.com/nmrugg/stockfish.js/blob/v19.0.1/src/tt.cpp#L161-L193) · [Pinned search histories](https://github.com/nmrugg/stockfish.js/blob/v19.0.1/src/search.cpp#L636-L660)
+
+Re-analysis of the previous real-game browser recordings paired the candidate's one-worker and two-worker results by FEN and reversible moves, on the same root side. Best moves matched in 111/120 base searches. Across 110 centipawn pairs, the absolute delta was 6 cp at the median, 33 cp at p95 and 48 cp at the maximum. Nine of ten positions with a reported mate shared the same signed mate distance. The exception was the Réti position before `Qd8+`, where one dual-worker run reported a centipawn score at depth 14 and recovered the mate in three at the existing depth-18 selective pass. The mate in one remained present. The browser warm-prefix experiment found zero base searches in the candidate, so it has no independent warm base scores to pair. The isolated replay bypasses the application's cache entirely.
+
+The scheduler probe (`fca-stage1-schedulers.mjs`) reused the archived FENs, reversible moves and the same fixed depth-18 jobs from the single-worker browser run for each game. This holds the selective workload constant even if a different base search would have selected a different deep pair. It compares dynamic dispatch, fixed alternating assignment, fixed contiguous assignment, a reset before the deep phase and a reset before repeating the game. Each scenario runs first on new engines and then immediately on the same engines with application cache bypassed. A single-worker run serves as a reference. Every search validates the legal root move, requested depth, effective MultiPV and worker-owned `bestmove`. Startup is recorded separately, and both processes are ready before Node starts the timed workload. The production browser starts the primary before waiting for an auxiliary, and discards the auxiliary after the review.
+
+The probe exited 0 after 72 reviews on the Ryzen 5 3500 under Windows and Node 24.19.0. It used Opera, Immortal and Evergreen opening excerpts and the complete Réti–Tartakower miniature, with additional Opera and Réti repetitions. Policy order was rotated and reversed between sets. All runs used the verified Lite single-thread WASM, one thread and 24 MiB Hash per worker, MultiPV 3 and the existing depths 14 and 18. Cold durations include initialization. The warm reset policy sends its command before timing the searches, and the reported duration also includes that reset.
+
+| Policy | Cold median / max | Warm median / max | Warm nodes per review, median |
+|---|---:|---:|---:|
+| One worker | 9,357 / 13,057 ms | 7,650 / 10,810 ms | 4.45 M |
+| Two, dynamic queue | 6,225 / 7,004 ms | 4,882 / 7,366 ms | 4.84 M |
+| Two, fixed alternating position assignment | 6,593 / 6,875 ms | 6,022 / 6,675 ms | 5.05 M |
+| Two, fixed contiguous blocks | 7,446 / 9,039 ms | 5,650 / 6,471 ms | 4.38 M |
+| Two, dynamic with reset before deep search | 6,394 / 7,324 ms | 5,895 / 6,622 ms | 5.52 M |
+| Two, dynamic with reset before the warm repeat | 5,971 / 7,664 ms | 5,589 / 6,673 ms | 5.53 M |
+
+Six scenarios per cell make nearest-rank p95 equal to the maximum. The cold reset-before-repeat row sends no reset and serves as a repeated dynamic control. Its time differs even without a policy change. The first two Opera cold pull runs had identical job ownership and summed node counts (5,564,539), but took 6,182 and 5,334 ms excluding startup. The cold Réti repeats differed in job ownership and node counts. A fixed order can remove runtime-dependent assignment, but it did not improve the representative medians in this probe. Median engine NPS across reported searches was 571k / 545k cold and 603k / 581k warm for one versus two dynamically scheduled workers. Median reported Hash occupancy was 52 / 58‰ cold and 40 / 43‰ warm. These numbers do not attribute the NPS difference to CPU contention alone, since the worker histories and jobs differ.
+
+Dynamic two-worker assignments agreed with the single-worker best move on 85/94 cold and 75/94 warm base searches. Absolute centipawn delta was 6 / 38 / 48 cp cold and 5 / 18 / 31 cp warm (median / p95 / max for exact centipawn pairs). All 28 differing choices appeared among the single-worker top three in this probe. Their estimated gaps relative to the single-worker first line had cold and warm medians of 7 and 5 cp and maxima of 44 and 17 cp, respectively. Every policy reproduced the same signed mate distances on the ten mate pairs in each phase, including both reference mates in one. The archived browser mate-in-three miss remains evidence of a schedule-sensitive case outside these repeats.
+
+The same scheduler script ran a separate depth-18 comparison of the two competing root moves from a new engine (`go depth 18 searchmoves …`, with MultiPV still configured at 3). It exited 0 on six targeted positions. This is a relative search comparison and does not establish chess ground truth for all positions. In the original slow position, `c1a3` ranked ahead of `g4g7` by 21 cp in this control. In the archived Réti divergence, `Qd8+` showed mate in three and `Re1` showed +106 cp. The other four comparisons favored the one-worker choice in two positions (3 and 36 cp), and the two-worker choice in two positions (26 cp in one and avoiding mate in three in the other).
+
+- `node --test tests/engine.test.mjs` exited 0 with 17 tests passed, including the new two-worker interleaving case. `npm run build` exited 0 with 315 unit tests passed.
+- `npm run test:e2e -- tests/mobile-review.integration.spec.mjs tests/critical-reanalysis.integration.spec.mjs tests/review-evolution.integration.spec.mjs` exited 0 with seven passed, including auxiliary fallback and cache reuse. The cancellation tests remain green.
+- With `CI_PERF_BENCHMARK=1`, `REVIEW_BENCHMARK_GAME=reti` and `REVIEW_BENCHMARK_ROUNDS=1`, `npm run test:e2e -- tests/mobile-review-benchmark.integration.spec.mjs` exited 0. Its 4× throttled Chromium smoke run measured 11.407 and 7.883 seconds with one and two workers, the same mate in one and 17/21 matching best moves. Numeric diagnostics and mate distances appeared in the report. One round validates reporting only.
+- The production scheduler, engine state policy and analysis depths received no changes in this follow-up. Acceptance remains open for representative longer games and physical mobile devices. App-level classification and opportunity rates were not established by the targeted root-move check.
+
+### 2026-12-04 — Stage 1 integration authorized
+
+The user authorized integrating all Stage 1 fixes before testing the separately scoped review-depth change. This authorization does not close the outstanding physical-mobile performance validation. The Stage 1 commit retains the 14/18 default benchmark reference and the existing engine and worker policies.
