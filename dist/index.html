@@ -33,8 +33,8 @@
       <option value="ar">العربية</option>
       <option value="hi">हिन्दी</option>
     </select>
-    <section class="engine-setup" aria-labelledby="engine-setup-title">
-      <h2 class="engine-setup-title" id="engine-setup-title">Choose your analysis engine</h2>
+    <details class="engine-setup">
+      <summary class="engine-setup-title" id="engine-setup-title">Choose your analysis engine</summary>
       <p class="engine-setup-note">Stockfish runs locally in your browser. You can change this later in Settings.</p>
       <div class="engine-choice-list">
         <label class="engine-choice">
@@ -50,7 +50,7 @@
           <span class="engine-choice-copy"><strong>Stockfish 19 Lite · Economy</strong><small>Lower resource use · 8 MB hash and reduced analysis depth</small></span>
         </label>
       </div>
-    </section>
+    </details>
     <section class="community-setup community-consent-card" aria-labelledby="community-consent-title">
       <div class="community-consent-head">
         <span class="community-consent-symbol" aria-hidden="true">♟</span>
@@ -61,9 +61,9 @@
       </div>
       <p class="community-consent-question">Do you agree to share the complete move sequence and compact Stockfish analysis for every move in imported games you fully review? This includes evaluations before and after each move, accuracy, move classification and the engine's best move, plus the result, time control and platform category. Ratings read from PGN are marked as unverified. A starting FEN is included only when a game begins from a non-standard position. The complete PGN, comments, player names, usernames and game links are never uploaded.</p>
       <p class="community-consent-reidentification"><strong>Privacy note:</strong> A complete move sequence may be matched against a game published elsewhere. Even without names or usernames, the stored data is not guaranteed to be anonymous.</p>
-      <p class="community-consent-reidentification community-consent-ip" id="community-consent-ip"><strong>Request and IP logs:</strong> When you contribute, Supabase may record your IP address and request/network metadata in its operational logs. These logs are separate from the community game dataset, which stores HMAC-protected subnet identifiers rather than plaintext IP addresses. Access and retention of provider logs follow Supabase and project settings; this app does not set or promise a specific retention period for them.</p>
       <details class="community-consent-details">
         <summary>What exactly is shared?</summary>
+      <p class="community-consent-reidentification community-consent-ip" id="community-consent-ip"><strong>Request and IP logs:</strong> When you contribute, Supabase may record your IP address and request/network metadata in its operational logs. These logs are separate from the community game dataset, which stores HMAC-protected subnet identifiers rather than plaintext IP addresses. Access and retention of provider logs follow Supabase and project settings; this app does not set or promise a specific retention period for them.</p>
         <p>Only imported games that have been fully reviewed are eligible. We store the complete mainline move sequence in UCI format and a compact 10-byte record for each move: evaluations before and after the move, move accuracy, move classification, whether the move was forced, mate indicators and the engine's best-move suggestion. We also store the result, time control, platform category, aggregated player statistics, estimated ratings and Stockfish version/settings. Ratings copied from PGN headers are labelled as unverified. Data is automatically removed after 180 days.</p>
         <p><strong>Engine compatibility:</strong> Community contributions currently accept reviews produced by the browser's Stockfish 19.0.1 build. Reviews produced by the native Stockfish 19 Android engine stay on the device and are not submitted to this dataset.</p>
         <p><strong>What is never uploaded?</strong> The full PGN file, comments, player names, usernames, account identifiers, game links and intermediate FEN positions are never uploaded. Only the starting FEN is stored when needed to reconstruct a non-standard starting position. Analysis still runs locally in your browser. This contribution is optional and you can change your choice at any time in Settings.</p>
@@ -95,14 +95,14 @@
 </div>
 <div id="app-content" hidden>
   <header class="masthead">
-    <a class="brand" href="./" aria-label="Move by Move, home"><img src="/favicon.svg" alt=""><span>Move by<br><b>Move</b></span></a>
+    <a class="brand" href="/analysis" aria-label="Move by Move, home"><img src="/favicon.svg" alt=""><span>Move by<br><b>Move</b></span></a>
     <nav aria-label="Navegação principal">
       <button class="nav-button active" id="nav-today" type="button"><i data-icon="workspace" aria-hidden="true"></i> Análise</button>
-      <a class="nav-button" href="/batch"><img class="ui-icon" src="/batch-icon.svg" alt="" aria-hidden="true"> Em lote</a>
+      <a class="nav-button" href="/batch"><i data-icon="batch" aria-hidden="true"></i> Em lote</a>
       <button class="nav-button" id="nav-puzzles" type="button"><i data-icon="puzzle" aria-hidden="true"></i> Puzzles</button>
       <button class="nav-button" id="nav-library" type="button"><i data-icon="archive" aria-hidden="true"></i> Arquivo</button>
     </nav>
-    <div class="rail-bottom"><a class="nav-button" id="account-open" href="/member"><img class="account-rail-photo" alt="" hidden><span class="account-rail-name">Minha conta</span></a><button class="nav-button" id="language-open" type="button" title="Profile &amp; language">Profile &amp; language</button><button class="nav-button" id="settings-btn" title="Configurações"><i data-icon="settings" aria-hidden="true"></i> Ajustes</button>
+    <div class="rail-bottom"><a class="nav-button" id="account-open" href="/member"><img class="account-rail-photo" alt="" hidden><span class="account-rail-name">Minha conta</span></a><button class="nav-button" id="language-open" type="button" title="Profile &amp; language"><i data-icon="profile" aria-hidden="true"></i> Profile &amp; language</button><button class="nav-button" id="settings-btn" title="Configurações"><i data-icon="settings" aria-hidden="true"></i> Ajustes</button>
     <a class="nav-button credits" href="/notices" title="Créditos e licenças"><i data-icon="info" aria-hidden="true"></i> Créditos</a></div>
   </header>
   <main class="shell">
@@ -178,7 +178,9 @@
               <select id="review-side"><option value="all">Todos os lances</option><option value="w">Erros das brancas</option><option value="b">Erros das pretas</option></select>
             </label>
             <progress id="review-progress" max="1" value="0" hidden></progress>
-            <section id="syzygy-panel" class="syzygy-panel" role="region" aria-label="Tablebases Syzygy" hidden></section>
+            <details id="review-timing" hidden><summary>Review timing</summary>
+              <dl><dt>First position</dt><dd id="review-first-time"></dd><dt>Total analysis time</dt><dd id="review-total-time"></dd></dl>
+            </details>
             <span id="variant-status" aria-live="polite" class="sr-only"></span>
           </div>
           <div id="review-summary" class="review-summary">
@@ -203,22 +205,25 @@
               <tbody class="review-totals">
                 <tr><th scope="row">Precisão local</th><td><strong id="white-acc">—</strong></td><td><strong id="black-acc">—</strong></td></tr>
               </tbody>
-              <tbody id="class-breakdown"></tbody>
-              <tbody class="review-totals review-ratings">
-                <tr><th scope="row">Rating da partida <a class="rating-method" href="/methodology.html" aria-label="Método e validação">ⓘ</a></th><td><strong id="white-game-rating" class="game-rating-value">—</strong></td><td><strong id="black-game-rating" class="game-rating-value">—</strong></td></tr>
-                <tr class="rating-reference"><th scope="row">Rating do PGN</th><td id="white-pgn-rating">—</td><td id="black-pgn-rating">—</td></tr>
-              </tbody>
+
+
             </table>
             <p class="muted" id="accuracy-calibration" hidden>Precisão estimada por um modelo provisório.</p>
+            <div class="review-summary-action">
+              <button id="review-first-error" class="review-start" type="button" disabled><span>Ir ao primeiro erro</span><i data-icon="forward" aria-hidden="true"></i></button>
+              <button id="review-start" class="mini" type="button">Começar revisão</button>
+            </div>
+            <table aria-label="Classificação dos lances"><tbody id="class-breakdown"></tbody></table>
             <details class="rating-details">
               <summary>Detalhes da estimativa</summary>
+              <table><tbody class="review-totals review-ratings">
+                <tr><th scope="row">Rating da partida <a class="rating-method" href="/methodology.html" aria-label="Método e validação">ⓘ</a></th><td><strong id="white-game-rating" class="game-rating-value">—</strong></td><td><strong id="black-game-rating" class="game-rating-value">—</strong></td></tr>
+                <tr class="rating-reference"><th scope="row">Rating do PGN</th><td id="white-pgn-rating">—</td><td id="black-pgn-rating">—</td></tr>
+              </tbody></table>
               <div class="rating-estimates" id="rating-estimates"></div>
               <a href="/methodology.html">Método e validação</a>
             </details>
           </section>
-          <div class="review-summary-action">
-            <button id="review-start" class="review-start" type="button"><span>Começar revisão</span><i data-icon="forward" aria-hidden="true"></i></button>
-          </div>
           <section class="moments-section" aria-labelledby="moments-title">
             <div class="moments-head"><h4 id="moments-title">Momentos importantes</h4><span id="moment-count">0 lances</span></div>
             <div id="key-moments" class="key-moments"><p class="muted moments-empty">Os momentos importantes aparecerão depois da revisão.</p></div>
@@ -228,8 +233,8 @@
             </details>
           </section>
           <button class="secondary practice-button" id="practice-from-report" hidden></button>
-          <h4 class="accuracy-title">Desempenho por área</h4>
-          <div id="phase-insights" class="phase-insights"><p class="muted">A revisão mostrará abertura, táticas, estratégia, final e princípios.</p></div>
+          <details class="review-phase-details"><summary>Desempenho por área</summary>
+          <div id="phase-insights" class="phase-insights"><p class="muted">A revisão mostrará abertura, táticas, estratégia, final e princípios.</p></div></details>
           </div>
           <div id="review-guided" class="review-guided" hidden>
             <section class="move-detail" id="move-detail" aria-label="Detalhes do lance"></section>
@@ -306,5 +311,19 @@
   <dialog id="promotion"><form method="dialog"><div class="dialog-head"><h2>Promover peão</h2><button class="icon-button" aria-label="Fechar"><i data-icon="close" aria-hidden="true"></i></button></div></form><div id="promotions" class="dialog-body"></div></dialog>
   <div id="toast" role="status" hidden></div>
 </div>
+<dialog id="chesscom-picker" class="game-picker" aria-labelledby="chesscom-picker-title">
+  <header>
+    <form method="dialog"><button class="picker-close" aria-label="Fechar"><i data-icon="close" aria-hidden="true"></i></button></form>
+    <h2 id="chesscom-picker-title">Buscar partidas</h2>
+    <p>Chess.com <span aria-hidden="true">/</span> <strong id="chesscom-picker-user"></strong></p>
+    <nav class="picker-month">
+      <button id="chesscom-older" type="button" aria-label="Mais antigas"><i data-icon="prev" aria-hidden="true"></i></button>
+      <strong id="chesscom-picker-month" aria-live="polite"></strong>
+      <button id="chesscom-newer" type="button" aria-label="Mais recentes"><i data-icon="next" aria-hidden="true"></i></button>
+    </nav>
+  </header>
+  <p id="chesscom-picker-status" role="status"></p>
+  <ul id="chesscom-picker-games" class="picker-games"></ul>
+</dialog>
 </body>
 </html>

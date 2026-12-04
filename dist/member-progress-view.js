@@ -29,25 +29,36 @@ export function renderMemberProgress(games, usernames, locale) {
     fr: ['Évolution par partie', 'Précision moyenne', 'Erreurs en ouverture', 'Gaffes', 'Coups brillants', 'En progrès', 'En baisse', 'Stable', 'parties avec données'],
   })[locale] ?? ['Game-by-game progress', 'Average accuracy', 'Opening errors', 'Blunders', 'Brilliant moves', 'Improved', 'Declined', 'Stable', 'games with data'];
   const [title, accuracy, openingErrors, blunders, brilliants, improved, declined, stable, coverage] = localized;
+  const plain = ({
+    'pt-BR': ['Veja o que mudou nas partidas que você já revisou.', 'Média das revisões com precisão registrada.', 'Erros a cada 100 lances avaliados', 'Escolha uma métrica e toque em uma barra para ver a partida.', 'A comparação usa as 10 partidas mais recentes e as 10 anteriores.'],
+    es: ['Descubre qué cambió en las partidas que ya analizaste.', 'Media de los análisis con precisión registrada.', 'Errores por cada 100 jugadas evaluadas', 'Elige una métrica y toca una barra para ver la partida.', 'Se comparan las 10 partidas más recientes con las 10 anteriores.'],
+    fr: ['Voyez ce qui a changé dans les parties déjà analysées.', 'Moyenne des analyses avec une précision enregistrée.', 'Erreurs pour 100 coups évalués', 'Choisissez une mesure et touchez une barre pour voir la partie.', 'Les 10 dernières parties sont comparées aux 10 précédentes.'],
+  })[locale] ?? ['See what changed in the games you reviewed.', 'Average for reviews with an accuracy score.', 'Errors per 100 evaluated moves', 'Choose a metric and select a bar to see the game.', 'Compares your latest 10 games with the previous 10.'];
+  const [intro, accuracyHelp, perHundred, chartHelp, compareHelp] = plain;
   const number = value => value == null ? '—' : compact.format(value);
-  function movement(delta) {
+  function movement(delta, higherIsBetter = false) {
     if (delta === null) return null;
     const value = Math.round(delta * 1000) / 10;
-    const node = element('small', (value < 0 ? '↓ ' + improved : value > 0 ? '↑ ' + declined : '→ ' + stable) +
+    const better = higherIsBetter ? value > 0 : value < 0;
+    const arrow = value < 0 ? '↓ ' : value > 0 ? '↑ ' : '→ ';
+    const node = element('small', arrow + (value === 0 ? stable : better ? improved : declined) +
       ' · ' + number(Math.abs(value)) + ' ' + points, 'progress-movement');
-    node.dataset.trend = value < 0 ? 'better' : value > 0 ? 'worse' : 'steady';
+    node.dataset.trend = value === 0 ? 'steady' : better ? 'better' : 'worse';
     return node;
   }
   const metrics = element('dl', undefined, 'progress-metrics');
-  for (const [label, value, detail] of [
-    [accuracy, rate(info.summary.accuracy)],
-    [openingErrors, rate(info.summary.opening.rate), info.summary.opening.decisions ? info.summary.opening.errors + '/' + info.summary.opening.decisions + ' ' + decisions : null],
+  const accuracyChange = [info.recentAccuracy, info.previousAccuracy].every(Number.isFinite)
+    ? movement(info.recentAccuracy - info.previousAccuracy, true) : null;
+  for (const [label, value, detail, change] of [
+    [accuracy, rate(info.summary.accuracy), accuracyChange ? compareHelp + ' ' + rate(info.previousAccuracy) + ' → ' + rate(info.recentAccuracy) : accuracyHelp, accuracyChange],
+    [openingErrors, info.summary.opening.rate == null ? '—' : number(info.summary.opening.rate * 100), perHundred],
     [blunders, number(info.summary.blunders?.count), info.summary.blunders && number(info.summary.blunders.games) + ' ' + coverage],
     [brilliants, number(info.summary.brilliants?.count), info.summary.brilliants && number(info.summary.brilliants.games) + ' ' + coverage],
   ]) {
     const card = element('div');
     card.append(element('dt', label), element('dd', value));
     if (detail) card.append(element('small', detail));
+    if (change) card.append(change);
     metrics.append(card);
   }
   const trend = element('section', undefined, 'progress-trend');
@@ -55,14 +66,16 @@ export function renderMemberProgress(games, usernames, locale) {
   const delta = movement(info.delta);
   trend.append(delta ?? element('small', sample));
   if (delta) trend.append(element('small', rate(info.previous.rate) + ' → ' + rate(info.latest.rate)));
-  dashboard.replaceChildren(metrics, trend);
+  dashboard.replaceChildren(element('p', intro, 'progress-intro'), metrics, trend);
   if (!info.history.length) trend.append(element('p', noDated));
   else {
     const controls = element('div', undefined, 'progress-switch');
     const plot = element('div');
-    const detail = element('p', undefined, 'progress-chart-detail');
+    const detail = element('div', undefined, 'progress-chart-detail');
+    const dates = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' });
+    const openReview = ({ 'pt-BR': 'Abrir revisão', es: 'Abrir revisión', fr: 'Ouvrir l’analyse' })[locale] ?? 'Open review';
     detail.setAttribute('aria-live', 'polite');
-    const axes = [['accuracy', accuracy], ['errors', errorRate], ['opening', openingErrors], ['blunders', blunders], ['brilliants', brilliants]];
+    const axes = [['accuracy', accuracy], ['errors', errorRate], ['opening', opening], ['middlegame', middle], ['endgame', end], ['blunders', blunders], ['brilliants', brilliants]];
     const tabs = axes.map(([key, label]) => {
       const button = element('button', label);
       button.type = 'button';
@@ -81,9 +94,9 @@ export function renderMemberProgress(games, usernames, locale) {
       guide.append(...[scale, scale / 2, 0].map(value => element('small', formatted(value))));
       const bars = element('div', undefined, 'progress-chart-values');
       const targets = [];
-      info.history.forEach(({ day }, index) => {
+      info.history.forEach(({ day, id }, index) => {
         const value = values[index];
-        const description = day + ' · ' + formatted(value);
+        const description = dates.format(new Date(day)) + ' · ' + formatted(value);
         const button = element('button', undefined, 'progress-bar');
         button.type = 'button';
         button.title = description;
@@ -93,7 +106,12 @@ export function renderMemberProgress(games, usernames, locale) {
         button.append(fill);
         button.onclick = () => {
           for (const target of targets) target.setAttribute('aria-pressed', String(target === button));
-          detail.textContent = description;
+          detail.replaceChildren(element('span', description));
+          if (id) {
+            const link = element('a', openReview);
+            link.href = '/analysis?study=' + encodeURIComponent(id);
+            detail.append(link);
+          }
         };
         const slot = element('div');
         slot.append(button);
@@ -106,7 +124,7 @@ export function renderMemberProgress(games, usernames, locale) {
       const latest = values.findLastIndex(Number.isFinite);
       targets[latest < 0 ? targets.length - 1 : latest].click();
     }
-    trend.append(controls, plot, detail);
+    trend.append(element('small', chartHelp), controls, plot, detail);
     draw(info.history.some(row => row.accuracy !== null) ? 'accuracy' : 'errors');
   }
 
@@ -134,14 +152,14 @@ export function renderMemberProgress(games, usernames, locale) {
   const phases = element('section', undefined, 'progress-phases');
   const heading = ({ 'pt-BR': 'Por fase · até 20 partidas', fr: 'Par phase · 20 parties maximum',
     es: 'Por fase · hasta 20 partidas' })[locale] ?? 'By phase · up to 20 games';
-  phases.append(element('h3', heading));
+  phases.append(element('h3', heading), element('p', perHundred, 'progress-phase-note'));
   const rows = element('dl');
   for (const [index, phase] of info.phaseStats.entries()) {
     const row = element('div');
     const value = element('dd');
-    value.append(element('strong', rate(phase.rate)),
+    value.append(element('strong', phase.rate == null ? '—' : number(phase.rate * 100)),
       element('small', phase.decisions ? compact.format(phase.errors) + ' / ' + compact.format(phase.decisions) + ' ' + decisions : noData));
-    if (phase.change !== null) value.append(movement(phase.change), element('small', rate(phase.prior.rate) + ' → ' + rate(phase.recent.rate)));
+    if (phase.change !== null) value.append(movement(phase.change));
     row.append(element('dt', [opening, middle, end][index]), value);
     rows.append(row);
   }

@@ -53,3 +53,21 @@ test('keeps missing brilliant counts distinct from confirmed zero', () => {
   assert.deepEqual(progress.summary.brilliants, { count: 0, games: 1 });
   assert.deepEqual(progress.history.map(row => row.brilliants), [null, 0]);
 });
+
+test('tracks phase error rates and links each dated chart point to its saved review', () => {
+  const games = Array.from({ length: 20 }, (_, index) => {
+    const game = review('2026.04.' + String(index + 1).padStart(2, '0'), 20, 2);
+    game.id = 'study-' + index;
+    game.accuracy = { w: index < 10 ? 65 : 80 };
+    game.metrics.sides.w.phases.endgame = { decisions: 5, errors: 2 };
+    return game;
+  });
+  const progress = profileProgress(games, ['Player']);
+  assert.equal(progress.history.at(-1).id, 'study-19');
+  assert.equal(progress.history.at(-1).endgame, 0.4);
+  assert.equal(progress.history.at(-1).middlegame, null);
+  assert.ok(Math.abs(progress.recentAccuracy - 0.8) < 1e-10);
+  assert.ok(Math.abs(progress.previousAccuracy - 0.65) < 1e-10);
+  delete games[0].accuracy;
+  assert.equal(profileProgress(games, ['Player']).previousAccuracy, null);
+});

@@ -1,7 +1,7 @@
 import { batchLimit, splitBatchPgn } from './batch-pgn.js';
 import { loadMemberArchive } from './member-archive.js';
 import { readRailProfile } from './account-rail.js';
-import { initLanguage } from './i18n.js';
+import { initLanguage, translate } from './i18n.js';
 
 initLanguage();
 const get = id => document.getElementById(id);
@@ -121,12 +121,29 @@ function addJob(game, index) {
   cancel.type = 'button';
   cancel.className = 'mini';
   cancel.textContent = 'Cancelar';
-  const job = { pgn, side, row, state, progress, cancel };
+  const priority = document.createElement('button');
+  priority.type = 'button';
+  priority.className = 'mini';
+  priority.textContent = translate('Priorizar partida');
+  const job = { pgn, side, row, state, progress, cancel, priority };
+  priority.onclick = () => {
+    if (!pending.includes(job)) return;
+    pending = [job, ...pending.filter(item => item !== job)];
+    for (const queued of pending) {
+      const first = queued === job;
+      queued.priority.setAttribute('aria-pressed', String(first));
+      queued.state.textContent = translate(first ? 'Próxima da fila' : 'Aguardando');
+    }
+    pump();
+  };
   cancel.onclick = () => {
     pending = pending.filter(item => item !== job);
     finish(job, 'Cancelada');
   };
-  row.append(name, state, progress, cancel);
+  const controls = document.createElement('div');
+  controls.className = 'batch-job-controls';
+  controls.append(priority, cancel);
+  row.append(name, state, progress, controls);
   jobs.append(row);
   return job;
 }
@@ -140,11 +157,14 @@ function finish(job, label, id) {
   clearTimeout(job.startup);
   job.state.textContent = label;
   job.cancel.remove();
+  job.priority.remove();
   if (id) {
     const open = document.createElement('a');
     open.href = '/analysis?study=' + encodeURIComponent(id);
     open.textContent = 'Abrir revisão';
-    job.row.append(open);
+    open.target = '_blank';
+    open.rel = 'noopener';
+    job.row.querySelector('.batch-job-controls').append(open);
     job.progress.value = job.progress.max;
     succeeded++;
   } else job.progress.hidden = true;
@@ -156,6 +176,7 @@ function finish(job, label, id) {
 function pump() {
   while (pending.length && running.size < concurrency) {
     const job = pending.shift();
+    job.priority.remove();
     const frame = document.createElement('iframe');
     frame.hidden = true;
     frame.title = 'Stockfish';
@@ -206,7 +227,11 @@ form.addEventListener('submit', async event => {
     const games = [...new Map([...inputs.flatMap(splitBatchPgn).map(pgn => ({ data: { pgn } })), ...selected]
       .map(game => [game.data.pgn.trim(), game])).values()];
     if (!games.length || games.length > batchLimit) throw new Error('Adicione de 1 a 10 partidas.');
-    const auto = Math.max(1, Math.min(6, Math.floor((navigator.hardwareConcurrency || 2) / 2), Math.floor((navigator.deviceMemory || 4) / 2)));
+    const cores = navigator.hardwareConcurrency || 2;
+    const memory = navigator.deviceMemory;
+    const compact = matchMedia('(pointer: coarse)').matches;
+    const memoryBudget = memory ? Math.floor(memory / 2) : compact ? 1 : 2;
+    const auto = Math.max(1, Math.min(compact ? 2 : 6, Math.floor((cores - 1) / 2), memoryBudget));
     concurrency = Math.min(maxSlots, slots.value === 'auto' ? auto : Number(slots.value), games.length);
     jobs.replaceChildren();
     total = games.length;

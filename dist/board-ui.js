@@ -1,11 +1,15 @@
 const NS = 'http://www.w3.org/2000/svg';
 
 const paths = {
-  workspace: 'M3 4h18v16H3zM14 4v16m3-11h1m-1 4h1M6 15l2.5-4 2 1.5',
+  clock: 'M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z',
+  calendar: 'M4 6h16v14H4zM8 4v4m8-4v4M4 10h16m-12 4h2m4 0h2',
+  copy: 'M8 8h12v12H8zM16 4H4v12',
+  batch: 'M7 4h13v13H7zM4 8v12h12m-6-9 2 2 5-5',
+  workspace: 'M4 4h16v16H4zM4 12h16M12 4v16M5 5l6 6m2 2 6 6',
   inbox: 'M12 3v10m-4-4 4 4 4-4M4 12v7h16v-7',
   upload: 'M12 16V4m-4 4 4-4 4 4M4 15v5h16v-5',
   chart: 'M3.5 4v16h17M7 15l4-5 3 2 6-7',
-  branch: 'M7 4v13m0-4c0-4 10-1 10-7m-2-1 2-2 2 2M5 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+  branch: 'M6 3v12m0-2c0-4 12-2 12-8V3m-3 3 3-3 3 3M3 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
   board: 'M3 3h18v18H3zM9 3v18m6-18v18M3 9h18M3 15h18',
   puzzle: 'M4 5h6c0-4 5-4 5 0h4v5c4 0 4 5 0 5v4h-6c1-4-5-4-4 0H4v-5c4 0 4-5 0-5z',
   archive: 'M3 4h18v5H3zm2 5v11h14V9m-10 4h6',
@@ -26,19 +30,20 @@ const paths = {
   contract: 'M4 9h5V4m11 5h-5V4m0 16v-5h5M9 20v-5H4',
   sound: 'M3 9v6h4l5 4V5L7 9zm13-1a6 6 0 0 1 0 8m2.5-11a10 10 0 0 1 0 14',
   mute: 'M3 9v6h4l5 4V5L7 9zm13 1 5 5m0-5-5 5',
-  settings: 'M4 7h16M4 17h16M9 4v6m6 4v6',
+  profile: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a8 8 0 0 1 16 0v2',
+  settings: 'M4 7h5m4 0h7M4 17h9m4 0h3M9 4v6m8 4v6',
   share: 'M13 5h6v6m0-6-9 9m6-1v6H5V8h6',
   layers: 'm12 3 9 5-9 5-9-5zm-8 9 8 4 8-4m-16 4 8 4 8-4',
-  brilliant: 'M3.5 9 7.5 4.5h9l4 4.5-8.5 10-8.5-10ZM4 9h16M9 4.5 7.8 9 12 19l4.2-10L15 4.5M19.5 2v3m-1.5-1.5h3',
+  brilliant: 'M8 4v10m0 5v.1M16 4v10m0 5v.1',
   critical: 'm13 2-8 12h6l-1 8 9-12h-6z',
   best: 'M12 3l2.6 5.5 6 .8-4.4 4.3 1 6.1-5.2-2.9-5.2 2.9 1-6.1-4.4-4.3 6-.8L12 3Z',
   excellent: 'm3.5 12.5 4 4L16 7m-3.5 8 1.5 1.5L21 8',
   good: 'm5 12.5 4.2 4.2L19 7.2',
-  inaccuracy: 'm4 8 5 5 4-4 6 7m-4 0h4v-4',
+  inaccuracy: 'M7 6v8m0 5v.1M12 7a2.5 2.5 0 1 1 4 2c-1.4 1-1.5 2-1.5 4m0 6v.1',
   mistake: 'M8 8a4 4 0 0 1 8 0c0 3-4 3.5-4 6.5m0 4.5v.1',
   great: 'M12 4.5v9.5m0 4.5v.1',
   'chance-lost': 'M6 6l12 12M18 6 6 18',
-  blunder: 'M12 4 3.5 19h17L12 4Zm0 5.5v3.8m0 2.8v.1',
+  blunder: 'M4 7a2.5 2.5 0 1 1 4 2c-1.4 1-1.5 1.6-1.5 3m0 4v.1M13 7a2.5 2.5 0 1 1 4 2c-1.4 1-1.5 1.6-1.5 3m0 4v.1',
   theory: 'M12 6.5C9 4.7 6 4.4 3.5 5.3v12c3-1 5.9-.6 8.5 1.2 2.6-1.8 5.5-2.2 8.5-1.2v-12C18 4.4 15 4.7 12 6.5Zm0 0v12',
   mate: 'm3 7 5 4 4-6 4 6 5-4-2 10H5zm3 13h12',
 };
@@ -48,7 +53,7 @@ export function icon(name) {
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('fill', 'none');
   svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', ['good','excellent','inaccuracy','mistake','blunder','great','chance-lost'].includes(name) ? '2.35' : '1.8');
+  svg.setAttribute('stroke-width', ['brilliant','good','excellent','inaccuracy','mistake','blunder','great','chance-lost'].includes(name) ? '2.35' : '1.8');
   svg.setAttribute('stroke-linecap', 'round');
   svg.setAttribute('stroke-linejoin', 'round');
   svg.setAttribute('aria-hidden', 'true');

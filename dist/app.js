@@ -6,7 +6,6 @@ import { createArchiveBackup, parseArchiveBackup, MAX_ARCHIVE_BACKUP_BYTES } fro
 import { summarizeCurrentReview, summarizePlayerHistory } from './player-history.js';
 import { exploreSavedOpenings } from './opening-explorer.js';
 import { createLichessOAuthAuthorizationUrl, exchangeLichessOAuthCode, fetchOpeningExplorer, revokeLichessOAuthToken, validateLichessToken } from './opening-explorer-api.js';
-import { compareSyzygyMove, fetchSyzygyTablebase, syzygyCooldownRemaining, syzygyEligibility } from './syzygy-tablebase.js';
 import { moveElapsedTimeDetails, formatElapsedTime, initialGameClock } from './move-timing.js';
 import { syncArchive, newSyncCode, syncCodeKey, validCode, prepareSyncArchive } from './study-cloud.js';
 import { missedOpportunity, shortMateAfter, aspectEvidence, aspectGrade } from './review-evidence.js';
@@ -189,6 +188,7 @@ function configureLanguageGate() {
       setSource('pgn');
     }
     render();
+    if (new URLSearchParams(location.search).get('section') === 'settings') $('settings-btn').click();
   });
   $('language-open').addEventListener('click', () => {
     languageSelect.value = getLanguage();
@@ -283,8 +283,6 @@ let mateTimer;
 let fullscreenFallback = false;
 const puzzleProgress = new Map();
 const positions = new Map();
-const syzygyUiState = new Map();
-let syzygyCooldownTimer = null;
 let boardMarks = [];
 let activeBoardMark = null;
 let activePieceDrag = null;
@@ -1876,7 +1874,7 @@ function syncReviewLayout() {
   const history = $('game-history');
   const historySlot = guided ? $('review-history') : report.closest('.inspector');
   if (history.parentElement !== historySlot) historySlot.append(history);
-  history.hidden = reviewing && !guided || tab === 'puzzles';
+  history.hidden = reviewing && !guided && !review || tab === 'puzzles';
   placeReviewTransport();
 }
 
@@ -1898,284 +1896,21 @@ function startGuidedReview() {
   }
 }
 
-const SYZYGY_CATEGORY_LABELS = {
-  win: 'Vitória forçada para quem joga',
-  loss: 'Derrota forçada para quem joga',
-  draw: 'Empate com jogo perfeito',
-  'cursed-win': 'Empate pela regra dos 50 lances; seria vitória sem ela',
-  'blessed-loss': 'Empate pela regra dos 50 lances; seria derrota sem ela',
-  'syzygy-win': 'Ganho Syzygy; a regra dos 50 lances pode afetar a conversão',
-  'syzygy-loss': 'Perda Syzygy; a regra dos 50 lances pode afetar a conversão',
-  'maybe-win': 'Possível ganho; efeito da regra dos 50 lances indeterminado',
-  'maybe-loss': 'Possível perda; efeito da regra dos 50 lances indeterminado',
-  unknown: 'Resultado desconhecido',
-};
-const SYZYGY_OPPOSITE_CATEGORY = {
-  win: 'loss', loss: 'win', draw: 'draw',
-  'cursed-win': 'blessed-loss', 'blessed-loss': 'cursed-win',
-  'syzygy-win': 'syzygy-loss', 'syzygy-loss': 'syzygy-win',
-  'maybe-win': 'maybe-loss', 'maybe-loss': 'maybe-win', unknown: 'unknown',
-};
-
-function syzygyCategoryLabel(category) {
-  return translate(SYZYGY_CATEGORY_LABELS[category] || SYZYGY_CATEGORY_LABELS.unknown);
-}
-
-function syzygyStockfishAnalysis(position) {
-  const liveLines = Array.isArray(position.lines) ? position.lines : [];
-  const reviewLines = Array.isArray(position.reviewData?.result?.lines)
-    ? position.reviewData.result.lines
-    : [];
-  const lines = (liveLines.length ? liveLines : reviewLines)
-    .filter(line => line && Array.isArray(line.pv) && line.pv.length)
-    .sort((a, b) => (Number(b.depth) || 0) - (Number(a.depth) || 0));
-  const line = lines[0] || null;
-  const best = line?.pv?.[0] || position.best || position.reviewData?.result?.best || null;
-  if (!best || !/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(best)) return null;
-  let san = best;
-  try {
-    const board = new Chess(position.fen);
-    const move = board.moves({ verbose: true }).find(candidate => uci(candidate) === best);
-    if (!move) return null;
-    san = move.san;
-  } catch { return null; }
-  return {
-    uci: best,
-    san,
-    depth: Number.isSafeInteger(line?.depth) ? line.depth : Number.isSafeInteger(position.depth) ? position.depth : null,
-    evaluation: line && Number.isFinite(line.white) ? evaluationLabel(line) : null,
-  };
-}
-
-async function lookupSyzygyPosition(fen) {
-  if (!fen || syzygyUiState.get(fen)?.status === 'loading') return;
-  if (!syzygyUiState.has(fen) && syzygyUiState.size >= 40) {
-    syzygyUiState.delete(syzygyUiState.keys().next().value);
-  }
-  syzygyUiState.set(fen, { status: 'loading' });
-  if ((cursor || root)?.fen === fen) renderSyzygyPanel();
-  try {
-    const data = await fetchSyzygyTablebase({ fen });
-    syzygyUiState.set(fen, data
-      ? { status: 'ready', data }
-      : { status: 'not-found' });
-  } catch (error) {
-    syzygyUiState.set(fen, {
-      status: 'error',
-      code: error?.code || 'unknown',
-      retryAfterMs: Number.isFinite(error?.retryAfterMs) ? error.retryAfterMs : 0,
-    });
-  }
-  if ((cursor || root)?.fen === fen) renderSyzygyPanel();
-}
-
-function renderSyzygyPanel() {
-  const panel = $('syzygy-panel');
-  if (!panel) return;
-  panel.replaceChildren();
-  const position = cursor || root;
-  if (!position?.fen) { panel.hidden = true; return; }
-
-  const eligibility = syzygyEligibility(position.fen);
-  // Avoid noise in opening/middlegame positions. The card appears as soon as
-  // the selected position enters the supported seven-piece endgame range.
-  if (eligibility.reason === 'too-many-pieces' || eligibility.reason === 'invalid-fen') {
-    panel.hidden = true;
-    return;
-  }
-  panel.hidden = false;
-  panel.append(element('h4', translate('Tablebases Syzygy')));
-  panel.append(element('p',
-    translate('Consulte resultados de finais com até sete peças. A regra dos 50 lances continua valendo.'),
-    'syzygy-intro'
-  ));
-
-  if (!eligibility.eligible) {
-    const messages = {
-      'castling-rights': 'Esta posição ainda tem direitos de roque, que não são codificados pela tablebase.',
-      'en-passant': 'Esta posição tem uma captura en passant disponível, não representada pela tablebase.',
-    };
-    panel.append(element('p', translate(messages[eligibility.reason] || 'Esta posição não pode ser consultada na tablebase.'), 'muted syzygy-status'));
-    return;
-  }
-
-  panel.append(element('p',
-    translate('Peças na posição:') + ' ' + eligibility.pieces + ' · ' +
-      translate('Vez de jogar:') + ' ' + (eligibility.turn === 'w' ? translate('Brancas') : translate('Pretas')),
-    'syzygy-meta'
-  ));
-
-  const state = syzygyUiState.get(position.fen);
-  const remaining = syzygyCooldownRemaining();
-  if (syzygyCooldownTimer) clearTimeout(syzygyCooldownTimer);
-  syzygyCooldownTimer = remaining > 0 ? setTimeout(() => {
-    syzygyCooldownTimer = null;
-    if ((cursor || root)?.fen === position.fen && tab === 'report') renderSyzygyPanel();
-  }, remaining + 25) : null;
-  if (!state || state.status === 'error' || state.status === 'not-found') {
-    const button = element('button',
-      translate(state ? 'Tentar novamente' : 'Consultar Syzygy'),
-      'mini syzygy-lookup'
-    );
-    button.type = 'button';
-    button.id = 'syzygy-lookup';
-    button.disabled = state?.status === 'loading' || remaining > 0;
-    button.onclick = () => lookupSyzygyPosition(position.fen);
-    panel.append(button);
-  }
-  if (!state && remaining > 0) {
-    panel.append(element('p',
-      translate('Limite temporário de consultas. Aguarde um minuto antes de tentar novamente.') + ' ' +
-        translate('Tempo de espera restante:') + ' ' + Math.ceil(remaining / 1000) + ' s',
-      'syzygy-status'
-    ));
-  }
-
-  if (state?.status === 'loading') {
-    panel.append(element('p', translate('Consultando as tablebases…'), 'syzygy-status'));
-    return;
-  }
-  if (state?.status === 'not-found') {
-    panel.append(element('p', translate('A posição não foi encontrada nas tablebases disponíveis.'), 'syzygy-status'));
-    return;
-  }
-  if (state?.status === 'error') {
-    const message = state.code === 'rate-limited'
-      ? translate('Limite temporário de consultas. Aguarde um minuto antes de tentar novamente.')
-      : state.code === 'request-active'
-        ? translate('Outra consulta Syzygy está em andamento nesta aba.')
-        : translate('Não foi possível consultar as tablebases agora.');
-    panel.append(element('p', state.code === 'rate-limited' && remaining === 0
-      ? translate('O tempo de espera terminou. Tente novamente.')
-      : message, 'syzygy-status'));
-    if (state.retryAfterMs > 0 && remaining > 0) {
-      panel.append(element('p',
-        translate('Tempo de espera restante:') + ' ' + Math.ceil(remaining / 1000) + ' s',
-        'syzygy-meta'
-      ));
-    }
-    return;
-  }
-  if (state?.status !== 'ready') return;
-
-  const data = state.data;
-  const result = element('div', undefined, 'syzygy-result');
-  const category = element('strong', syzygyCategoryLabel(data.category), 'syzygy-category syzygy-' + data.category);
-  result.append(category);
-  if (data.cached) result.append(element('span', translate('Resultado salvo em cache.'), 'syzygy-meta'));
-  if (data.checkmate) result.append(element('p', translate('Xeque-mate.'), 'syzygy-special'));
-  if (data.stalemate) result.append(element('p', translate('Afogamento.'), 'syzygy-special'));
-  if (data.insufficientMaterial) result.append(element('p', translate('Material insuficiente.'), 'syzygy-special'));
-
-  const metrics = [];
-  if (data.dtz !== null) metrics.push([translate('DTZ (meias-jogadas):'), String(data.dtz)]);
-  if (data.preciseDtz !== null) metrics.push([translate('DTZ preciso:'), String(data.preciseDtz)]);
-  if (data.dtm !== null) metrics.push([translate('DTM (meias-jogadas):'), String(data.dtm)]);
-  if (data.dtc !== null) metrics.push([translate('DTC (meias-jogadas):'), String(data.dtc)]);
-  if (metrics.length) {
-    const grid = element('dl', undefined, 'syzygy-metrics');
-    for (const [label, value] of metrics) grid.append(element('dt', label), element('dd', value));
-    result.append(grid);
-  }
-  if (eligibility.pieces === 7 && data.dtm === null) {
-    result.append(element('p', translate('DTM não está disponível para posições de sete peças.'), 'syzygy-meta'));
-  }
-
-  const comparison = element('section', undefined, 'syzygy-stockfish');
-  comparison.append(element('strong', translate('Comparação com Stockfish 19')));
-  const engineAnalysis = syzygyStockfishAnalysis(position);
-  if (!engineAnalysis) {
-    comparison.append(element('p',
-      translate('O Stockfish ainda não analisou esta posição. A tablebase é independente do motor.'),
-      'syzygy-meta'
-    ));
-    const analyzeButton = element('button', translate('Analisar com Stockfish em Variantes'), 'mini syzygy-stockfish-open');
-    analyzeButton.type = 'button';
-    analyzeButton.onclick = () => setTab('lines');
-    comparison.append(analyzeButton);
-  } else {
-    const engineSummary = element('p', undefined, 'syzygy-stockfish-summary');
-    engineSummary.append(
-      document.createTextNode(translate('Melhor lance do Stockfish:') + ' '),
-      element('strong', engineAnalysis.san)
-    );
-    if (engineAnalysis.depth !== null) {
-      engineSummary.append(document.createTextNode(' · ' + translate('Profundidade:') + ' ' + engineAnalysis.depth));
-    }
-    if (engineAnalysis.evaluation) {
-      engineSummary.append(document.createTextNode(' · ' + translate('Avaliação:') + ' ' + engineAnalysis.evaluation));
-    }
-    comparison.append(engineSummary);
-    const match = compareSyzygyMove(engineAnalysis.uci, data.moves);
-    const messages = {
-      'same-best-move': 'Stockfish e Syzygy indicam o mesmo melhor lance.',
-      'same-precise-result': 'O lance do Stockfish tem o mesmo resultado WDL e DTZ preciso do melhor lance Syzygy.',
-      'same-rounded-result': 'O lance do Stockfish tem a mesma categoria e DTZ arredondado; a igualdade exata não está confirmada.',
-      'ranked-lower': 'O melhor lance do Stockfish aparece em outra posição na lista Syzygy:',
-      'not-listed': 'O melhor lance do Stockfish não aparece na lista de candidatos retornada pela tablebase.',
-      'no-tablebase-moves': 'A tablebase não retornou lances para comparar.',
-      'no-engine-move': 'Não foi possível identificar o melhor lance do Stockfish.',
-    };
-    const comparisonText = element('p', translate(messages[match.status] || messages['no-engine-move']), 'syzygy-stockfish-result');
-    if (match.rank && match.status !== 'same-best-move') {
-      comparisonText.append(document.createTextNode(' ' + match.rank + 'º ' + translate('lance da lista Syzygy') + '.'));
-    }
-    if (match.tablebaseBest?.san && match.status !== 'same-best-move') {
-      comparisonText.append(document.createTextNode(' ' + translate('Melhor lance Syzygy:') + ' ' + match.tablebaseBest.san + '.'));
-    }
-    comparison.append(comparisonText);
-  }
-  result.append(comparison);
-
-  if (data.moves.length) {
-    result.append(element('strong', translate('Melhores lances segundo Syzygy'), 'syzygy-moves-heading'));
-    const list = element('div', undefined, 'syzygy-moves');
-    for (const move of data.moves.slice(0, 5)) {
-      const button = element('button', undefined, 'syzygy-move');
-      button.type = 'button';
-      const main = element('span', undefined, 'syzygy-move-main');
-      main.append(element('strong', move.san), element('small', syzygyCategoryLabel(
-        SYZYGY_OPPOSITE_CATEGORY[move.category] || move.category
-      )));
-      const extra = element('span', undefined, 'syzygy-move-extra');
-      if (move.dtz !== null) extra.append(element('b', 'DTZ ' + move.dtz));
-      if (move.dtm !== null) extra.append(element('small', 'DTM ' + move.dtm));
-      button.append(main, extra);
-      button.title = translate('Aplicar esta jogada no tabuleiro');
-      button.onclick = () => {
-        if ((cursor || root)?.fen !== position.fen) {
-          toast(translate('A posição mudou. Consulte novamente antes de aplicar este lance.'));
-          return;
-        }
-        try {
-          const board = boardAt(cursor || root);
-          const legal = board.moves({ verbose: true }).some(candidate => uci(candidate) === move.uci);
-          if (!legal) throw new Error('illegal');
-        } catch {
-          toast(translate('A tablebase retornou uma jogada que não é legal nesta posição.'));
-          return;
-        }
-        commitMoves([move.uci]);
-      };
-      list.append(button);
-    }
-    result.append(list);
-  } else {
-    result.append(element('p', translate('A tablebase não retornou lances candidatos para esta posição.'), 'muted'));
-  }
-  panel.append(result);
-}
-
 function renderReport() {
   renderChart();
   if (!root) return;
   const path = mainPath();
-  const counts = { w: {}, b: {} };
-  for (const node of path.slice(1)) {
-    if (!node.classification) continue;
-    const side = node.move.color;
-    counts[side][node.classification] = (counts[side][node.classification] || 0) + 1;
-  }
+  const firstError = path.slice(1).find(node =>
+    (reviewSide === 'all' || node.move.color === reviewSide) &&
+    ['mistake', 'blunder', 'chance-lost'].includes(node.classification)
+  );
+  const jump = $('review-first-error');
+  jump.disabled = !firstError || Boolean(review && !review.baseReady);
+  jump.onclick = () => {
+    selectReviewMove(firstError);
+    if (matchMedia('(max-width: 820px)').matches) $('board-area').scrollIntoView({ block: 'start' });
+    else $('move-detail').querySelector('h4')?.focus({ preventScroll: true });
+  };
   $('white-accuracy-label').textContent = displayName('w');
   $('black-accuracy-label').textContent = displayName('b');
   const reviewTimeClass = gameTimeClass(gameHeaders);
@@ -2189,7 +1924,6 @@ function renderReport() {
   renderRatingEstimates(path);
   renderPhaseReport(path);
   renderVariantEvaluation(cursor);
-  renderSyzygyPanel();
   $('chart-end').textContent = path.length === 1 ? 'Fim' : (path.length - 1) + ' lances';
   renderMoments(path);
   $('review-btn').disabled = path.length === 1 && !review;
@@ -2201,6 +1935,16 @@ function renderReport() {
   const count = path.filter(isPlayerTrainingMove).length;
   $('practice-from-report').hidden = !count;
   $('practice-from-report').textContent = count === 1 ? 'Treinar no puzzle' : 'Treinar em ' + count + ' puzzles';
+  renderReviewCounts(path);
+}
+
+function renderReviewCounts(path) {
+  const counts = { w: {}, b: {} };
+  for (const node of path.slice(1)) {
+    if (!node.classification) continue;
+    const side = node.move.color;
+    (counts[side][node.classification] ??= []).push(node);
+  }
   const rows = Object.entries(CLASSIFICATIONS).map(([key, [, label]]) => {
     const row = element('tr', undefined, 'class-' + key);
     const kind = element('th');
@@ -2212,9 +1956,24 @@ function renderReport() {
     kind.append(classification);
     row.append(kind);
     for (const side of ['w', 'b']) {
-      const count = counts[side][key] ?? 0;
-      const cell = element('td', count);
-      cell.dataset.count = count;
+      const moves = counts[side][key] ?? [];
+      const cell = element('td');
+      cell.dataset.count = moves.length;
+      if (moves.length) {
+        const count = element('button', moves.length, 'review-count');
+        count.type = 'button';
+        count.setAttribute('aria-label', [displayName(side), translate(label), moves.length].join(' · '));
+        count.onclick = () => {
+          const next = moves.find(node => path.indexOf(node) > path.indexOf(cursor)) ?? moves[0];
+          stopPlayback();
+          selectReviewMove(next);
+          $('move-detail').querySelector('h4')?.focus({ preventScroll: true });
+          if (matchMedia('(max-width: 820px)').matches) $('board-area').scrollIntoView({ block: 'start' });
+        };
+        cell.append(count);
+      } else {
+        cell.textContent = '0';
+      }
       row.append(cell);
     }
     return row;
@@ -3044,6 +2803,7 @@ function stopReview(resumeLive = true) {
   review = null;
   $('review-btn').textContent = 'Revisar';
   $('review-progress').hidden = true;
+  $('review-timing').hidden = true;
   $('report-status').textContent = 'Revisão interrompida.';
   if (resumeLive && tab === 'lines') queueLive();
 }
@@ -3056,7 +2816,7 @@ async function runReview(onProgress) {
   const path = mainPath();
   if (path.length < 2 || review) return;
   stopLive();
-  const task = { controller: new AbortController() };
+  const task = { controller: new AbortController(), startedAt: performance.now() };
   review = task;
   const { depth } = analysisLimits(setting('engine-mode'), 'review', setting('review-depth'), 3);
   const progress = $('review-progress');
@@ -3065,7 +2825,8 @@ async function runReview(onProgress) {
   progress.value = 0;
   $('review-btn').textContent = 'Parar';
   $('report-status').textContent = 'Iniciando Stockfish 19…';
-  for (const node of path) { node.classification = null; node.accuracy = null; node.coach = null; node.chanceLost = null; node.scoreBounded = false; }
+  $('review-timing').hidden = true;
+  for (const node of path) { node.evaluation = node.terminal ?? null; node.classification = null; node.accuracy = null; node.coach = null; node.chanceLost = null; node.scoreBounded = false; }
   render();
   let auxiliaryEngine = null;
   let abortAuxiliary = null;
@@ -3215,6 +2976,7 @@ async function runReview(onProgress) {
         gradeWhenReady(index + 1);
 
         completedPositions++;
+        if (!task.firstResultAt && !hasBoundedScore(result.lines[0])) task.firstResultAt = performance.now();
         onProgress?.(completedPositions, path.length);
 
         const cursorReady = node === cursor ||
@@ -3224,7 +2986,11 @@ async function runReview(onProgress) {
           $('report-status').textContent = reviewStatus(getLanguage(), 'base', completedPositions, path.length);
           if (cursorReady) render();
           else if (tab === 'puzzles') renderPuzzles();
-          else if (tab === 'report') renderChart();
+          else if (tab === 'report') {
+            renderChart();
+            renderHistory();
+            renderReviewCounts(path);
+          }
           else if (tab === 'lines') renderHistory();
           nextPaint = performance.now() + renderInterval;
         }
@@ -3412,6 +3178,12 @@ async function runReview(onProgress) {
     }
 
     completed = true;
+    if (!batchWorker && task.firstResultAt) {
+      const seconds = new Intl.NumberFormat(getLanguage(), { style: 'unit', unit: 'second', maximumFractionDigits: 2 });
+      $('review-first-time').textContent = seconds.format((task.firstResultAt - task.startedAt) / 1000);
+      $('review-total-time').textContent = seconds.format((performance.now() - task.startedAt) / 1000);
+      $('review-timing').hidden = false;
+    }
     if (setting('community-data')) {
       void enqueueCommunityReview(communityPath || path, gameHeaders, profile, depth, typeof originalPgn === 'string')
         .then(result => {
@@ -3451,6 +3223,7 @@ async function runReview(onProgress) {
     auxiliaryEngine?.dispose();
     if (review === task) {
       review = null;
+      syncReviewLayout();
       progress.hidden = true;
       $('review-btn').textContent = completed ? 'Revisar de novo' : 'Revisar';
       if (tab === 'lines') queueLive();
@@ -3576,66 +3349,110 @@ async function submitImport(event) {
     $('submit').disabled = true;
     $('submit-label').textContent = 'Buscando…';
     if (source === 'chesscom') {
-      const list = $('remote-games');
+      const dialog = $('chesscom-picker');
+      const list = $('chesscom-picker-games');
+      const status = $('chesscom-picker-status');
+      const older = $('chesscom-older');
+      const newer = $('chesscom-newer');
       const months = chessComMonths(text, pending.signal);
-      const rows = [];
-      const next = element('button', 'Mostrar mais partidas', 'mini');
-      next.type = 'button';
-      let shown = 0;
-      let exhausted = false;
-      function renderGame(game) {
-        const button = element('button', undefined, 'game-option archive-import-game');
-        button.type = 'button';
-        const players = [game.white, game.black].map((name, index) => {
-          const rating = index ? game.blackRating : game.whiteRating;
-          return (index ? '♟ ' : '♙ ') + name + (Number.isFinite(rating) ? ' (' + rating + ')' : '');
-        });
-        const date = Number.isFinite(game.date) ? new Intl.DateTimeFormat(getLanguage(), { dateStyle: 'medium' }).format(game.date) : '';
-        const lineup = element('span', undefined, 'archive-import-lineup');
-        for (const player of players) lineup.append(element('strong', player));
-        const outcome = element('span', game.result || '—', 'archive-import-result');
-        const ownResult = game.data.side === 'w' ? '1-0' : '0-1';
-        if (game.result) outcome.dataset.outcome = game.result === ownResult ? 'win'
-          : game.result === '1/2-1/2' ? 'draw' : 'loss';
-        const meta = element('small', [date, game.timeClass, formatChessComTimeControl(game.timeControl, getLanguage())].filter(Boolean).join(' · '), 'archive-import-meta');
-        button.append(lineup, outcome, meta);
-        if (game.opening) button.append(element('small', game.opening, 'archive-import-opening'));
-        button.onclick = () => {
-          try { setGame({ pgn: game.data.pgn, side: game.data.side, account: text }, true); playSound('start'); }
-          catch { reportError('Esta partida não pôde ser importada.'); }
-        };
-        return button;
-      }
-      async function appendPage() {
-        next.disabled = true;
-        const target = shown + 12;
-        while (rows.length <= target && !exhausted) {
-          const month = await months.next();
-          exhausted = month.done;
-          if (!exhausted) rows.push(...month.value);
-          if (rows.length >= target) break;
-        }
-        if (pending.signal.aborted) return;
-        next.remove();
-        list.append(...rows.slice(shown, target).map(renderGame));
-        shown = Math.min(target, rows.length);
-        if (!exhausted || shown < rows.length) list.append(next);
-        next.disabled = false;
-        if (!shown) reportError('Nenhuma partida de xadrez padrão encontrada.');
-      }
-      next.onclick = async () => {
-        try { await appendPage(); }
-        catch (error) {
-          if (!pending.signal.aborted) {
-            next.remove();
-            reportError(chessComImportError(error));
-          }
+      const pages = [];
+      let page = 0;
+      let done = false;
+      const rhythm = { rapid: 'clock', blitz: 'critical', bullet: 'forward', daily: 'calendar' };
+      $('chesscom-picker-user').textContent = text;
+      $('chesscom-picker-month').textContent = '';
+      list.replaceChildren();
+      dialog.onclose = () => {
+        pending.abort();
+        if (remoteRequest === pending) {
+          remoteRequest = null;
+          $('submit').disabled = false;
+          $('submit-label').textContent = 'Buscar partidas';
         }
       };
-      list.replaceChildren();
-      list.hidden = false;
-      try { await appendPage(); }
-      catch (error) { if (!pending.signal.aborted) reportError(chessComImportError(error)); }
+      dialog.showModal();
+
+      function renderGame(game) {
+        const row = element('li', undefined, 'picker-game');
+        const open = element('button', undefined, 'picker-open');
+        open.type = 'button';
+        const pace = element('span', undefined, 'picker-pace');
+        pace.dataset.pace = game.timeClass;
+        pace.append(icon(rhythm[game.timeClass] ?? 'clock'));
+        const control = formatChessComTimeControl(game.timeControl, getLanguage());
+        if (control) pace.append(element('small', control));
+        const players = element('span', undefined, 'picker-players');
+        for (const [color, name, rating] of [['white', game.white, game.whiteRating], ['black', game.black, game.blackRating]]) {
+          const player = element('span', undefined, 'picker-player');
+          const marker = element('span', undefined, 'picker-color ' + color);
+          marker.setAttribute('aria-label', translate(color === 'white' ? 'Brancas' : 'Pretas'));
+          player.append(marker, element('strong', name));
+          if (Number.isFinite(rating)) player.append(element('small', String(rating)));
+          players.append(player);
+        }
+        if (game.opening) players.append(element('small', game.opening, 'picker-opening'));
+        const date = Number.isFinite(game.date) ? new Intl.DateTimeFormat(getLanguage(), { dateStyle: 'medium' }).format(game.date) : '';
+        const ownResult = game.data.side === 'w' ? '1-0' : '0-1';
+        const outcome = element('span', game.result === ownResult ? '+' : game.result === '1/2-1/2' ? '=' : game.result ? '−' : '—', 'picker-result');
+        outcome.dataset.outcome = game.result === ownResult ? 'win' : game.result === '1/2-1/2' ? 'draw' : game.result ? 'loss' : 'unknown';
+        outcome.setAttribute('aria-label', game.result || '—');
+        open.append(pace, players, element('span', date, 'picker-date'), outcome);
+        open.onclick = () => {
+          try {
+            setGame({ pgn: game.data.pgn, side: game.data.side, account: text }, true);
+            dialog.close();
+            playSound('start');
+          } catch { status.textContent = translate('Esta partida não pôde ser importada.'); }
+        };
+        const copy = element('button', undefined, 'picker-copy');
+        copy.type = 'button';
+        copy.append(icon('copy'));
+        copy.title = 'PGN';
+        copy.setAttribute('aria-label', 'PGN · ' + game.name);
+        copy.onclick = async () => {
+          try { await navigator.clipboard.writeText(game.data.pgn); toast('PGN ✓'); }
+          catch { status.textContent = translate('Não foi possível copiar.'); }
+        };
+        row.append(open, copy);
+        return row;
+      }
+
+      function showPage() {
+        const games = pages[page];
+        if (games) {
+          const date = new Date(games.find(game => Number.isFinite(game.date))?.date ?? NaN);
+          $('chesscom-picker-month').textContent = Number.isFinite(date.getTime())
+            ? new Intl.DateTimeFormat(getLanguage(), { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date) : '';
+          list.replaceChildren(...games.map(renderGame));
+          list.scrollTop = 0;
+        }
+        newer.disabled = page === 0;
+        older.disabled = done && page + 1 >= pages.length;
+      }
+
+      async function loadOlder() {
+        older.disabled = newer.disabled = true;
+        status.textContent = translate('Buscando…');
+        try {
+          let month;
+          do { month = await months.next(); } while (!month.done && !month.value.length);
+          if (pending.signal.aborted) return;
+          done = month.done;
+          if (!done) page = pages.push(month.value) - 1;
+          status.textContent = pages.length ? '' : translate('Nenhuma partida de xadrez padrão encontrada.');
+        } catch (error) {
+          if (pending.signal.aborted) return;
+          done = true;
+          status.textContent = translate(chessComImportError(error));
+        }
+        showPage();
+      }
+      older.onclick = () => {
+        if (page + 1 === pages.length) void loadOlder();
+        else { page++; status.textContent = ''; showPage(); }
+      };
+      newer.onclick = () => { page--; status.textContent = ''; showPage(); };
+      await loadOlder();
       return;
     }
     const games = await fetchLichessGames(text, AbortSignal.any([pending.signal, AbortSignal.timeout(15000)]));
@@ -4604,6 +4421,8 @@ try {
   const section = new URLSearchParams(location.search).get('section');
   if (!record && section === 'library') $('nav-library').click();
   if (!record && section === 'puzzles') $('nav-puzzles').click();
+  if (section === 'profile') $('language-open').click();
+  if (section === 'settings' && $('language-gate').hidden) $('settings-btn').click();
   addEventListener('hashchange', restoreFromLink);
   }
 } catch (error) {

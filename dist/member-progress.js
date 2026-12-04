@@ -84,18 +84,25 @@ export function profileProgress(games, usernames) {
     const counts = rows.map(row => row.stats[key]).filter(value => Number.isSafeInteger(value) && value >= 0);
     return counts.length ? { count: counts.reduce((sum, value) => sum + value, 0), games: counts.length } : null;
   };
-  const history = dated.slice(0, 20).reverse().map(({ day, stats, accuracy }) => ({
-    day,
-    accuracy: Number.isFinite(accuracy) && accuracy >= 0 && accuracy <= 100 ? accuracy / 100 : null,
+  const accuracyFor = value => Number.isFinite(value) && value >= 0 && value <= 100 ? value / 100 : null;
+  const accuracyWindow = group => {
+    const values = group.map(row => accuracyFor(row.accuracy)).filter(Number.isFinite);
+    return values.length === 10 ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+  };
+  const recentAccuracy = accuracyWindow(dated.slice(0, 10));
+  const previousAccuracy = accuracyWindow(dated.slice(10, 20));
+  const history = dated.slice(0, 20).reverse().map(({ day, stats, accuracy, id }) => ({
+    day, id,
+    accuracy: accuracyFor(accuracy),
     errors: stats.errors / stats.decisions,
-    opening: validCounts(stats.phases?.opening) ? stats.phases.opening.errors / stats.phases.opening.decisions : null,
-    blunders: stats.blunders ?? null,
-    brilliants: stats.brilliants ?? null,
+    ...Object.fromEntries(phases.map(phase => [phase, tally([stats.phases?.[phase]]).rate])),
+    blunders: Number.isSafeInteger(stats.blunders) && stats.blunders >= 0 ? stats.blunders : null,
+    brilliants: Number.isSafeInteger(stats.brilliants) && stats.brilliants >= 0 ? stats.brilliants : null,
   }));
   const summary = {
     accuracy: knownAccuracy.length ? knownAccuracy.reduce((sum, value) => sum + value, 0) / knownAccuracy.length / 100 : null,
     blunders: totalFor('blunders'), brilliants: totalFor('brilliants'),
     opening: tally(rows.map(row => row.stats.phases?.opening)),
   };
-  return { history, summary, totals: tally(rows.map(row => row.stats)), months, latest, previous, delta, focus, phaseStats, exampleId };
+  return { history, summary, recentAccuracy, previousAccuracy, totals: tally(rows.map(row => row.stats)), months, latest, previous, delta, focus, phaseStats, exampleId };
 }
