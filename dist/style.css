@@ -1350,3 +1350,11 @@ body, .member-page { background:var(--page); color:var(--ink); }
 #member-progress .progress-chart-detail { display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; }
 #member-progress .progress-chart-detail a { display:inline-flex; min-height:44px; align-items:center; color:var(--accent); text-decoration:underline; }
 #member-progress .progress-chart-detail a:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+
+#batch-selection .batch-game-row { display:grid; grid-template-columns:auto 48px minmax(0,1fr) auto 24px; gap:8px; padding:8px 4px; }
+.batch-game-row .picker-result { font-size:14px; }
+@media(max-width:420px) {
+  #batch-selection .batch-game-row { grid-template-columns:auto 35px minmax(0,1fr) 24px; }
+  .batch-game-row .picker-date { grid-column:3; }
+  .batch-game-row .picker-result { grid-column:4; grid-row:1; }
+}

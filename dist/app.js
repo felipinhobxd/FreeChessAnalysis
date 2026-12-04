@@ -856,6 +856,18 @@ function moveButton(node) {
   return button;
 }
 
+function updateGradedHistory(nodes) {
+  const list = $('move-list');
+  for (const node of nodes) {
+    for (const button of list.querySelectorAll('[data-ply="' + node.id + '"]')) {
+      if (!CLASSIFICATIONS[node.classification] || button.querySelector('.move-classification')) continue;
+      const marker = badge(node.classification);
+      marker.classList.add('move-classification');
+      button.prepend(marker);
+    }
+  }
+}
+
 function renderHistory() {
   const main = mainPath();
   const active = linePath(cursor);
@@ -2883,6 +2895,7 @@ async function runReview(onProgress) {
 
     const positionResults = new Array(path.length);
     const gradedMoves = new Set();
+    const unpaintedMoves = new Set();
     let completedPositions = 0;
     let nextPaint = 0;
 
@@ -2893,6 +2906,7 @@ async function runReview(onProgress) {
       const node = path[moveIndex];
       gradeMove(node, before.lines, before.best, moveIndex, before.searchHistory);
       gradedMoves.add(moveIndex);
+      if (!batchWorker) unpaintedMoves.add(node);
     };
 
     // Pull-based scheduling avoids leaving one worker with a much slower
@@ -2984,14 +2998,23 @@ async function runReview(onProgress) {
         if (!batchWorker && (cursorReady || performance.now() >= nextPaint || completedPositions === path.length)) {
           progress.value = completedPositions;
           $('report-status').textContent = reviewStatus(getLanguage(), 'base', completedPositions, path.length);
-          if (cursorReady) render();
+          if (cursorReady) {
+            render();
+            unpaintedMoves.clear();
+          }
           else if (tab === 'puzzles') renderPuzzles();
           else if (tab === 'report') {
             renderChart();
-            renderHistory();
-            renderReviewCounts(path);
+            if (unpaintedMoves.size) {
+              updateGradedHistory(unpaintedMoves);
+              renderReviewCounts(path);
+              unpaintedMoves.clear();
+            }
           }
-          else if (tab === 'lines') renderHistory();
+          else if (tab === 'lines') {
+            updateGradedHistory(unpaintedMoves);
+            unpaintedMoves.clear();
+          }
           nextPaint = performance.now() + renderInterval;
         }
 

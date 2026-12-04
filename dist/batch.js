@@ -1,6 +1,8 @@
 import { batchLimit, splitBatchPgn } from './batch-pgn.js';
-import { loadMemberArchive } from './member-archive.js';
+import { loadMemberArchive, memberGameKey, formatChessComTimeControl } from './member-archive.js';
 import { readRailProfile } from './account-rail.js';
+import { listStudies } from './study-storage.js';
+import { icon } from './board-ui.js';
 import { initLanguage, translate } from './i18n.js';
 
 initLanguage();
@@ -29,6 +31,13 @@ const picked = new Map();
 let archive = [];
 let visible = 0;
 let request;
+const recentlyReviewed = new Set();
+async function reviewedKeys() {
+  const saved = await listStudies().catch(() => []);
+  return new Set([...recentlyReviewed, ...saved.filter(record =>
+    record.data?.pgn && Array.isArray(record.analysis?.positions) && record.analysis.positions.length > 1
+  ).map(memberGameKey)]);
+}
 const date = new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: 'medium' });
 try {
   const linked = JSON.parse(localStorage.getItem('move-by-move/chess-profile'));
@@ -45,16 +54,47 @@ function showMore() {
     const row = document.createElement('label');
     const box = document.createElement('input');
     box.type = 'checkbox';
-    const key = game.sourceUrl || game.data.pgn;
+    const key = memberGameKey(game);
     box.checked = picked.has(key);
     box.onchange = () => {
       if (box.checked) picked.set(key, game);
       else picked.delete(key);
       showSelection();
     };
-    const details = document.createElement('span');
-    details.textContent = game.name + (Number.isFinite(game.date) ? ' · ' + date.format(game.date) : '');
-    row.append(box, details);
+    row.className = 'batch-game-row';
+    const pace = document.createElement('span');
+    pace.className = 'picker-pace';
+    pace.dataset.pace = game.timeClass;
+    pace.append(icon(({ blitz: 'critical', bullet: 'forward', daily: 'calendar' })[game.timeClass] || 'clock'));
+    const control = document.createElement('small');
+    control.textContent = formatChessComTimeControl(game.timeControl, document.documentElement.lang);
+    pace.append(control);
+    const players = document.createElement('span');
+    players.className = 'picker-players';
+    for (const [color, name, rating] of [['white', game.white, game.whiteRating], ['black', game.black, game.blackRating]]) {
+      const line = document.createElement('span');
+      line.className = 'picker-player';
+      const marker = document.createElement('span');
+      marker.className = 'picker-color ' + color;
+      marker.setAttribute('aria-label', translate(color === 'white' ? 'Brancas' : 'Pretas'));
+      const label = document.createElement('strong');
+      label.textContent = name;
+      const rank = document.createElement('small');
+      rank.textContent = Number.isFinite(rating) ? rating : '';
+      line.append(marker, label, rank);
+      players.append(line);
+    }
+    const played = document.createElement('small');
+    played.className = 'picker-date';
+    played.textContent = Number.isFinite(game.date) ? date.format(game.date) : '';
+    const result = document.createElement('small');
+    result.className = 'picker-result';
+    const won = game.result === (game.data.side === 'w' ? '1-0' : '0-1');
+    const draw = game.result === '1/2-1/2';
+    result.dataset.outcome = !game.result ? 'unknown' : won ? 'win' : draw ? 'draw' : 'loss';
+    result.textContent = !game.result ? '—' : won ? '+' : draw ? '=' : '−';
+    result.setAttribute('aria-label', game.result || '—');
+    row.append(box, pace, players, played, result);
     selection.append(row);
     visible++;
   }
@@ -78,13 +118,13 @@ get('batch-fetch').onclick = async () => {
   selection.replaceChildren();
   selection.hidden = more.hidden = true;
   accountStatus.textContent = 'Buscando partidas públicas…';
-  const seen = new Set();
+  const seen = await reviewedKeys();
   try {
     await loadMemberArchive(username, month => {
       if (fetchRequest.signal.aborted) return;
       for (const game of month.sort((a, b) => b.date - a.date)) {
-        const key = game.sourceUrl || game.data.pgn;
-        if (seen.has(key)) continue;
+        const key = memberGameKey(game);
+        if (seen.has(key) || recentlyReviewed.has(key)) continue;
         seen.add(key);
         archive.push(game);
       }
@@ -92,7 +132,7 @@ get('batch-fetch').onclick = async () => {
       more.hidden = visible >= archive.length;
       if (visible) showSelection();
     }, fetchRequest.signal);
-    if (!fetchRequest.signal.aborted && !visible) accountStatus.textContent = 'Nenhuma partida pública encontrada.';
+    if (!fetchRequest.signal.aborted && !visible) accountStatus.textContent = translate('Nenhuma partida nova para revisar.');
   } catch (error) {
     if (!fetchRequest.signal.aborted) accountStatus.textContent = error.message === '404'
       ? 'Usuário não encontrado.' : 'Não foi possível carregar todo o histórico.';
@@ -125,7 +165,7 @@ function addJob(game, index) {
   priority.type = 'button';
   priority.className = 'mini';
   priority.textContent = translate('Priorizar partida');
-  const job = { pgn, side, row, state, progress, cancel, priority };
+  const job = { pgn, side, row, state, progress, cancel, priority, key: memberGameKey(game) };
   priority.onclick = () => {
     if (!pending.includes(job)) return;
     pending = [job, ...pending.filter(item => item !== job)];
@@ -166,6 +206,16 @@ function finish(job, label, id) {
     open.rel = 'noopener';
     job.row.querySelector('.batch-job-controls').append(open);
     job.progress.value = job.progress.max;
+    recentlyReviewed.add(job.key);
+    if (archive.some(game => memberGameKey(game) === job.key)) {
+      const shown = visible;
+      archive = archive.filter(game => memberGameKey(game) !== job.key);
+      picked.delete(job.key);
+      selection.replaceChildren();
+      visible = 0;
+      do { showMore(); } while (visible < shown && visible < archive.length);
+      showSelection();
+    }
     succeeded++;
   } else job.progress.hidden = true;
   finished++;
@@ -225,18 +275,21 @@ form.addEventListener('submit', async event => {
     }
     const inputs = [input, ...await Promise.all(files.map(file => file.text()))];
     const games = [...new Map([...inputs.flatMap(splitBatchPgn).map(pgn => ({ data: { pgn } })), ...selected]
-      .map(game => [game.data.pgn.trim(), game])).values()];
-    if (!games.length || games.length > batchLimit) throw new Error('Adicione de 1 a 10 partidas.');
+      .map(game => [memberGameKey(game), game])).values()];
+    const reviewed = await reviewedKeys();
+    const fresh = games.filter(game => !reviewed.has(memberGameKey(game)));
+    if (games.length && !fresh.length) throw new Error(translate('As partidas selecionadas já foram revisadas.'));
+    if (!fresh.length || fresh.length > batchLimit) throw new Error('Adicione de 1 a 10 partidas.');
     const cores = navigator.hardwareConcurrency || 2;
     const memory = navigator.deviceMemory;
     const compact = matchMedia('(pointer: coarse)').matches;
     const memoryBudget = memory ? Math.floor(memory / 2) : compact ? 1 : 2;
     const auto = Math.max(1, Math.min(compact ? 2 : 6, Math.floor((cores - 1) / 2), memoryBudget));
-    concurrency = Math.min(maxSlots, slots.value === 'auto' ? auto : Number(slots.value), games.length);
+    concurrency = Math.min(maxSlots, slots.value === 'auto' ? auto : Number(slots.value), fresh.length);
     jobs.replaceChildren();
-    total = games.length;
+    total = fresh.length;
     finished = succeeded = 0;
-    pending = games.map(addJob);
+    pending = fresh.map(addJob);
     status.textContent = 'Iniciando revisões…';
     pump();
   } catch (error) {
