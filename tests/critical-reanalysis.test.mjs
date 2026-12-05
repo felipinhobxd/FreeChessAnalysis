@@ -124,3 +124,20 @@ test('does not reanalyze ordinary stable moves or incomplete paths', () => {
   assert.deepEqual(selectCriticalReanalysis(path), { moves: [], positions: [] });
   assert.deepEqual(selectCriticalReanalysis(null), { moves: [], positions: [] });
 });
+
+test('prioritizes live boundary inaccuracies over already-decided blunders', () => {
+  const path = base();
+  path[1] = node({
+    classification: 'blunder',
+    before: { type: 'cp', white: 700, depth: 12 },
+    after: { type: 'cp', white: 520, depth: 12 },
+  });
+  path[2] = node({
+    classification: 'inaccuracy',
+    before: { type: 'cp', white: 40, depth: 12 },
+    after: { type: 'cp', white: -40, depth: 12 },
+  });
+  const result = selectCriticalReanalysis(path, { maxMoves: 1, maxPositions: 2 });
+  assert.deepEqual(result.moves.map(item => item.index), [2]);
+  assert.ok(result.moves[0].reasons.includes('boundary-inaccuracy'));
+});

@@ -71,8 +71,17 @@ export function selectCriticalReanalysis(path, {
     const reasons = [];
     let priority = 0;
     const classification = node.classification;
+    const sign = node.move.color === 'w' ? 1 : -1;
+    const beforeCp = before?.type === 'cp' ? Number(before.white ?? before.value) * sign : null;
+    const afterCp = after?.type === 'cp' ? Number(after.white ?? after.value) * sign : null;
+    const alreadyDecided = Number.isFinite(beforeCp) && Number.isFinite(afterCp) &&
+      ((beforeCp >= 500 && afterCp >= 500) || (beforeCp <= -500 && afterCp <= -500));
+
     if (CLASS_PRIORITY[classification]) {
-      priority = Math.max(priority, CLASS_PRIORITY[classification]);
+      const classPriority = alreadyDecided && ['blunder', 'mistake'].includes(classification)
+        ? 72
+        : CLASS_PRIORITY[classification];
+      priority = Math.max(priority, classPriority);
       reasons.push('classification:' + classification);
     }
 
@@ -89,6 +98,15 @@ export function selectCriticalReanalysis(path, {
       reasons.push('mate-position');
     }
 
+    if (!alreadyDecided && classification === 'inaccuracy') {
+      priority = Math.max(priority, 94);
+      reasons.push('boundary-inaccuracy');
+    } else if (!alreadyDecided && classification === 'good' &&
+        Number.isFinite(beforeCp) && Number.isFinite(afterCp) && beforeCp - afterCp >= 45) {
+      priority = Math.max(priority, 86);
+      reasons.push('boundary-good');
+    }
+
     const history = node.coach?.searchHistory ??
       path[index - 1]?.searchHistory ?? node.searchHistory;
     const instability = searchInstability(history);
@@ -103,7 +121,7 @@ export function selectCriticalReanalysis(path, {
 
     const loss = scoreLoss(before, after, node.move.color);
     if (Number.isFinite(loss) && loss >= 180) {
-      priority = Math.max(priority, 82);
+      priority = Math.max(priority, alreadyDecided ? 70 : 88);
       reasons.push('large-evaluation-swing');
     }
 
@@ -114,9 +132,19 @@ export function selectCriticalReanalysis(path, {
     const tacticalMove = Boolean(node.move.captured || node.move.promotion ||
       /[+#]/.test(String(node.move.san || '')));
     if (tacticalMove && actualMove && bestMove && actualMove !== bestMove &&
-        Number.isFinite(loss) && loss >= 100) {
-      priority = Math.max(priority, 76);
+        Number.isFinite(loss) && loss >= 60) {
+      priority = Math.max(priority, alreadyDecided ? 68 : 90);
       reasons.push('tactical-deviation');
+    }
+
+    if (!alreadyDecided && Array.isArray(choices) && choices.length >= 2 &&
+        choices[0]?.type === 'cp' && choices[1]?.type === 'cp') {
+      const gap = Math.abs(Number(choices[0].white ?? choices[0].value) - Number(choices[1].white ?? choices[1].value));
+      if (Number.isFinite(gap) && gap <= 25 && actualMove && bestMove && actualMove !== bestMove &&
+          Number.isFinite(loss) && loss >= 25) {
+        priority = Math.max(priority, 80);
+        reasons.push('contested-multipv');
+      }
     }
 
     if (!reasons.length) continue;
